@@ -165,7 +165,7 @@ jobs:
 
       - name: Keep the test results
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-windows-${{ matrix.jellyfin_target }}-${{ github.run_attempt }}
           path: TestResults/**
@@ -293,7 +293,7 @@ jobs:
 
       - name: Keep the test results
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-linux-${{ matrix.jellyfin_target }}-${{ github.run_attempt }}
           path: TestResults/**
@@ -335,7 +335,7 @@ jobs:
 
       - name: Keep the server's log
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: docker-smoke-log-${{ github.run_attempt }}
           path: artifacts/docker-smoke/jellyfin.log
@@ -375,7 +375,7 @@ jobs:
       # artifacts\release\<zip>.sha256.
       - name: Keep the built zip and its per-file SHA-256s
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: release-build-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -466,7 +466,7 @@ jobs:
       # Kept whether or not the check passed, to compare with a local build's artifacts\release\<zip>.sha256.
       - name: Keep the built zip and its per-file SHA-256s
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: release-build-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

@@ -69,7 +69,7 @@ jobs:
           fetch-depth: 0 # the release-tag tests read the tags
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           # 9.0 builds Jellyfin.Api 10.11.5 below (its global.json asks for a 9.0 SDK); RELEASE_SDK builds the plugins
           # and Jellyfin.Api 12.4 (its global.json asks for 10.0.0 or a later 10.0 SDK).
@@ -202,7 +202,7 @@ jobs:
           fetch-depth: 0 # the release-tag tests read the tags
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           # As in the test job: 9.0 for Jellyfin.Api 10.11.5, RELEASE_SDK for the plugins and Jellyfin.Api 12.4.
           dotnet-version: |
@@ -311,7 +311,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.RELEASE_SDK }}
 
@@ -356,7 +356,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.RELEASE_SDK }}
 
@@ -445,7 +445,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.RELEASE_SDK }}
 

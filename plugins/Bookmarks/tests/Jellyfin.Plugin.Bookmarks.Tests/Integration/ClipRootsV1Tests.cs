@@ -20,7 +20,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Bookmarks.Tests.Integration;
 
 /// <summary>
-/// The clip folders' facade for other plugins (since 1.2.0): <c>ClipRootsV1.Get() → string[]</c>, the clip folders
+/// The clip folders' facade for other plugins: <c>ClipRootsV1.Get() → string[]</c>, the clip folders
 /// Library Maintenance's Duplicates leaves out of its search. The contract is called as another plugin calls it: located
 /// through <see cref="AssemblyLoadContext.All"/> by the exact assembly name and invoked by reflection, with BCL types only, in
 /// a load context of the plugin's own (as Jellyfin loads each plugin) and in this process's; the real hosted service is its

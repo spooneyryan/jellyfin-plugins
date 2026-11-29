@@ -10,7 +10,7 @@ namespace Jellyfin.Plugin.Bookmarks.Services;
 /// One record of the developer library demo: an item-linked record shaped like a bookmark's
 /// lifecycle fields (<c>ItemId</c>, <c>Identity</c>, <c>AttachedUtc</c>, <c>DetachedUtc</c>, the relink mark and the
 /// file-specific <c>MediaSourceId</c>), owned by a user, so the kit's verify sweep, re-resolution, archive and purge can be
-/// proven against a real library before bookmarks got the same fields (1.1.0).
+/// proven against a real library before bookmarks got the same fields.
 /// </summary>
 internal sealed record LibraryDemoRecord
 {

@@ -16,14 +16,8 @@ namespace Jellyfin.Plugin.Bookmarks;
 /// </summary>
 internal static class BookmarksKit
 {
-    /// <summary>The key of the first page of the page-hosting demo (<c>#/jfbm-demo-a</c>).</summary>
-    public const string DemoPageA = "demo-a";
-
-    /// <summary>The key of the second page of the page-hosting demo (<c>#/jfbm-demo-b</c>).</summary>
-    public const string DemoPageB = "demo-b";
-
     /// <summary>
-    /// The key of the My Bookmarks page (<c>#/jfbm-bookmarks</c>, <c>/Bookmarks/Pages/bookmarks</c>; since 1.1.0):
+    /// The key of the My Bookmarks page (<c>#/jfbm-bookmarks</c>, <c>/Bookmarks/Pages/bookmarks</c>):
     /// the first of <see cref="KitOptions.Pages"/>, known for good, on while the setting <c>EnableBookmarksPage</c> is;
     /// the capabilities report it as <c>Pages.Bookmarks</c> (<see cref="HasPage"/>).
     /// </summary>
@@ -39,7 +33,7 @@ internal static class BookmarksKit
     public const string BookmarksPageIdSuffix = "BookmarksPage";
 
     /// <summary>
-    /// The key of the My Clips page (<c>#/jfbm-clips</c>, <c>/Bookmarks/Pages/clips</c>; since 1.2.0): the second of
+    /// The key of the My Clips page (<c>#/jfbm-clips</c>, <c>/Bookmarks/Pages/clips</c>): the second of
     /// <see cref="KitOptions.Pages"/>, known for good, on while the setting <c>EnableClipsPage</c> is; the
     /// capabilities report it as <c>Pages.Clips</c> (<see cref="HasPage"/>).
     /// </summary>
@@ -78,31 +72,31 @@ internal static class BookmarksKit
         DeletedUserPolicy = services => DeletedUserPolicies.Parse(Configuration(services).DeletedUserPolicy, DeletedUserPolicy.KeepAsOrphan),
 
         // The settings page's Data tab offers Start empty for kit-users.json, the list of users deleted on this server, while
-        // it can't be read (since Bookmarks 1.2).
+        // it can't be read.
         UsersRecoveryPage = true,
 
-        // The clock of the kit's record lifecycle: the system clock, which a Debug build moves on by the developer setting
-        // DeveloperClockOffsetDays so a sandbox can check the archive after retention.
+#if KIT_DEMOS
+        // The clock of the kit's record lifecycle: the system clock, which a build with the developer demos moves on by the
+        // developer setting DeveloperClockOffsetDays so a sandbox can check the archive after retention. Without the
+        // demos the kit's default, the system clock.
         Clock = DeveloperClock.For,
+#endif
 
         // Read on every index.html request, so the setting applies without a restart.
         WebUiEnabled = services => Configuration(services).EnableWebUi,
 
         // The kit's page hosting. The user pages: My Bookmarks (on while EnableBookmarksPage is, read per request for its
-        // shell and index.html and once at startup for the Plugin Pages registration), My Clips (on while EnableClipsPage
-        // is, read the same ways), and the two pages of
-        // the developer demo, on only while EnablePageDemo is (off by default; the sandbox checks of the page hosting use
-        // them). Every page here is known for good: a page that is off keeps its key, its shell answers 200 with the
-        // "turned off" note and its route shows that note, and it has no nav link and no Plugin Pages registration.
+        // shell and index.html and once at startup for the Plugin Pages registration) and My Clips (on while
+        // EnableClipsPage is, read the same ways); a build with the developer demos adds the two pages of the page-hosting
+        // demo after them. Every page here is known for good: a page that is off keeps its key, its shell answers 200 with
+        // the "turned off" note and its route shows that note, and it has no nav link and no Plugin Pages registration.
         Pages =
         [
             new KitPage(BookmarksPage, BookmarksPageTitle, BookmarksPageIcon, BookmarksPageIdSuffix) { IsEnabled = services => Configuration(services).EnableBookmarksPage },
             new KitPage(ClipsPage, ClipsPageTitle, ClipsPageIcon, ClipsPageIdSuffix) { IsEnabled = services => Configuration(services).EnableClipsPage },
-            new KitPage(DemoPageA, "Demo page A", "video_library", "DemoAPage") { IsEnabled = services => Configuration(services).EnablePageDemo },
-            new KitPage(DemoPageB, "Demo page B", "collections_bookmark", "DemoBPage")
-            {
-                IsEnabled = services => Configuration(services) is { EnablePageDemo: true, EnableDemoPageB: true }
-            },
+#if KIT_DEMOS
+            .. KitDemoServices.Pages(Configuration),
+#endif
         ],
         RegisterPluginPages = services => Configuration(services).RegisterPluginPages,
         PageHostMode = services => Configuration(services).PageHostMode,
@@ -122,8 +116,8 @@ internal static class BookmarksKit
             ShowBanner = services => Configuration(services).ShowJellyfinEnhancedBanner
         },
 
-        // The fallback routes' head fragment and page-host state of every known page, on every index.html request since
-        // the My Bookmarks page: the known keys and titles, the keys turned off, the host mode and the nav setting.
+        // The fallback routes' head fragment and page-host state of every known page, on every index.html request: the
+        // known keys and titles, the keys turned off, the host mode and the nav setting.
         HeadFragment = context => FallbackRouteHeadFragment.Render(Options!, context.RequestServices)
     };
 

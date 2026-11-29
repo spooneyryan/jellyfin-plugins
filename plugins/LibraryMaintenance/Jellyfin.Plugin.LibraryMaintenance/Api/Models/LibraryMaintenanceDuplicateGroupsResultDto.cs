@@ -50,7 +50,7 @@ public sealed class LibraryMaintenanceDuplicateGroupsResultDto
     public int GroupCount { get; set; }
 
     /// <summary>
-    /// Gets or sets the groups hidden by ignore marks (always 0 before 1.0.x).
+    /// Gets or sets the groups hidden by ignore marks; always 0, as nothing marks a group yet.
     /// </summary>
     public int HiddenByIgnore { get; set; }
 

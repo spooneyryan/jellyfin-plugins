@@ -13,8 +13,8 @@ namespace Jellyfin.Plugin.Kit.Api;
 /// It isn't an <see cref="ObjectResult"/> on purpose: <c>[Produces("application/json")]</c> is a result filter that rewrites
 /// the content types of every <see cref="ObjectResult"/> an action returns, which would serve a returned error as
 /// <c>application/json</c> while the same error thrown (whose result skips result filters) is
-/// <c>application/problem+json</c>. It executes a plain <see cref="ObjectResult"/> with no content types, exactly what
-/// Bookmarks 1.0's exception filter did, so the response is byte-for-byte the same.
+/// <c>application/problem+json</c>. It executes a plain <see cref="ObjectResult"/> with no content types, so a returned
+/// error and a thrown one (<see cref="PluginExceptionFilterAttribute"/>) are byte-for-byte the same response.
 /// </remarks>
 internal sealed class KitProblemResult : ActionResult, IStatusCodeActionResult
 {

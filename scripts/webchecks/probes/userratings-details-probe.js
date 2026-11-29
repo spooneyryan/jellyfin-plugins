@@ -422,7 +422,7 @@
             chip: page.querySelectorAll('.je-avg-user-rating-chip').length,
             writeButton: page.querySelectorAll('.je-review-write-btn').length,
             tmdbSection: page.querySelectorAll('details.tmdb-reviews-section').length,
-            order: Array.prototype.map.call((page.querySelector('.detailPageSecondaryContainer .detailPageContent') || page).children, function (n) {
+            order: Array.prototype.map.call((page.querySelector('.detailPageSecondaryContainer .detailPageContent') || page.querySelector('.detailPageSecondaryContainer') || page).children, function (n) {
                 return describe(n).slice(0, 60);
             }).slice(0, 20)
         };

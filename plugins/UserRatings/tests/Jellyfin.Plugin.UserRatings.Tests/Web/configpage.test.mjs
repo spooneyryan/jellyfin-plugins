@@ -13,7 +13,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createPage } from '../../../../../kit/web/tests/fake-dom.mjs';
+import { buildFromHtml, createPage } from '../../../../../kit/web/tests/fake-dom.mjs';
 
 const html = fs.readFileSync(new URL('../../../Jellyfin.Plugin.UserRatings/Configuration/configPage.html', import.meta.url), 'utf8');
 const script = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html)[1];
@@ -21,44 +21,9 @@ const script = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html)
 // page runs the inline script without a module loader, where import() fails as a loader that can't reach the module would.
 const ADMIN_IMPORT = "import(ApiClient.getUrl('UserRatings/AdminScript'))";
 
-const VOID = new Set(['input', 'br', 'img', 'meta', 'link', 'hr']);
-
-function decode(text) {
-    return text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0' })[e]);
-}
-
-// Builds the page element (#UserRatingsConfigPage) from the markup: elements, attributes and text, without the style and
-// script elements (the script runs separately) and comments.
+// The page element (#UserRatingsConfigPage) from the real markup, as fake DOM (the kit's buildFromHtml).
 function build(page) {
-    const start = html.indexOf('<div id="UserRatingsConfigPage"');
-    const markup = html.substring(start, html.lastIndexOf('</body>'));
-    const root = page.element('div');
-    const stack = [root];
-    const tag = /<!--[\s\S]*?-->|<(style|script)\b[^>]*>[\s\S]*?<\/\1>|<\/([a-zA-Z0-9]+)\s*>|<([a-zA-Z0-9]+)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
-    let m;
-    while ((m = tag.exec(markup)) !== null) {
-        const parent = stack[stack.length - 1];
-        if (m[2]) {
-            if (stack.length > 1) {
-                stack.pop();
-            }
-        } else if (m[3]) {
-            const name = m[3].toLowerCase();
-            const node = page.document.createElement(name);
-            for (const a of (m[4] || '').matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
-                node.setAttribute(a[1], decode(a[2] ?? a[3] ?? a[4] ?? ''));
-            }
-
-            parent.appendChild(node);
-            if (!VOID.has(name) && !m[5]) {
-                stack.push(node);
-            }
-        } else if (m[6] && m[6].trim()) {
-            parent.appendChild(page.document.createTextNode(decode(m[6].replace(/\s+/g, ' '))));
-        }
-    }
-
-    return root.firstElementChild;
+    return buildFromHtml(page, html, 'UserRatingsConfigPage');
 }
 
 function diagnostics(store, lifecycle) {
@@ -235,19 +200,26 @@ test('Jellyfin Enhanced\'s user reviews on: the kit\'s banner above the tabs, as
     assert.match(view.q('#UserRatingsDiagnosticsSummary').textContent, /Jellyfin EnhancedNot installed/);
 });
 
-test('Diagnostics counts the detached Jellyfin Enhanced reviews still under a 0.3.21 season or episode key, 0 expected', async () => {
-    const view = await open(diagnostics({}));
-    assert.ok(view.q('#UserRatingsBuildNote') === null, '1.0 is no development build');
-    assert.equal(view.root.textContent.indexOf('Development build'), -1);
+test('entries Diagnostics couldn\'t describe (the kit\'s { FailedEntry, Error }) say they couldn\'t be read, never "undefined" or "Not installed"', async () => {
+    const failed = (error) => (error ? { FailedEntry: true, Error: error } : { FailedEntry: true });
+    const body = Object.assign(diagnostics({}), {
+        Store: failed('The database is locked.'),
+        Records: failed('No such table.'),
+        Lifecycle: failed(null),
+        JellyfinEnhanced: failed('Its folder is gone.')
+    });
+    const view = await open(body);
+    assert.equal(view.banners().length, 0);
     view.q('#UserRatingsTabDiagnostics').click();
     await view.page.flush();
     await view.page.flush();
-    assert.match(view.q('#UserRatingsDiagnosticsSummary').textContent, /Old Jellyfin Enhanced keys0 detached season or episode reviews still under an old key \(0 expected\)/);
-    view.setBody(Object.assign(diagnostics({}), { Records: { Attached: 3, Detached: 2, Reviews: 1, Users: 2, DetachedJeWithKeySuffix: 2 } }));
-    view.q('#UserRatingsRefresh').click();
-    await view.page.flush();
-    await view.page.flush();
-    assert.match(view.q('#UserRatingsDiagnosticsSummary').textContent, /Old Jellyfin Enhanced keys2 detached season or episode reviews/);
+    const summary = view.q('#UserRatingsDiagnosticsSummary').textContent;
+    assert.match(summary, /Ratings databaseCouldn't be read \(The database is locked\.\)\. The server log has the details\./);
+    assert.match(summary, /RatingsCouldn't be read \(No such table\.\)\. The server log has the details\./);
+    assert.match(summary, /Jellyfin EnhancedCouldn't be read \(Its folder is gone\.\)\. The server log has the details\./);
+    assert.doesNotMatch(summary, /undefined|Not installed/);
+    assert.equal(view.q('#UserRatingsDetached').textContent, 'Couldn\'t be read. The server log has the details.');
+    assert.deepEqual(view.page.errors, []);
 });
 
 const BANNER = '2 ratings could not be relinked automatically because several copies match or another title is at their place. Review them in Data → Detached & ambiguous.';
@@ -361,6 +333,14 @@ test('before a verify sweep has looked since the start, the list says it is not 
     await view.rerender();
     assert.match(view.q('#UserRatingsDetached').textContent, /Not checked since the server started/);
     assert.deepEqual(heldButtons(view).map((b) => b.textContent), ['Detach now', 'Detach now', 'Detach all listed']);
+});
+
+test('an admin without every library: the kept ratings are hidden by the server, and the page says who sees them, with no button', async () => {
+    const view = await open(diagnostics({}, { Held: [], HeldHidden: 'AllLibrariesNeeded' }));
+    const text = view.q('#UserRatingsDetached').textContent;
+    assert.match(text, /Only an administrator with access to every library sees these ratings and can detach them\./);
+    assert.doesNotMatch(text, /None/);
+    assert.equal(heldButtons(view).length, 0);
 });
 
 test('each kept item has Detach now, the list Detach all listed, and the mass-detach note; one item has no bulk button', async () => {
@@ -519,7 +499,7 @@ test('the Settings and Moderation tabs import the AdminScript module (in a page 
     await settle(view);
     const settings = view.q('#UserRatingsSettingsRoot');
     assert.ok(!view.q('#UserRatingsSettings').classList.contains('hide'));
-    assert.equal(settings.textContent, 'The Settings tab couldn\'t be loaded. The server log has the details.');
+    assert.equal(settings.textContent, 'The Settings tab couldn\'t be loaded. Reload the page; if that doesn\'t help, the browser\'s console and the server log have the details.');
     assert.equal(settings.children.length, 1);
     view.q('#UserRatingsTabModeration').click();
     await settle(view);
@@ -527,7 +507,7 @@ test('the Settings and Moderation tabs import the AdminScript module (in a page 
     assert.equal(view.q('#UserRatingsTabModeration').getAttribute('aria-selected'), 'true');
     // The fake page runs the inline script without a module loader, so import() fails as a loader that can't reach the
     // module would.
-    assert.equal(root.textContent, 'The Moderation tab couldn\'t be loaded. The server log has the details.');
+    assert.equal(root.textContent, 'The Moderation tab couldn\'t be loaded. Reload the page; if that doesn\'t help, the browser\'s console and the server log have the details.');
     assert.equal(root.children.length, 1);
     assert.ok(view.q('#UserRatingsSettings').classList.contains('hide'));
     view.q('#UserRatingsTabSettings').click();
@@ -585,7 +565,7 @@ test('an import that fails is tried again by the next opening, and its module th
         })
     });
     await settle(view);
-    assert.equal(view.q('#UserRatingsSettingsRoot').textContent, 'The Settings tab couldn\'t be loaded. The server log has the details.');
+    assert.equal(view.q('#UserRatingsSettingsRoot').textContent, 'The Settings tab couldn\'t be loaded. Reload the page; if that doesn\'t help, the browser\'s console and the server log have the details.');
 
     view.q('#UserRatingsTabModeration').click();
     await settle(view);
@@ -636,7 +616,7 @@ test('a Data tab whose module can\'t be loaded says so in both places, as text',
     await settle(view);
     view.q('#UserRatingsTabData').click();
     await settle(view);
-    assert.equal(view.q('#UserRatingsDataRoot').textContent, 'The Data tab couldn\'t be loaded. The server log has the details.');
-    assert.equal(view.q('#UserRatingsDetachedListRoot').textContent, 'The detached list couldn\'t be loaded. The server log has the details.');
+    assert.equal(view.q('#UserRatingsDataRoot').textContent, 'The Data tab couldn\'t be loaded. Reload the page; if that doesn\'t help, the browser\'s console and the server log have the details.');
+    assert.equal(view.q('#UserRatingsDetachedListRoot').textContent, 'The detached list couldn\'t be loaded. Reload the page; if that doesn\'t help, the browser\'s console and the server log have the details.');
     assert.equal(view.page.errors.length, 0);
 });

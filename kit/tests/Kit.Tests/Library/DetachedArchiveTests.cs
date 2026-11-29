@@ -344,6 +344,7 @@ public sealed class DetachedArchiveTests : IDisposable
     [Fact]
     public void AnArchiveThatCantBeRead_RefusesToWrite()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that it can't be read is Windows' share mode.");
         _archive.Append([Record("a", null)]);
         using (new FileStream(_archive.FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {

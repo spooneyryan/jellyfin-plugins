@@ -188,11 +188,11 @@ internal sealed class MoveJournalReader
         if (!_unreadableLogged)
         {
             _unreadableLogged = true;
-            _logger.LogWarning(exception, "{Problem} Moved items are not followed from the journal until it can be read", problem);
+            _logger.LogWarning(exception, "The move journal can't be read, so moved items aren't followed from it until it can: {Problem}", problem);
         }
         else
         {
-            _logger.LogDebug("{Problem}", problem);
+            _logger.LogDebug("The move journal still can't be read: {Problem}", problem);
         }
 
         return MoveJournal.Unreadable(problem);
@@ -202,7 +202,7 @@ internal sealed class MoveJournalReader
     {
         if (journal.Problem is { } problem && !string.Equals(problem, _lastLoggedProblem, StringComparison.Ordinal))
         {
-            _logger.LogWarning("{Problem} ({File})", problem, FilePath);
+            _logger.LogWarning("The move journal has a problem: {Problem} ({File})", problem, FilePath);
         }
 
         _lastLoggedProblem = journal.Problem;

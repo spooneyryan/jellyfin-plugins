@@ -20,7 +20,16 @@ namespace Jellyfin.Plugin.Kit.Tests.Web;
 /// </summary>
 public sealed class FallbackRouteHeadFragmentTests
 {
-    private static readonly string Fragment = FallbackRouteHeadFragment.Build("jfkt", ("clips", "My Clips"), ("bookmarks", "My Bookmarks"));
+    private static readonly string Fragment = BuildFragment("jfkt", ("clips", "My Clips"), ("bookmarks", "My Bookmarks"));
+
+    /// <summary>
+    /// <see cref="FallbackRouteHeadFragment.Build"/> with the routes written as key and title pairs.
+    /// </summary>
+    /// <param name="prefix">The plugin's DOM prefix.</param>
+    /// <param name="routes">The route keys and titles.</param>
+    /// <returns>The fragment.</returns>
+    internal static string BuildFragment(string prefix, params (string Key, string Title)[] routes)
+        => FallbackRouteHeadFragment.Build(prefix, routes.Select(r => KeyValuePair.Create(r.Key, r.Title)));
 
     [Fact]
     public void TheStyle_HidesEverythingButOurPageRoot_WhileOurRouteClassIsSet()
@@ -47,7 +56,7 @@ public sealed class FallbackRouteHeadFragmentTests
     [Fact]
     public void Titles_CannotEndTheScriptElement()
     {
-        var fragment = FallbackRouteHeadFragment.Build("jfkt", ("clips", "</script><script>alert(1)</script> & 'quotes' \"too\" Größe"));
+        var fragment = BuildFragment("jfkt", ("clips", "</script><script>alert(1)</script> & 'quotes' \"too\" Größe"));
 
         Assert.Equal(1, IndexHtmlInjectionStartupFilterTests.Count(fragment, "</script>"));
         Assert.Equal(1, IndexHtmlInjectionStartupFilterTests.Count(fragment, "<script"));
@@ -69,7 +78,7 @@ public sealed class FallbackRouteHeadFragmentTests
     [Fact]
     public void TheOutput_DoesNotDependOnTheOrderOfTheRoutes()
     {
-        Assert.Equal(Fragment, FallbackRouteHeadFragment.Build("jfkt", ("bookmarks", "My Bookmarks"), ("clips", "My Clips")));
+        Assert.Equal(Fragment, BuildFragment("jfkt", ("bookmarks", "My Bookmarks"), ("clips", "My Clips")));
     }
 
     [Theory]
@@ -82,14 +91,14 @@ public sealed class FallbackRouteHeadFragmentTests
     [InlineData("jfkt", "clips", " ")]
     public void InvalidInput_Throws(string prefix, string key, string title)
     {
-        Assert.Throws<ArgumentException>(() => FallbackRouteHeadFragment.Build(prefix, (key, title)));
+        Assert.Throws<ArgumentException>(() => BuildFragment(prefix, (key, title)));
     }
 
     [Fact]
     public void NoRoutesOrADuplicate_Throws()
     {
-        Assert.Throws<ArgumentException>(() => FallbackRouteHeadFragment.Build("jfkt", Array.Empty<(string, string)>()));
-        Assert.Throws<ArgumentException>(() => FallbackRouteHeadFragment.Build("jfkt", ("clips", "A"), ("clips", "B")));
+        Assert.Throws<ArgumentException>(() => BuildFragment("jfkt", Array.Empty<(string, string)>()));
+        Assert.Throws<ArgumentException>(() => BuildFragment("jfkt", ("clips", "A"), ("clips", "B")));
     }
 
     [Fact]
@@ -137,7 +146,7 @@ public sealed class FallbackRouteHeadFragmentTests
     public void TheJavaScriptTestsFixture_IsTheBuiltFragment()
     {
         // kit/web/tests/pages.test.mjs runs this fragment's real script before the kit, as index.html does.
-        var expected = FallbackRouteHeadFragment.Build("jfkt", ("alpha", "Alpha"), ("beta", "Beta")) + "\n";
+        var expected = BuildFragment("jfkt", ("alpha", "Alpha"), ("beta", "Beta")) + "\n";
         var file = Path.Combine(TestPaths.KitRoot, "web", "tests", "head-fragment-jfkt.html");
 
         var actual = File.Exists(file) ? File.ReadAllText(file).ReplaceLineEndings("\n") : null;

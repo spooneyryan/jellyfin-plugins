@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// The names of a clip's artwork files (since 1.3.0 / 2.1.0, <see cref="ClipArtwork"/>): beside a clip file
+/// The names of a clip's artwork files (<see cref="ClipArtwork"/>): beside a clip file
 /// <c>&lt;clip&gt;.mp4</c> (or <c>.mkv</c>), <c>&lt;clip&gt;-poster.&lt;ext&gt;</c>, <c>&lt;clip&gt;-fanart.&lt;ext&gt;</c> and
 /// <c>&lt;clip&gt;-thumb.&lt;ext&gt;</c>, with <c>&lt;ext&gt;</c> one of <c>.jpg</c>, <c>.jpeg</c>, <c>.png</c> and
 /// <c>.webp</c>, the names Jellyfin's local image provider takes for a video in a folder of many videos (Primary, Backdrop,
@@ -28,7 +28,7 @@ internal static partial class ClipArtworkNames
     /// <summary>The Thumb image's kind: <c>-thumb</c>.</summary>
     public const string Thumb = "thumb";
 
-    /// <summary>The extension of a clip's first frame (since 1.7.0 / 2.5.0): a JPEG, as <c>-poster</c> and <c>-thumb</c>.</summary>
+    /// <summary>The extension of a clip's first frame: a JPEG, as <c>-poster</c> and <c>-thumb</c>.</summary>
     public const string FrameExtension = ".jpg";
 
     /// <summary>

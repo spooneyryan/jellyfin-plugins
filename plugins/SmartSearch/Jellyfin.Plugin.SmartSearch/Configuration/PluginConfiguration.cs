@@ -73,8 +73,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public string DeletedUserPolicy { get; set; } = "Delete";
 
     /// <summary>
-    /// Gets or sets how many daily snapshots of the saved queries are kept in <c>data/smartsearch/snapshots</c>: 7 by
-    /// default, 0 takes none.
+    /// Gets or sets how many daily snapshots of the saved queries, and as many of the dynamic collection definitions, are
+    /// kept in <c>data/smartsearch/snapshots</c>: 7 by default, 0 takes none, at most 365.
     /// </summary>
     public int SnapshotsToKeep { get; set; } = 7;
 
@@ -101,7 +101,7 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>
     /// Gets or sets how many searches run at once, server-wide; one more waits up to 10 seconds, then is
-    /// refused as busy. The auto-collections have a slot of their own. 1 to 16; changes apply after a restart.
+    /// refused as busy. The dynamic collections have a slot of their own. 1 to 16; changes apply after a restart.
     /// </summary>
     public int MaxConcurrentSearches { get; set; } = Query.Execution.EngineSettings.DefaultMaxConcurrentSearches;
 
@@ -118,31 +118,31 @@ public class PluginConfiguration : BasePluginConfiguration
     public int MaxCachedResultIds { get; set; } = Query.Execution.EngineSettings.DefaultMaxCachedResultIds;
 
     /// <summary>
-    /// Gets or sets a value indicating whether auto-collections are kept up to date. Off: nothing runs and none can be
+    /// Gets or sets a value indicating whether dynamic collections are kept up to date. Off: nothing runs and none can be
     /// created; the definitions and collections stay.
     /// </summary>
     public bool EnableAutoCollections { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether an auto-collection's page in jellyfin-web says it updates automatically
+    /// Gets or sets a value indicating whether a dynamic collection's page in jellyfin-web says it updates automatically
     /// (with Edit and Refresh now for users who manage collections). Read on every page load.
     /// </summary>
     public bool ShowCollectionNote { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether an auto-collection's collection that has no poster gets the plugin's
+    /// Gets or sets a value indicating whether a dynamic collection's collection that has no poster gets the plugin's
     /// default one, once: a poster removed or replaced later is left as it is. Off, none is given and none is removed.
     /// </summary>
     public bool AutoCollectionDefaultImage { get; set; } = true;
 
-    /// <summary>Gets or sets the most members one auto-collection may have. 1 to 20,000.</summary>
+    /// <summary>Gets or sets the most members one dynamic collection may have. 1 to 20,000.</summary>
     public int MaxMembersPerCollection { get; set; } = AutoCollections.AutoCollectionSettings.DefaultMaxMembersPerCollection;
 
-    /// <summary>Gets or sets the most auto-collections on the server. 1 to 1,000.</summary>
+    /// <summary>Gets or sets the most dynamic collections on the server. 1 to 1,000.</summary>
     public int MaxAutoCollections { get; set; } = AutoCollections.AutoCollectionSettings.DefaultMaxAutoCollections;
 
     /// <summary>
-    /// Gets or sets how long, in seconds, library changes must be quiet before the auto-collections they touch run.
+    /// Gets or sets how long, in seconds, library changes must be quiet before the dynamic collections they touch run.
     /// 5 to 3,600; changes apply after a restart.
     /// </summary>
     public int EventDebounceSeconds { get; set; } = 60;
@@ -150,10 +150,10 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets the longest, in minutes, library changes wait before they run. 1 to 1,440; applies after a restart.</summary>
     public int EventMaxWaitMinutes { get; set; } = 10;
 
-    /// <summary>Gets or sets the least time, in seconds, between two runs of one auto-collection that library changes start. 0 to 86,400.</summary>
+    /// <summary>Gets or sets the least time, in seconds, between two runs of one dynamic collection that library changes start. 0 to 86,400.</summary>
     public int DefinitionCooldownSeconds { get; set; } = 120;
 
-    /// <summary>Gets or sets how long, in minutes, after the server starts every auto-collection is checked; 0 turns it off.</summary>
+    /// <summary>Gets or sets how long, in minutes, after the server starts every dynamic collection is checked; 0 turns it off.</summary>
     public int StartupPassDelayMinutes { get; set; } = 5;
 
     /// <summary>Gets or sets a value indicating whether large removals while a library looks unhealthy wait for a review.</summary>
@@ -168,14 +168,14 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether emptying a collection always waits for a review, unless it allows it.</summary>
     public bool GuardBlockEmpty { get; set; } = true;
 
-    /// <summary>Gets or sets the most items one pass over the auto-collections keeps loaded to share between them. 0 to 200,000.</summary>
+    /// <summary>Gets or sets the most items one pass over the dynamic collections keeps loaded to share between them. 0 to 200,000.</summary>
     public int PassCacheMaxItems { get; set; } = 15_000;
 
-    /// <summary>Gets or sets how long, in hours, the daily auto-collection task waits for a running library scan. 0 to 48.</summary>
+    /// <summary>Gets or sets how long, in hours, the daily dynamic collection task waits for a running library scan. 0 to 48.</summary>
     public int DailyPassScanWaitHours { get; set; } = 6;
 
     /// <summary>
-    /// Gets or sets a value indicating whether an auto-collection whose search reads watch state (played, favourite...)
+    /// Gets or sets a value indicating whether a dynamic collection whose search reads watch state (played, favourite...)
     /// updates when its evaluation user's watch state changes; otherwise only the daily update and the other triggers
     /// update it.
     /// </summary>

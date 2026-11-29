@@ -9,7 +9,7 @@ internal enum JeFeature
     /// <summary>The plugin replaces nothing of Jellyfin Enhanced's.</summary>
     None,
 
-    /// <summary>Jellyfin Enhanced's Bookmarks (<c>BookmarksEnabled</c>, its page, its Custom Tab, the <c>B</c> key), replaced by Bookmarks 1.1.</summary>
+    /// <summary>Jellyfin Enhanced's Bookmarks (<c>BookmarksEnabled</c>, its page, its Custom Tab, the <c>B</c> key), which Bookmarks And Clips replaces.</summary>
     Bookmarks,
 
     /// <summary>Jellyfin Enhanced's User Reviews (<c>ShowUserReviews</c>), replaced by User Ratings.</summary>

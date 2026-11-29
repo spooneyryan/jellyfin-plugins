@@ -313,6 +313,7 @@ public sealed class DetachedRecordsTests : IDisposable
     [Fact]
     public async Task ASupersedeThatFails_NeverHidesTheStoresError_AndTheReconcileCatchesUp()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that it can't be read is Windows' share mode.");
         var record = _owner.Add(new IdentitySnapshot { ItemId = Guid.NewGuid(), Kind = "Movie" }, detachedUtc: Monday.AddDays(-5));
         _owner.DetachedRetentionDays = 1;
         _owner.FailStoreWrite = true;
@@ -538,6 +539,7 @@ public sealed class DetachedRecordsTests : IDisposable
     [Fact]
     public async Task AnArchiveThatCantBeRead_Is503ForTheExportTheImportAndAPurgeWithIt_BeforeAnythingIsDeleted()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that it can't be read is Windows' share mode.");
         // These used to read an unreadable archive as empty, so an export (the backup) left the archived
         // records out without a word, a dry run called every record new, and a purge deleted the live records and then
         // failed with a raw IOException.

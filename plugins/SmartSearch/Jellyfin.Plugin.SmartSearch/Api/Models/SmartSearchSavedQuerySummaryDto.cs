@@ -49,6 +49,6 @@ public sealed class SmartSearchSavedQuerySummaryDto
     /// <summary>Gets or sets a value indicating whether it has no errors (an imported query may have some).</summary>
     public bool Valid { get; set; }
 
-    /// <summary>Gets or sets how many auto-collections use it: for its owner and administrators; 0 for others.</summary>
+    /// <summary>Gets or sets how many dynamic collections use it: for its owner and administrators; 0 for others.</summary>
     public int AutoCollectionCount { get; set; }
 }

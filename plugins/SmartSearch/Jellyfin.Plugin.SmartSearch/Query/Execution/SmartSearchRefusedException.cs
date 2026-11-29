@@ -87,6 +87,15 @@ internal sealed class SmartSearchRefusedException : PluginException
     public static SmartSearchRefusedException Timeout(int seconds)
         => new(PluginErrorKind.Unavailable, TimeoutCode, string.Format(CultureInfo.InvariantCulture, "The search took longer than {0} seconds and was stopped. Narrow it with more rules and try again.", seconds));
 
+    /// <summary>
+    /// Creates the <see cref="TimeoutCode"/> refusal of a text pattern that took too long to match. Unreachable while the
+    /// regex operator stays switched off (<see cref="QueryOperators.Dormant"/>); it keeps such a timeout from becoming a
+    /// server error.
+    /// </summary>
+    /// <returns>The refusal.</returns>
+    public static SmartSearchRefusedException PatternTimeout()
+        => new(PluginErrorKind.Unavailable, TimeoutCode, "A text pattern in this search took too long to match. Simplify it and try again.");
+
     /// <summary>Creates the <see cref="BusyCode"/> refusal.</summary>
     /// <returns>The refusal.</returns>
     public static SmartSearchRefusedException Busy()

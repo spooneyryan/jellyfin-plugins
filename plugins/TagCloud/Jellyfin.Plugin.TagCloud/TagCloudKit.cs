@@ -61,7 +61,7 @@ internal static class TagCloudKit
         // Whether the ClientHealth endpoint records reports of missing jellyfin-web anchors.
         ReportWebAnchorProblems = services => Configuration(services).ReportWebAnchorProblems,
 
-        // The F1 head fragment and page-host state of the page, on every index.html request.
+        // The fallback route's head fragment and page-host state of the page, on every index.html request.
         HeadFragment = context => FallbackRouteHeadFragment.Render(Options!, context.RequestServices)
     };
 

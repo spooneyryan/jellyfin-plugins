@@ -9,7 +9,7 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Api.Models;
 public sealed class LibraryMaintenanceMovePlanRequestDto
 {
     /// <summary>
-    /// Gets or sets the items to move; exactly one in this version.
+    /// Gets or sets the items to move; exactly one.
     /// </summary>
     public IReadOnlyList<Guid>? ItemIds { get; set; }
 

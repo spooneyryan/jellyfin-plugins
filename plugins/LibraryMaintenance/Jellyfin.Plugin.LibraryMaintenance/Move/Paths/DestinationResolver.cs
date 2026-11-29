@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Jellyfin.Plugin.Kit.Api;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.LibraryMaintenance.Move.Paths;
 
@@ -19,6 +20,7 @@ internal sealed class DestinationResolver
 {
     private readonly Func<string, bool>? _isMappedNetworkDrive;
     private readonly Func<IEnumerable<string>>? _allLocations;
+    private readonly ILogger? _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DestinationResolver"/> class.
@@ -26,10 +28,12 @@ internal sealed class DestinationResolver
     /// <param name="isMappedNetworkDrive">Whether a drive root is mapped to a share; by default Windows is asked.</param>
     /// <param name="allLocations">Every library's locations, whoever may open them (whether a location is inside another);
     /// none by default.</param>
-    public DestinationResolver(Func<string, bool>? isMappedNetworkDrive = null, Func<IEnumerable<string>>? allLocations = null)
+    /// <param name="logger">The logger (this class's own); none in tests.</param>
+    public DestinationResolver(Func<string, bool>? isMappedNetworkDrive = null, Func<IEnumerable<string>>? allLocations = null, ILogger<DestinationResolver>? logger = null)
     {
         _isMappedNetworkDrive = isMappedNetworkDrive;
         _allLocations = allLocations;
+        _logger = logger;
     }
 
     /// <summary>
@@ -72,10 +76,10 @@ internal sealed class DestinationResolver
                 : location + " isn't a local folder path; Move doesn't open it.");
         }
 
-        // A location that is a junction or symbolic link is refused, as a link below it is (v1 fails closed),
+        // A location that is a junction or symbolic link is refused, as a link below it is (Move fails closed),
         // before anything in it is read: its .ignore file is looked for in it.
         // One whose attributes can't be read isn't reachable: nothing in it is read either.
-        var link = LinkGuard.Find(location, location);
+        var link = LinkGuard.Find(location, location, _logger);
         if (link is { Unreadable: false })
         {
             throw new PluginException(PluginErrorKind.Invalid, link.Message) { Code = MoveErrorCodes.ReparsePoint };
@@ -86,7 +90,7 @@ internal sealed class DestinationResolver
             throw new PluginException(PluginErrorKind.Unavailable, location + " is not reachable.") { Code = MoveErrorCodes.NotWritable };
         }
 
-        if (FindIgnoreFile(location) is { } ignore)
+        if (FindIgnoreFile(location, _logger) is { } ignore)
         {
             throw Invalid(IgnoreFileMessage(Path.GetDirectoryName(ignore)!));
         }
@@ -196,13 +200,14 @@ internal sealed class DestinationResolver
         => PathRules.CheckCreatedName(name) ?? (PathRules.IsIgnoredName(name) ? "Jellyfin ignores folders named \"" + name + "\", so media moved there would leave the library." : null);
 
     /// <summary>
-    /// Finds the <c>.ignore</c> file 10.11.5 would read for a folder: in it or the nearest folder above it, up to the drive
-    /// root (<c>DotIgnoreIgnoreRule.FindIgnoreFile</c>, <c>v10.11.5:Emby.Server.Implementations/Library/DotIgnoreIgnoreRule.cs:18-30</c>).
+    /// Finds the <c>.ignore</c> file Jellyfin would read for a folder: in it or the nearest folder above it, up to the drive
+    /// root (<c>DotIgnoreIgnoreRule.FindIgnoreFile</c> on 10.11.5, <c>FindIgnoreFileCached</c> on 12.4: the same walk).
     /// Move doesn't read its rules: any one refuses, as an empty one ignores everything below it.
     /// </summary>
     /// <param name="folder">A local folder.</param>
+    /// <param name="logger">Where a folder form that can't be walked is logged (Debug), or null.</param>
     /// <returns>The file's path, or null.</returns>
-    public static string? FindIgnoreFile(string folder)
+    public static string? FindIgnoreFile(string folder, ILogger? logger = null)
     {
         try
         {
@@ -217,6 +222,10 @@ internal sealed class DestinationResolver
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            // Not failing closed on purpose: File.Exists never throws, so only a folder form DirectoryInfo can't take
+            // (too long, invalid) gets here, and Jellyfin's own rule, which also asks File.Exists, reads no .ignore file
+            // for it either. The folder's own checks (links, the listing, the write check) still refuse what can't be read.
+            logger?.LogDebug(e, "Move couldn't look for an .ignore file above a folder");
             return null;
         }
 

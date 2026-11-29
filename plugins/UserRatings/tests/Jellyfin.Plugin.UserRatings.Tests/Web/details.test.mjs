@@ -1,7 +1,7 @@
 // User Ratings' details-page section on the built ClientScript, in the kit's fake page, with its chip and Rate button
 // (50-chip.js). WebTests runs it:
 //   KIT_CLIENT_SCRIPT=<file> KIT_PREFIX=jfur node --test plugins/UserRatings/tests/Jellyfin.Plugin.UserRatings.Tests/Web/details.test.mjs
-// The pure functions come from the 40-details.js part of the built script, run once more with the plugin's own kit (its
+// The pure functions come from the 40- to 46-details*.js parts of the built script, run once more with the plugin's own kit (its
 // strings included), as stars.test.mjs takes 30-stars.js's; the section itself is the shipped script's own, mounted by its
 // scanner on a fake details page, with the API's answers scripted (fake-dom's fetch) and some held to test their order.
 import test from 'node:test';
@@ -14,11 +14,14 @@ const skip = !file ? 'KIT_CLIENT_SCRIPT is not set' : false;
 const source = skip ? '' : fs.readFileSync(file, 'utf8');
 const ITEM = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const OTHER = 'ffeeddccbbaa99887766554433221100';
-const EXPORTS = ['detailsId', 'detailsOffers', 'detailsFailure', 'detailsCounts', 'detailsSummary', 'detailsHistogram', 'detailsCopies', 'detailsCopyText', 'reviewPreview', 'mergeReviews', 'reviewBody', 'reviewBase', 'reviewChangedSince', 'draftName', 'draftDiffers', 'readDraft', 'draftExpired', 'keepText', 'readOnlyNoteKey'];
+const EXPORTS = ['detailsOffers', 'detailsFailure', 'detailsCounts', 'detailsSummary', 'detailsHistogram', 'detailsCopies', 'detailsCopyText', 'reviewPreview', 'mergeReviews', 'reviewBody', 'reviewBase', 'reviewChangedSince', 'draftName', 'draftDiffers', 'readDraft', 'draftExpired', 'keepText', 'readOnlyNoteKey'];
 const BUSY = 'The database is busy; try again in a moment.';
 const NOT_FOUND = 'This item wasn\'t found, or it can\'t be rated.';
 const CANCEL_NOT_KEPT = 'This browser can\'t keep your unsaved text, so the form stays open. Save it, or press Cancel again to close the form and lose that text.';
 const CONFLICT = 'Your review was changed in another window, so this text wasn\'t saved. Reload shows that review and keeps your text beside it; Overwrite saves your text in its place.';
+
+// The details section's files, in the ClientScript's order.
+const DETAILS_FILES = ['40-details.js', '41-details-dom.js', '42-details-moderate.js', '43-details-render.js', '44-details-answers.js', '45-details-form.js', '46-details-list.js'];
 
 function part(name) {
     const marker = '// ---- Web/js/' + name + '\n';
@@ -62,10 +65,11 @@ function mine(over) {
 const itemPath = (id) => '/UserRatings/Items/' + (id || ITEM);
 
 // The page with the built script started and a signed-in user; options.layout adds html.layout-<layout>, options.items
-// are the items jellyfin-web's ApiClient.getItem answers ({ id: { Id, Type } }; ShowDetailButton Auto).
+// are the items jellyfin-web's ApiClient.getItem answers ({ id: { Id, Type } }; ShowDetailButton Auto),
+// options.noReplaceChildren a browser without replaceChildren (Chrome before 86, as on many smart TVs).
 async function start(options) {
     options = options || {};
-    const page = createPage();
+    const page = createPage({ noReplaceChildren: !!options.noReplaceChildren });
     page.document.createElementNS = (ns, tag) => {
         const e = page.document.createElement(tag);
         e.namespaceURI = ns;
@@ -211,7 +215,7 @@ const text = (node) => (node ? node.textContent : null);
 
 async function pure() {
     const page = await start();
-    page.run('globalThis.__details = (function (kit) {\n' + part('20-api.js') + '\n' + part('30-stars.js') + '\n' + part('40-details.js') + '\nreturn { ' + EXPORTS.join(', ') + ' };\n})(__jfkit.jfur.instance);', '40-details.js of ' + file);
+    page.run('globalThis.__details = (function (kit) {\n' + part('20-api.js') + '\n' + part('30-stars.js') + '\n' + DETAILS_FILES.map(part).join('\n') + '\nreturn { ' + EXPORTS.join(', ') + ' };\n})(__jfkit.jfur.instance);', '40-details.js of ' + file);
     return page.context.__details;
 }
 
@@ -303,7 +307,6 @@ test('reviewPreview: lines and code points, never half a surrogate pair; mergeRe
     assert.deepEqual(plain(d.reviewBody('Text', true, { UpdatedUtc: '2026-10-21T08:00:00.123Z', Text: null, IsSpoiler: false })), { Text: 'Text', IsSpoiler: true, IfNoReview: true }, 'stars alone are no review');
     assert.deepEqual(plain(d.reviewBody('Text', false, { UpdatedUtc: '2026-10-21T08:00:00.123Z', Text: 'Old', IsSpoiler: false, ReviewUpdatedUtc: '2026-10-21T08:00:00.000Z' })), { Text: 'Text', IsSpoiler: false, IfReviewUpdatedUtc: '2026-10-21T08:00:00.000Z' }, 'an edit sends the review\'s own time, never the row\'s');
     assert.deepEqual(plain(d.reviewBody('Text', false, { UpdatedUtc: '2026-10-21T08:00:00.123Z', Text: 'Old', IsSpoiler: false, ReviewUpdatedUtc: null })), { Text: 'Text', IsSpoiler: false, IfUpdatedUtc: '2026-10-21T08:00:00.123Z' }, 'a review with no time of its own: the row\'s');
-    assert.equal(d.detailsId('A1B2-C3'), 'a1b2c3');
 });
 
 // ------------------------------------------------------------------------------------------------------ mounting
@@ -683,6 +686,32 @@ test('the TV layout: the title no tab stop and the section always open, the slid
     assert.equal(toggle.getAttribute('aria-expanded'), 'true');
     assert.equal(shown(d.querySelector('.jfur-section-body')), true);
     assert.equal(toggle.getAttribute('aria-controls'), d.querySelector('.jfur-section-body').id);
+});
+
+test('a TV browser without replaceChildren (Chrome before 86): the section draws, a spoiler opens, the form opens and closes, a read again replaces what it showed', { skip }, async () => {
+    const page = await start({ layout: 'tv', noReplaceChildren: true });
+    assert.equal(page.document.body.replaceChildren, undefined, 'the fake browser has none');
+    const reviews = [review(1, { Stars: 4 }), review(2, { Text: 'The end', IsSpoiler: true, Stars: null })];
+    const { view, section } = await mounted(page, ITEM, itemDto({ Mine: mine({ Text: 'Mine' }), Summary: summary([4, 3]), Reviews: { Items: reviews, TotalRecordCount: 2, StartIndex: 0 }, OtherCopies: [{ ItemId: OTHER, Name: 'Other copy', Average: 3, Count: 1 }] }));
+    assert.ok(section, 'the section is drawn');
+    assert.equal(text(section.querySelector('.jfur-own-review .jfur-review-text')), 'Mine');
+    assert.equal(section.querySelectorAll('.jfur-review').length, 2);
+    const spoiler = section.querySelectorAll('.jfur-review')[1];
+    spoiler.querySelector('.jfur-spoiler-toggle').click();
+    assert.equal(text(spoiler.querySelector('.jfur-review-text')), 'The end', 'Show spoiler puts the text in');
+    spoiler.querySelector('.jfur-spoiler-toggle').click();
+    assert.equal(spoiler.textContent.includes('The end'), false, 'Hide spoiler takes it out again');
+    section.querySelector('.jfur-own-edit').click();
+    assert.ok(section.querySelector('.jfur-review-form textarea'), 'the form opens');
+    section.querySelector('.jfur-review-cancel').click();
+    assert.ok(section.querySelector('.jfur-review-form') === null, 'and closes');
+    page.respond('GET', itemPath(), itemDto({ Summary: summary([5]), Reviews: { Items: [review(3)], TotalRecordCount: 1, StartIndex: 0 } }));
+    showView(page, view, ITEM, true);
+    await page.advance(400);
+    const again = page.document.querySelector('.jfur-section');
+    assert.deepEqual(plain(again.querySelectorAll('.jfur-review').map((r) => r.getAttribute('data-jfur-review'))), ['r3'], 'the rows read again, the old ones gone');
+    assert.ok(again.querySelector('.jfur-own-review') === null, 'no own review left over');
+    assert.deepEqual(plain(page.errors), []);
 });
 
 test('Can.Rate false: the slider disabled with the reason, no write the server would refuse; own clear only where allowed', { skip }, async () => {

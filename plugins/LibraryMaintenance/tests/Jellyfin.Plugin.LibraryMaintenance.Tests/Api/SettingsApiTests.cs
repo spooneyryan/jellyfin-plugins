@@ -18,6 +18,7 @@ using Jellyfin.Plugin.Kit.TestSupport.Web;
 using Jellyfin.Plugin.LibraryMaintenance.Api;
 using Jellyfin.Plugin.LibraryMaintenance.Configuration;
 using Jellyfin.Plugin.LibraryMaintenance.Duplicates.Index;
+using Jellyfin.Plugin.LibraryMaintenance.Move;
 using Jellyfin.Plugin.LibraryMaintenance.Settings;
 using Jellyfin.Plugin.LibraryMaintenance.Tests.Duplicates;
 using MediaBrowser.Controller;
@@ -182,7 +183,7 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task APreview_NeverOpensANetworkFolder_AndChecksTheLocalOnesAllAtOnce()
     {
-        // The third review: a UNC path is never looked for (nothing connects to a server before the save); the local
+        // A UNC path is never looked for (nothing connects to a server before the save); the local
         // folders are checked at the same time, each check here waiting until all three have started.
         var library = Library();
         await using var host = await StartAsync(library);
@@ -263,7 +264,7 @@ public sealed class SettingsApiTests
         {
             @"\\?\C:\Clips", @"\\.\pipe\clips", "//?/C:/Clips", @"\\?\UNC\nas\movies", @"\\?\GLOBALROOT\Device\Mup\nas\movies", @"\\?",
             @"\??\UNC\x\y", @"\??\C:\x", @"\??\GLOBALROOT\Device\Mup\nas\movies", "/??/C:/x", @"\??/C:/x", @"  \??\UNC\x\y",
-            // A ? as the second character (since 1.0.2): one slash, which .NET takes for a
+            // A ? as the second character: one slash, which .NET takes for a
             // full path and Win32 resolves to C:\.
             @"\?\C:\x", @"\?\UNC\host\share", "/?/C:/x"
         };
@@ -273,7 +274,7 @@ public sealed class SettingsApiTests
             {
                 using var refused = await host.SendAsync(HttpMethod.Post, Settings + "?dryRun=" + (dryRun ? "true" : "false") + "&version=" + SettingsRules.Version(library.Configuration), r => { As("admin", Alice)(r); Body(JsonSerializer.Serialize(new { ExcludedPathPrefixes = new[] { device } }))(r); });
                 Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-                Assert.Equal($"ExcludedPathPrefixes: \"{device.Trim()}\" is a device path, not a folder path (like D:\\Clips).", (await Json(refused)).GetProperty("detail").GetString());
+                Assert.Equal($"ExcludedPathPrefixes: \"{device.Trim()}\" is a device path, not a folder path (like {SettingsRules.ExampleFolder}).", (await Json(refused)).GetProperty("detail").GetString());
             }
         }
 
@@ -294,7 +295,7 @@ public sealed class SettingsApiTests
         Assert.Equal([@"D:\Clips"], Strings(report.GetProperty("Settings"), "ExcludedPathPrefixes"));
         foreach (var device in new[] { @"\\?\C:\Clips", @"\??\UNC\evil\share", @"\??\C:\x", "/??/C:/x", @"\?\C:\x" })
         {
-            Assert.Contains($"The excluded folder \"{device}\" is a device path, not a folder path (like D:\\Clips), so it is left out.", Strings(report, "Warnings"));
+            Assert.Contains($"The excluded folder \"{device}\" is a device path, not a folder path (like {SettingsRules.ExampleFolder}), so it is left out.", Strings(report, "Warnings"));
         }
 
         Assert.Equal([@"D:\Clips"], asked);
@@ -303,7 +304,7 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task APreview_NeverOpensADevicePath_TheSavedSettingsAlreadyHold()
     {
-        // The 1.0 verifier: the settings refuse a new device path, but one already saved (before that rule, or through
+        // The settings refuse a new device path, but one already saved (before that rule, or through
         // Jellyfin's own configuration route) reached Directory.Exists when a preview removed it, and \\?\UNC\host\share
         // made an SMB connection to the host. It is "not checked" like a network folder, and never opened.
         var library = Library();
@@ -485,7 +486,7 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task TheSettings_RoundTrip_ThroughAnExportAndAnImport()
     {
-        // The round trip: export, change every field of the tab (the ten 1.0 fields and, since 1.1.0.5, the
+        // The round trip: export, change every field of the tab (the ten duplicate-finding fields and the
         // web client's and Move's four switches), import the file: the settings are the exported ones.
         var library = Library();
         library.Configuration = new PluginConfiguration
@@ -593,7 +594,7 @@ public sealed class SettingsApiTests
         Assert.Contains("The file is from another server: its libraries and folders are this server's only where their ids and paths are the same.", warnings);
         Assert.Contains("DefaultMatchMode \"Fuzzy\" isn't one this version knows (TitleAndYear, Title); the saved \"TitleAndYear\" is kept.", warnings);
         Assert.Contains("1 of the file's included libraries isn't on this server and is left out.", warnings);
-        Assert.Contains("The excluded folder \"clips\" isn't a full folder path on this server (like D:\\Clips), so it is left out.", warnings);
+        Assert.Contains($"The excluded folder \"clips\" isn't a full folder path on this server (like {SettingsRules.ExampleFolder}), so it is left out.", warnings);
         Assert.Contains("The article language \"Xx\" isn't one this version knows (En, Fr, De, Es, It, Nl), so it is left out.", warnings);
         Assert.Contains("RequestWaitSeconds 99 isn't from 0 to 30; the saved 5 is kept.", warnings);
         Assert.False(dry.GetProperty("Source").GetProperty("SameServer").GetBoolean());
@@ -625,14 +626,14 @@ public sealed class SettingsApiTests
         var body = await Json(response);
         Assert.Contains(message, body.GetProperty("detail").GetString(), StringComparison.Ordinal);
 
-        // A newer schema's 409 has its own code, which the page tells from the version check's by (the third review).
+        // A newer schema's 409 has its own code, which the page tells apart from the version check's.
         Assert.Equal(status == HttpStatusCode.Conflict ? "NewerSchema" : null, Absent(body, "code") ? null : body.GetProperty("code").GetString());
     }
 
     [Fact]
     public async Task ASave_NeedsItsVersion_ADryRunDoesnt()
     {
-        // The third review: a save without the version it was made from could overwrite another administrator's unseen.
+        // A save without the version it was made from could overwrite another administrator's unseen.
         var library = Library();
         await using var host = await StartAsync(library);
         var before = SettingsRules.Version(library.Configuration);
@@ -648,6 +649,27 @@ public sealed class SettingsApiTests
         Assert.Equal(before, SettingsRules.Version(library.Configuration));
         Assert.True((await Post(host, Settings, """{ "RequestWaitSeconds": 9 }""")).GetProperty("DryRun").GetBoolean());
         Assert.True((await Post(host, Import, file)).GetProperty("DryRun").GetBoolean());
+    }
+
+    [Fact]
+    public async Task AnExportSentAsAForm_ReachesTheImportAsTheBytesItIs()
+    {
+        // curl -d @export.json sends a form content type; without [RawBody] MVC reads the body as a form and answers its own 400.
+        var library = Library();
+        await using var host = await StartAsync(library);
+        var file = Envelope(new JsonObject { ["RequestWaitSeconds"] = 9, ["Padding"] = new string('x', 4096) });
+
+        using var response = await host.SendAsync(HttpMethod.Post, Import, r =>
+        {
+            As("admin", Alice)(r);
+            r.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(file));
+            r.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/x-www-form-urlencoded");
+        });
+        var report = await Json(response);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, report.ToString());
+        Assert.True(report.GetProperty("DryRun").GetBoolean());
+        Assert.Contains("The file has settings this version doesn't have, which are left out: Padding.", Strings(report, "Warnings"));
     }
 
     [Fact]
@@ -693,7 +715,7 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task AnImport_NamesAtMost50SettingsItDoesntHave_AndSaysWhichHaveNoValue()
     {
-        // The third review: a 1 MB file can hold thousands of names, each as long as it likes; and a setting with a null
+        // A 1 MB file can hold thousands of names, each as long as it likes; and a setting with a null
         // value is left out like one the file doesn't have, which the report now says.
         var library = Library();
         await using var host = await StartAsync(library);
@@ -813,7 +835,22 @@ public sealed class SettingsApiTests
     private static async Task<JsonElement> Json(HttpResponseMessage response)
         => JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.Clone();
 
-    private static Task<WebHostHarness> StartAsync(DuplicatesLibrary library)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheSettingsView_SaysWhetherThisServerCanPreviewMoves(bool windows)
+    {
+        // The Settings tab shows the web client's and Move's switches only where Move works (a Windows server).
+        var library = Library();
+        await using var host = await StartAsync(library, () => windows);
+
+        var body = await Get(host, Alice);
+
+        Assert.Equal(windows, body.GetProperty("MoveSupported").GetBoolean());
+        Assert.True(body.GetProperty("Settings").GetProperty("MoveEnabled").GetBoolean(), "the saved switch is given either way");
+    }
+
+    private static Task<WebHostHarness> StartAsync(DuplicatesLibrary library, Func<bool>? supportedOs = null)
     {
         var host = new Mock<IServerApplicationHost>();
         host.SetupGet(h => h.ApplicationVersion).Returns(JellyfinLine.Server);
@@ -852,6 +889,11 @@ public sealed class SettingsApiTests
                 }
 
                 services.AddSingleton(library.ConfigurationProvider);
+                if (supportedOs is not null)
+                {
+                    services.AddSingleton(new MoveFeature(library.ConfigurationProvider, supportedOs));
+                }
+
                 services.AddSingleton(library.Builder());
                 services.AddSingleton(access);
                 services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(o =>

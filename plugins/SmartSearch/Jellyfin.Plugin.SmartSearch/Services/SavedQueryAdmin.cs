@@ -31,11 +31,11 @@ namespace Jellyfin.Plugin.SmartSearch.Services;
 /// <c>force=true</c>, before it takes its pre-operation snapshot. A restore checks before it writes, which holds because
 /// every change of a reference, and every write that could touch a referenced query, needs the guard's lock it holds.</para>
 /// <para><b>Remap by name</b> runs the kit's reconciler, which remaps every owner of users' data, so it never runs under
-/// the guard's lock or a store's (the lock order is the reconciler, then the auto-collections' store, then this store;
+/// the guard's lock or a store's (the lock order is the reconciler, then the dynamic collections' store, then this store;
 /// <see cref="ISavedQueryReferenceGuard"/>). Its plan is the reconciler's dry run; the plan is checked under the guard's
 /// lock, which is released before the reconciler runs, and each store checks its own part again under its own lock. A
 /// refusal part-way is answered with the owners already remapped (they stay so); a second run remaps the rest.</para>
-/// <para><b>Export and import</b> carry the auto-collection definitions too (<see cref="AutoCollectionTransfer"/>): the
+/// <para><b>Export and import</b> carry the dynamic collection definitions too (<see cref="AutoCollectionTransfer"/>): the
 /// envelope's <c>Data</c> is the saved-query document with <c>AutoCollections</c> beside <c>Queries</c>; an export without
 /// them (Smart Search 1.0) imports as before. The definitions are read and checked before anything is imported, and
 /// imported after the saved queries, outside their locks.</para>
@@ -75,7 +75,7 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
     /// <param name="logger">The logger.</param>
     /// <param name="owners">The reconciler's owners of users' data, asked after a remap refused part-way which of them it
     /// had already remapped; the store alone by default.</param>
-    /// <param name="autoCollections">The auto-collections' part of the export and import; none by default.</param>
+    /// <param name="autoCollections">The dynamic collections' part of the export and import; none by default.</param>
     public SavedQueryAdmin(
         SavedQueryStore store,
         SavedQueryReader reader,
@@ -175,6 +175,7 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
         var now = _clock.GetUtcNow().UtcDateTime;
         var guard = _guard();
         var followed = 0;
+        Guid? previousOwner = null;
         await guard.BulkChangeAsync(
             async ct => await _store.UpdateAsync(
                 document =>
@@ -185,7 +186,7 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
                         return document;
                     }
 
-                    // A referenced query moves with what references it (the auto-collections' own reassignment), alone
+                    // A referenced query moves with what references it (the dynamic collections' own reassignment), alone
                     // only when forced; checked under the guard's lock, so no reference comes between the check and the
                     // write.
                     followed = guard.CountReferences(id);
@@ -193,15 +194,16 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
                     {
                         throw SavedQueryErrors.BreaksReferences(
                             guard.FindBrokenReferences(new SavedQueryBulkChange([], [id])),
-                            "Auto-collections use this query: reassign the auto-collection, which moves its query with it. force=true moves the query alone, and the auto-collections then stop until they follow another query.");
+                            "Dynamic collections use this query: reassign the dynamic collection, which moves its query with it. force=true moves the query alone, and the dynamic collections then stop until they follow another query.");
                     }
 
+                    previousOwner = stored.OwnerUserId;
                     var taken = document.Queries.Where(q => q.OwnerUserId.Equals(user.Id)).Select(q => q.Name).ToHashSet(SavedQueryNames.Comparer);
                     var moved = stored with
                     {
                         OwnerUserId = user.Id,
                         Name = SavedQueryNames.Free(stored.Name, taken),
-                        UpdatedUtc = new DateTime(Math.Max(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond), UtcDateTimeConverter.Utc(stored.UpdatedUtc).Ticks + TimeSpan.TicksPerMillisecond), DateTimeKind.Utc)
+                        UpdatedUtc = KitTime.NextToken(stored.UpdatedUtc, KitTime.ToMilliseconds(now))
                     };
                     var queries = document.Queries.Select(q => q.Id.Equals(id) ? moved : q).ToList();
                     var known = (document.KnownUsers ?? KnownUsers.Empty).With(user);
@@ -220,12 +222,20 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
                 },
                 ct).ConfigureAwait(false),
             cancellationToken).ConfigureAwait(false);
-        if (force && followed > 0)
+        // One line, and none when the query already was that user's.
+        if (previousOwner is not { } owner)
         {
-            _logger.LogWarning("Saved query {QueryId} was given to another owner over the auto-collections that use it", id);
+            return;
         }
 
-        _logger.LogInformation("Saved query {QueryId} given to another owner", id);
+        if (force && followed > 0)
+        {
+            _logger.LogWarning("Saved query {QueryId} was given to user {NewOwnerId} (was {OldOwnerId}) over the {Count} dynamic collections that use it; they stop until they follow another query", id, user.Id, owner, followed);
+        }
+        else
+        {
+            _logger.LogInformation("Saved query {QueryId} was given to user {NewOwnerId} (was {OldOwnerId})", id, user.Id, owner);
+        }
     }
 
     /// <inheritdoc />
@@ -236,7 +246,7 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
         // The data first: it refuses (503) a store whose upgrade failed, and passes on a newer version's file as it is.
         var data = _store.Documents.ExportData();
         var document = _store.Current;
-        var serverUsers = ServerUsers();
+        var serverUsers = KitUsers.NamesById(_users);
         IEnumerable<ExportUser> users = ExportUser.For(SavedQueryStore.CountRecordsByUser(document).Keys, document.KnownUsers ?? KnownUsers.Empty, serverUsers, _reconciler.DeletedUserIds);
         var definitions = 0;
         if (_autoCollections() is { } transfer)
@@ -255,7 +265,7 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
             archive: null,
             _host.SystemId,
             _clock.GetUtcNow().UtcDateTime);
-        _logger.LogInformation("The saved queries were exported ({Queries} queries, {AutoCollections} auto-collections)", document.Queries.Count, definitions);
+        _logger.LogInformation("The saved queries were exported ({Queries} queries, {AutoCollections} dynamic collections)", document.Queries.Count, definitions);
         return envelope.ToFileResult(context, FileStem);
     }
 
@@ -269,7 +279,7 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
 
         // The definitions are read (and refused) before anything is imported, then imported after the queries.
         var transfer = _autoCollections();
-        var definitions = transfer?.Read(envelope, parsed, ServerUsers(), _reconciler.DeletedUserIds);
+        var definitions = transfer?.Read(envelope, parsed, KitUsers.NamesById(_users), _reconciler.DeletedUserIds);
         envelope = AutoCollectionTransfer.WithoutDefinitions(envelope);
         var guard = _guard();
         var adapter = new SavedQueryImportAdapter(_reader, guard, IsAdministrator, _querySettings().MaxPerUser, refuseBreaking: !parsed.DryRun && force != true, realRun: !parsed.DryRun);
@@ -279,9 +289,8 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
             parsed,
             adapter,
             SmartSearchKit.Options,
-            ServerUsers(),
+            KitUsers.NamesById(_users),
             _reconciler.DeletedUserIds,
-            _store.SnapshotDirectory,
             _logger,
             ct);
         var before = _store.Current;
@@ -291,12 +300,12 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
         if (!parsed.DryRun)
         {
             // Outside the locks: whoever follows the queries hears which ones the import replaced, removed or brought
-            // back (the auto-collections run those again: a removed query stops them as missing, a changed or returning
+            // back (the dynamic collections run those again: a removed query stops them as missing, a changed or returning
             // one is checked again).
             _store.NotifyChanged(before, _store.Current);
             if (adapter.Broken.Count > 0)
             {
-                _logger.LogWarning("An import was forced over {Count} auto-collection references it breaks", adapter.Broken.Count);
+                _logger.LogWarning("An import was forced although it breaks {Count} dynamic collections: it removes or changes their saved queries", adapter.Broken.Count);
             }
 
             await _reconciler.ReconcileAsync(cancellationToken).ConfigureAwait(false);
@@ -313,12 +322,12 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
             }
             catch (Exception ex) when (ex is PluginException or System.IO.IOException or UnauthorizedAccessException)
             {
-                _logger.LogError(ex, "The auto-collections of an import couldn't be imported; its saved queries were");
+                _logger.LogError(ex, "The dynamic collections of an import couldn't be imported; its saved queries were");
                 result["AutoCollections"] = new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     ["Failed"] = true,
-                    ["Error"] = ex is PluginException plugin ? plugin.Message : "The auto-collections couldn't be written.",
-                    ["Notes"] = new List<string> { "The saved queries were imported, the auto-collections weren't. Import the file again once the problem is solved: the queries already imported count as unchanged." }
+                    ["Error"] = ex is PluginException plugin ? plugin.Message : "The dynamic collections couldn't be written.",
+                    ["Notes"] = new List<string> { "The saved queries were imported, the dynamic collections weren't. Import the file again once the problem is solved: the queries already imported count as unchanged." }
                 };
             }
         }
@@ -338,7 +347,7 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
         }
 
         // The plan is the reconciler's dry run, taken with no lock of ours held: the reconciler's lock comes first in the
-        // lock order (the reconciler, then the auto-collections' store, then the saved-query store).
+        // lock order (the reconciler, then the dynamic collections' store, then the saved-query store).
         var guard = _guard();
         var plan = await _reconciler.RemapByNameAsync(true, cancellationToken).ConfigureAwait(false);
         var map = plan.Mapped.ToDictionary(m => m.OldId, m => m.NewId);
@@ -400,12 +409,21 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
     }
 
     /// <inheritdoc />
-    public IDictionary<string, object?> GetSnapshots() => new Dictionary<string, object?>(StringComparer.Ordinal)
+    public IDictionary<string, object?> GetSnapshots()
     {
-        ["Store"] = KitDiagnostics.DescribeStore(_store.Documents),
-        ["KeepSnapshotsBeforeUtc"] = _store.Documents.KeepSnapshotsBeforeUtc,
-        ["Snapshots"] = _store.Documents.ListSnapshots(_store.SnapshotDirectory).Select(s => s.ToDictionary()).ToList()
-    };
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["Store"] = KitDiagnostics.DescribeStore(_store.Documents),
+            ["KeepSnapshotsBeforeUtc"] = _store.Documents.KeepSnapshotsBeforeUtc,
+            ["Snapshots"] = _store.Documents.ListSnapshots().Select(s => s.ToDictionary()).ToList()
+        };
+        if (_autoCollections() is { } definitions)
+        {
+            result["AutoCollections"] = definitions.GetSnapshots();
+        }
+
+        return result;
+    }
 
     /// <inheritdoc />
     public async Task<IDictionary<string, object?>> RestoreSnapshotAsync(string? name, bool? dryRun, bool? force, CancellationToken cancellationToken)
@@ -415,10 +433,16 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
             throw SavedQueryErrors.Invalid("name", QueryErrorCodes.Required, "name is required.");
         }
 
+        // A snapshot of the dynamic collection definitions is restored as they are: no saved query changes.
+        if (_autoCollections() is { } definitions && definitions.HasSnapshot(name))
+        {
+            return await definitions.RestoreSnapshotAsync(name, dryRun == true, cancellationToken).ConfigureAwait(false);
+        }
+
         var guard = _guard();
         if (dryRun == true)
         {
-            var snapshot = await _store.Documents.ReadSnapshotAsync(_store.SnapshotDirectory, name, cancellationToken).ConfigureAwait(false);
+            var snapshot = await _store.Documents.ReadSnapshotAsync(name, cancellationToken).ConfigureAwait(false);
             return new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["DryRun"] = true,
@@ -437,7 +461,7 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
                 replaced = _store.Current;
                 // Checked before the write: under the guard's lock no reference changes, and a query added meanwhile
                 // (which the restore removes) can't be referenced yet.
-                var snapshot = await _store.Documents.ReadSnapshotAsync(_store.SnapshotDirectory, name, ct).ConfigureAwait(false);
+                var snapshot = await _store.Documents.ReadSnapshotAsync(name, ct).ConfigureAwait(false);
                 var change = SavedQueryBulkChange.Between(_store.Current, snapshot);
                 if (guard.ReferencesUnknown && !change.IsEmpty)
                 {
@@ -450,7 +474,7 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
                     throw SavedQueryErrors.BreaksReferences(broken);
                 }
 
-                return await _store.Documents.RestoreSnapshotAsync(_store.SnapshotDirectory, name, ct).ConfigureAwait(false);
+                return await _store.Documents.RestoreSnapshotAsync(name, ct).ConfigureAwait(false);
             },
             cancellationToken).ConfigureAwait(false);
         _store.NotifyChanged(replaced!, _store.Current);
@@ -523,7 +547,4 @@ internal sealed class SavedQueryAdmin : ISmartSearchSavedQueriesAdmin
 
     // The stored administrator flag of a user of this server: the new owner of a query, who isn't the caller.
     private bool IsAdministrator(Guid userId) => KitUsers.Find(_users, userId) is { } user && CurrentUser.IsAdmin(user);
-
-    private Dictionary<Guid, string> ServerUsers()
-        => KitUsers.GetAll(_users).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Username);
 }

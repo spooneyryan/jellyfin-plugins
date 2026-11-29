@@ -42,7 +42,7 @@ public sealed partial class RatingsDataTests : IDisposable
     public RatingsDataTests()
     {
         // The data the tests write is dated from T0 on; the clock is ahead of it, as a server's is (an import writes no
-        // time ahead of the clock since 0.3.21).
+        // time ahead of the clock).
         _s.Advance(TimeSpan.FromDays(30));
         _s.Admin.SetPermission(PermissionKind.EnableAllFolders, true);
         var journal = new MoveJournalReader(_s.Store.Directory.Combine("moves.jsonl"), _s.Store.Logger);
@@ -343,7 +343,7 @@ public sealed partial class RatingsDataTests : IDisposable
         Assert.Equal(RatingsData.AllLibrariesCode, refused.Code);
         Assert.Equal(PluginErrorKind.Forbidden, refused.Kind);
 
-        // 1.0.1 (found on a server in use): the refusal says how to get every library, not only why.
+        // the refusal says how to get every library, not only why.
         Assert.Equal(
             "An export covers every library's ratings, so it is for administrators with access to every library. To use it: Dashboard → Users → your account → Access, tick \"Enable access to all libraries\", then Save, then reload this tab. If an Access Roles role manages this account's libraries, the role must give all libraries.",
             refused.Message);

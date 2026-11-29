@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// The file part of a clip's rename (Rename and Rename file, since 1.2.0; <c>ClipFileRenamer</c> renames through
+/// The file part of a clip's rename (Rename and Rename file; <c>ClipFileRenamer</c> renames through
 /// <c>ClipFileOps</c>), and the journal that makes it safe across a crash.
 /// </summary>
 /// <remarks>
@@ -193,12 +193,12 @@ internal sealed partial class ClipFileOps
     /// <summary>
     /// Gets the rule of taken clip file names, read once for one choice (a rename's and a new clip's alike): a path is
     /// taken by anything at it (a file or folder), a clip being written under it (its <c>.partial</c>), any record's path
-    /// of any user (also one whose file is gone), a file waiting to be deleted, or a path a rename holds. Since 1.2.0 a
+    /// of any user (also one whose file is gone), a file waiting to be deleted, or a path a rename holds. A
     /// path the file system can't answer about (an I/O error other than "not found", or no access: a drive that isn't
     /// ready, a share that doesn't answer) ends the choice at once with <see cref="ClipFolderUnreachableException"/>, where
     /// before it counted as taken and the choice asked about up to a thousand numbered names, each as slow as the folder.
     /// </summary>
-    /// <remarks>Since 1.2.0 a look-up the file system can't answer is asked once more after
+    /// <remarks>A look-up the file system can't answer is asked once more after
     /// <see cref="RetryDelay"/> before the choice ends, where the caller may pause (<paramref name="retryOnce"/>: the clip
     /// planner, on a request's thread or under <see cref="NameGate"/>, never inside the store's lock); a rename chooses inside
     /// the store's write and tries its whole attempt again outside the lock instead (<c>ClipFileRenamer</c>).</remarks>
@@ -243,7 +243,7 @@ internal sealed partial class ClipFileOps
     }
 
     /// <summary>
-    /// Tells whether a remake of a clip may write its new file under the clip's own path (since Bookmarks 1.2.1: a remake
+    /// Tells whether a remake of a clip may write its new file under the clip's own path (a remake
     /// keeps its file's name, where it used to get a fresh one, " (2)" and on): the path is the record's own, no other record
     /// names it, no file waiting to be deleted is at it, no rename holds it, and no clip is being written under it (its
     /// <c>.partial</c>). The worker then writes the clip to the <c>.partial</c> and replaces the file with it at the end
@@ -312,7 +312,7 @@ internal sealed partial class ClipFileOps
             return target;
         }
 
-        WarnRenameTargetUnreachable(error);
+        WarnRenameTargetUnreachable(error, current);
         throw PluginException.Unavailable(FolderUnreachableMessage);
     }
 
@@ -354,8 +354,17 @@ internal sealed partial class ClipFileOps
     /// Says that a rename's new name couldn't be chosen because its clip folder can't be reached (a Warning without a path).
     /// </summary>
     /// <param name="error">The look-up's error, from <see cref="TryChooseRenameTarget"/>.</param>
-    public void WarnRenameTargetUnreachable(Exception? error)
-        => _logger.LogWarning("Could not choose a new name for a clip file: its clip folder can't be reached ({Error})", error?.InnerException?.GetType().Name ?? error?.GetType().Name ?? nameof(IOException));
+    /// <param name="path">The clip file's full path, for its clip folder's id.</param>
+    public void WarnRenameTargetUnreachable(Exception? error, string? path)
+    {
+        var root = path is not null && ClipFileGuard.TryGetFullPath(path, out var full) ? ClipFileGuard.FindRoot(full, _store.ClipRoots) : null;
+        var cause = error?.InnerException ?? error;
+        _logger.LogWarning(
+            "Could not choose a new name for a clip file: its clip folder can't be reached ({Error}) (the clip folder {RootId}: {Reason})",
+            cause?.GetType().Name ?? nameof(IOException),
+            root is null ? "unknown" : ClipRootPaths.RootId(root),
+            cause is null ? "no answer" : ClipFiles.DescribeFolderError(cause, root ?? (path is null ? null : Path.GetDirectoryName(path))));
+    }
 
     /// <summary>
     /// Makes one attempt at renaming a clip file within its folder for a rename a user asked for, synchronously,
@@ -471,6 +480,7 @@ internal sealed partial class ClipFileOps
                 }
             }
 
+            _logger.LogDebug("Renamed the clip file of bookmark {BookmarkId} from {Source} to {Destination} (attempt {Attempt})", entry.BookmarkId, from.FullPath, destination, attempt);
             made = true;
             recorded = candidate;
             return new ClipFileResult(ClipFileOutcome.Done, from, attempt);
@@ -616,6 +626,7 @@ internal sealed partial class ClipFileOps
     /// <returns>What the pass did.</returns>
     public async Task<ClipRenameRecovery> FinishRenamesAsync(BackgroundWriter? writer, CancellationToken cancellationToken, bool quiet = false)
     {
+        var started = Stopwatch.GetTimestamp();
         var journal = Journal;
         if (journal is null)
         {
@@ -707,7 +718,7 @@ internal sealed partial class ClipFileOps
                 _states?.Forget(entry.From);
                 _states?.Forget(entry.To);
 
-                // Its artwork follows it, as after a rename that finished at once (since 1.7.0 / 2.5.0: a clip's first frame
+                // Its artwork follows it, as after a rename that finished at once (a clip's first frame
                 // is always beside it, so the old name's would stay until the daily maintenance).
                 if (renamed)
                 {
@@ -722,14 +733,15 @@ internal sealed partial class ClipFileOps
         var level = quiet && waiting == entries.Count ? LogLevel.Debug : LogLevel.Information;
         _logger.Log(
             level,
-            "Clip file renames that weren't finished: {Completed} finished (the record names the new file now), {Written} already written, {NotMoved} not moved, {MovedOn} whose clip changed since, {Lost} whose file is at neither path, {Waiting} still waiting (a clip folder that can't be reached or isn't recognised, or data that can't be written), {Unreadable} whose journal entry can't be read",
+            "Clip file renames that weren't finished: {Completed} finished (the record names the new file now), {Written} already written, {NotMoved} not moved, {MovedOn} whose clip changed since, {Lost} whose file is at neither path, {Waiting} still waiting (a clip folder that can't be reached or isn't recognised, or data that can't be written), {Unreadable} whose journal entry can't be read, in {Elapsed} ms",
             recovery.Completed,
             recovery.Written,
             recovery.NotMoved,
             recovery.MovedOn,
             recovery.Lost,
             recovery.Waiting,
-            recovery.Unreadable);
+            recovery.Unreadable,
+            (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return recovery;
     }
 
@@ -1153,7 +1165,7 @@ internal sealed partial class ClipFileOps
             return new ClipFileResult(ClipFileOutcome.Missing, from, attempt, "The clip file isn't there.");
         }
 
-        if (ex.HResult is FileExists or AlreadyExists)
+        if (IoErrors.IsAlreadyExists(ex))
         {
             _logger.LogDebug("The new name of the clip file of bookmark {BookmarkId} was taken just now: {Path}", entry.BookmarkId, entry.To);
             return new ClipFileResult(ClipFileOutcome.Failed, to, attempt, "A file with the clip's new name exists already.", NameTaken: true);

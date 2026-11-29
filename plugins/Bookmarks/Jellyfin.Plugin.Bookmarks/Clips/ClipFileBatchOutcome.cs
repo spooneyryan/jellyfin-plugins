@@ -16,7 +16,7 @@ internal sealed record ClipFileBatchOutcome(IReadOnlyDictionary<Guid, Bookmark> 
 {
     /// <summary>
     /// Gets the records among <see cref="Changed"/> whose clip file was kept, not deleted, because a record outside the batch
-    /// still names it (Bookmarks 1.1.3's rule, <see cref="ClipFileOutcome.NamedByAnotherRecord"/>): they let go of it, and the
+    /// still names it (the rule, <see cref="ClipFileOutcome.NamedByAnotherRecord"/>): they let go of it, and the
     /// admins' audit says so rather than "deleted".
     /// </summary>
     public IReadOnlySet<Guid> FilesKept { get; init; } = new HashSet<Guid>();

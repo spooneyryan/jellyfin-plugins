@@ -4,24 +4,27 @@ A Jellyfin plugin with an admin-only Dashboard page that lists the movies your l
 compares their copies, and a **preview** of moving an item's media to another place. This is its technical documentation; the user guide is
 [README.md](README.md).
 
-Version **1.0.6**, for Jellyfin **10.11.5** (`net9.0`, built from source, not in the catalog); **2.0.2** (release tag
-`librarymaintenance/v2.0.2`) is the same code for Jellyfin **12.4** (`net10.0`, `build.12.yaml`, `-p:JellyfinTarget=12`),
-the build the catalog serves.
+**Versions.** The released line is **2.x** for Jellyfin **12.4** (`net10.0`, `build.12.yaml`, built with
+`-p:JellyfinTarget=12`), the build the catalog serves. The **1.x** line for Jellyfin **10.11.5** (`net9.0`,
+`build.yaml`, the default build) is the same code; it still builds and its tests run, but it is no longer released
+(10.11 servers keep the earlier 1.x versions the catalog has). Where the two Jellyfin lines differ the code says so with
+`#if JELLYFIN_12`, and the tests check the line at run time (`JellyfinLine.Is12`).
 
-- **Duplicates** (since 1.0.0): the Dashboard page's Duplicates tab groups the movies by title (and year), with a
-  confidence, a suggested copy to keep and the space the others take. Read-only.
-- **Compare copies** (since 1.0.5): a group's copies side by side, read on request ("The comparison"). Read-only.
-- **Move media, preview only** (since 1.0.2): an administrator's item menu has **Move media to new location**, whose
-  dialog plans a move and shows what would happen. **Nothing is moved**: the release is built plan-only
-  (`MovePreviewOnly`), with no route or call that moves, renames, makes or deletes a file or folder. Moving itself is
-  planned for 1.1 and is not in this code ("Move media: the preview").
-- Not in this version: marking a group as not a duplicate, CSV, merging versions, the Repair view, deleting a
-  copy, and moving.
+- **Duplicates**: the Dashboard page's Duplicates tab groups the movies by title (and year), with a confidence, a
+  suggested copy to keep and the space the others take. Read-only.
+- **Compare copies**: a group's copies side by side, read on request ("The comparison"). Read-only.
+- **Move media, preview only, on a Windows server**: an administrator's item menu has **Move media to new location**,
+  whose dialog plans a move and shows what would happen. **Nothing is moved**: the plugin is built plan-only
+  (`MovePreviewOnly`), with no route or call that moves, renames, makes or deletes a file or folder ("Move media: the
+  preview"). On a server that isn't Windows the plugin adds nothing to the web client and Move's routes answer 503;
+  Duplicates works the same everywhere.
+- Not in the plugin: marking a group as not a duplicate, CSV, merging versions, a repair view, deleting a copy, and
+  moving.
 
 **What it changes on a server**: one script tag added to the web client's `index.html` as the server sends it (for the
-item menu's entry; nothing is written to the web client's files, and the tag goes with the plugin or its switch), and its
-settings file, `plugins\configurations\Jellyfin.Plugin.LibraryMaintenance.xml`. The movie index and a preview's plan
-live in memory only; there is no data folder. It reads the libraries and writes nothing to them.
+item menu's entry, on a Windows server only; nothing is written to the web client's files, and the tag goes with the
+plugin or its switch), and its settings file, `plugins/configurations/Jellyfin.Plugin.LibraryMaintenance.xml`. The
+movie index and a preview's plan live in memory only; there is no data folder. It reads the libraries and writes nothing to them.
 
 ## The Dashboard page
 
@@ -59,8 +62,7 @@ the TV layout the remote's Down from a tab reaches its panel.
 
 ### The comparison
 
-Plan 06's compare panel (1.0.x), modelled on an earlier duplicate remover's comparison, without its delete. Each card has **Compare
-copies** (`aria-expanded`, `aria-controls`), which opens a region inside the card and asks
+Each card has **Compare copies** (`aria-expanded`, `aria-controls`), which opens a region inside the card and asks
 `GET …/Duplicates/Groups/{groupId}/Compare` with the options the shown groups came from (`mode`, `unknownYear` from the
 page's answer, `libraryIds` as chosen). Nothing is asked for the list; a panel reads its group once and shows it again
 when reopened; a card made again (a newer index) with its panel open opens it again and reads it anew. Failures say why
@@ -111,11 +113,18 @@ The server's settings for every administrator (`GET …/Admin/Settings`).
 | *Move in the item menu* (`ShowInItemMenu`) | on | Off hides the entry only. |
 | *Report missing web client elements* (`ReportWebAnchorProblems`) | on | Browsers' reports of web client parts the script couldn't find. |
 
-The other Move settings in `PluginConfiguration` are not on the page yet (they wait for a Moves tab);
-`AllowCrossLibraryMoves` and `LooseFileFolderMode` already shape the preview. **To turn the entry or the script off,
-use the switches above, not Disable on Jellyfin's Plugins page**: on 10.11.5 a disabled plugin is deleted at the next
-start (its `DiscoverPlugins`; fixed upstream only in Jellyfin's master, a272efb9a2). After a change, reload the web
-client (`Ctrl+F5`).
+On a server that isn't Windows the tab says that Move media needs a Windows server and hides the web client and Move
+switches (their values are kept). **To turn the entry or the script off, use the switches above.** On Jellyfin 10.11,
+Disable on Jellyfin's Plugins page is no way to do it: 10.11.5's plugin discovery deletes a disabled plugin's folder at
+the next start (fixed in Jellyfin 12, which keeps the folder). After a change, reload the web client (`Ctrl+F5`).
+
+`PluginConfiguration` also has six settings that are on no page and are changed in the settings file only; a save of the
+tab keeps them as they are: `AllowedItemKinds` (the kinds that can move: `Movie`, `Episode`, `MusicVideo`),
+`AllowCrossLibraryMoves` (on), `MetadataCarryOver` (`AllEditableFields`; the preview's "Kept" line shows it),
+`LooseFileFolderMode` (`MatchDestination`), `ShowDetailPageButton` and `ShowInTvLayout` (both off; they reach
+`Capabilities`, but the web client has no details-page button and never shows the entry on the TV layout). An element
+the class doesn't have, such as a Move setting an older build wrote, is ignored when the file is read and dropped at
+the next save.
 
 - Switches have the `switch` role and toggles `aria-pressed`, so a remote's OK presses them. A value a newer version
   saved is shown as such and saved back unchanged.
@@ -125,7 +134,8 @@ client (`Ctrl+F5`).
   libraries, a parental rating or tags) gets the dialog without counts.
 - Settings saved since the tab read them are never overwritten: 409, and the tab offers **Reload the settings**.
 - Jellyfin's own `POST /Plugins/{id}/Configuration` saves the whole configuration with no dry run or version check; the
-  plugin can't gate it (accepted for 1.0). Change the settings on this tab.
+  plugin can't gate it (a known limit); the plugin logs which of the tab's fields such a save changed. Change the
+  settings on this tab.
 
 **Export and import** (the foot of the tab). **Export the settings** downloads
 `librarymaintenance-export-<yyyyMMdd-HHmmss>.json`, the kit's envelope (`jellyfin-plugin-export/1`) with the settings in
@@ -133,8 +143,8 @@ client (`Ctrl+F5`).
 **Import from a file…** is a dry run first; a dialog says where the file came from, what changes (with the index
 preview) and what was left out or kept (unknown settings, libraries not on this server, folders that aren't full paths
 here, another server's file); **Import** then saves. Unlike the kit's import, this one applies the envelope's settings.
-Refused: another plugin's file, a newer schema, no settings, over 1 MB. A 1.0.0 or 1.0.1 export has no web client and
-Move switches: an import keeps them as saved.
+Refused: another plugin's file, a newer schema, no settings, over 1 MB. A file without the web client and Move
+switches (an export from a build that didn't have them) keeps them as saved.
 
 ### The Diagnostics tab
 
@@ -151,9 +161,14 @@ those left out by the excluded folders, when the index was built and in how long
 - `LibraryChanges`: the kit's monitor and Duplicates' consumer (waiting changes, batches, full passes);
 - `DuplicateGroups`: the groups' cache (results kept, hits, misses), the title keys' projections, the last 16 groupings.
 
+When the index can't read some of the libraries chosen in the settings (each is gone from the server, deleted or removed
+and added again, or disabled in Jellyfin), the Duplicates tab says how many, and when it can read none of them that it
+reads nothing, both with **Open Settings** (`MissingLibraries` in `GET …/Duplicates/Index`). Each build logs a Warning
+with the same count.
+
 `DuplicatesIndex` and `DuplicateGroups` cover every library the index read, so an administrator limited to some
 libraries or by a parental rating or tags sees one line saying they are hidden; `LibraryChanges` stays for them
-(counts only, no id, name or path; accepted for 1.0).
+(counts only, no id, name or path; a known limit).
 
 ## The movie index
 
@@ -200,13 +215,13 @@ with these rules applied, in order; they never strip a year that isn't in bracke
 - **N7b** (French, German, Spanish, Italian and Dutch articles) is *Leading articles dropped*, English only by default.
   It drops a first word that is an article in a chosen language even when it belongs to the title: *La La Land* becomes
   *La Land* (French or Spanish) and *Les Misérables* meets *Misérables*.
-- Off in 1.0.x settings: **N8** (roman numerals II to XX: *Rocky II* = *Rocky 2*, but also *Malcolm X* = *Malcolm 10*),
+- Built in, but no setting turns them on: **N8** (roman numerals II to XX: *Rocky II* = *Rocky 2*, but also *Malcolm X* = *Malcolm 10*),
   **N9** (spaces ignored: *Spider-Man* = *Spiderman*) and **N10** (release names such as
   `curse.of.chucky.2013.unrated.1080p`, for movies with no TMDb or IMDb id: cut at the first release token, then a
   trailing year with the edition phrases after it; phrases before the year are the title's, so `The.Final.Cut.2004.1080p`
   is *Final Cut*; the cut never leaves only an article, nor one word when it takes phrases).
-- The rules are version 1 (`NormalizerVersion`, in the grouping options' hash). From 1.0 on, any change to the keys (a
-  rule, a default, the edition phrases, N10's window) bumps it, and the release notes say so.
+- The rules are version 1 (`NormalizerVersion`, in the grouping options' hash). Any change to the keys (a rule, a
+  default, the edition phrases, N10's window) bumps it, and the release notes say so.
 
 ## How duplicates are grouped
 
@@ -217,7 +232,7 @@ or allowed tags, unrated items) is in no group, count, size or suggested keep, s
 them (checked only for callers whose policy sets one of these: one query per 500 movies, once per index and policy). The
 representative is the set's root when in scope, else its lowest item id. A group has at least two entries. A tag set on
 a movie's parent folder is a change Jellyfin doesn't report for the movie, so the groups keep its old effect until the
-next build (accepted for 1.0).
+next build (a known limit).
 
 - **Title + Year** (default) groups entries with the same key and year (production year, else premiere year, else the
   bracketed year of the title). A movie with no year groups only with the title's other yearless movies; with
@@ -266,13 +281,15 @@ every movie library needs nothing.
 
 ## Move media: the preview
 
-**Released as a preview only.** 1.0.2 and 1.0.3 have the planning side, the item menu's entry and the dialog; the
-**moving itself (the move job) is planned for 1.1 and is not in the code**. `Capabilities.CanMove` is false, so the dialog
-has no Move button.
+**A preview only, on a Windows server.** The plugin has the planning side, the item menu's entry and the dialog; the
+moving itself (the move job) is not in the code. `Capabilities.CanMove` is false, so the dialog says "Preview only" and
+has no Move button. Planning needs Windows (volume GUIDs, `CreateFileW`, the ACL check): elsewhere `MoveFeature`
+reports `IsSupportedOs` false, the web client script isn't added, the Settings tab says so and every Move route answers
+503 `move.unsupported-os`.
 
 ### The plan-only build
 
-`plugins/LibraryMaintenance/MovePreviewOnly.props` holds the switch, `true` for the 1.0.x releases; the plugin and its
+`plugins/LibraryMaintenance/MovePreviewOnly.props` holds the switch, `true` by default and for every release; the plugin and its
 tests import it, so both are of one kind (`dotnet build -p:MovePreviewOnly=false` makes the other). With it,
 `MOVE_PREVIEW_ONLY` is defined: `MoveFeature.IsPreviewOnlyBuild` is true and `CanMove` stays false, and the probe file
 that checks a destination can be written (`DestinationWriteCheck.ProbeFile`, `MovePreflight.CanWriteProbeFile`) is not
@@ -283,9 +300,12 @@ renames or deletes a file or folder (a `FileStream` only with `FileMode.Open` an
 saves; the other build's probe write is found, so the check is shown to work. `JFLM_PREVIEW_ONLY_DLL` names one more DLL
 to read (a release build's).
 
-Development builds toward 1.1 are numbered **1.1.0.N** and sort **above** the release; Jellyfin keeps only the highest
-version of a plugin at startup and deletes the other folders, so never copy a release by hand next to a development
-build: deploy it, and `Deploy-Plugin.ps1` removes the other version folders first.
+**Foundation not reached yet.** Some code is there for the move job and is reached only by its tests; each piece says so
+in its own comment: the operation lock and busy set (`Operations/LibraryOperationGate`, `OperationLease`; plans read
+the busy set, which nothing marks), the 15-minute plan store (`MovePlanService.FindPlan`, `StoredPlan`), the probe file
+(`DestinationWriteCheck.ProbeFile`, never in the plan-only build), the job's error codes in `MoveErrorCodes` (with their
+titles in `Web/js/48-move-texts.js`), and the plan fields that stay null or empty (`EstimatedSeconds`,
+`InternalSubtitles`, `TrickplayResolutions`, `HookConsumers`).
 
 ### What to expect from the preview
 
@@ -297,11 +317,11 @@ build: deploy it, and `Deploy-Plugin.ps1` removes the other version folders firs
   A player that already has it open isn't disturbed.
 - **Folders' last-access times are the only trace**; no file or folder is made, changed, moved or deleted and no library
   scan starts (checked from the web client with a recursive watcher on the media and the server's IO log).
-- A plan is kept in memory for 15 minutes, then forgotten.
+- A plan expires after 15 minutes (the dialog then says it is out of date); it is kept in memory until then.
 
 ### In the web client
 
-`GET /LibraryMaintenance/ClientScript` is added to `index.html` while `EnableWebUi` is on. Browsers report web elements
+`GET /LibraryMaintenance/ClientScript` is added to `index.html` while `EnableWebUi` is on and the server is Windows. Browsers report web elements
 they can't find to `POST …/Diagnostics/ClientHealth` while `ReportWebAnchorProblems` is on (Diagnostics, `ClientHealth`).
 
 - **The entry**: "Move media to new location", after "Refresh metadata" in the item menu ("⋮", a right-click, More on a
@@ -341,17 +361,20 @@ they can't find to `POST …/Diagnostics/ClientHealth` while `ReportWebAnchorPro
   than 20,000 entries, blocks the plan (`move.foreign-media`); a library folder itself, and a version or part outside the
   movie's folder, are `move.not-eligible`.
 - **What moves.** A movie in its own folder, a disc folder or a music video alone in its folder moves as the folder; a
-  loose file or an episode as its file set: the files, their sidecars as 10.11.5 reads them (`<name>.*`, `<name>.nfo`,
+  loose file or an episode as its file set: the files, their sidecars as Jellyfin reads them (`<name>.*`, `<name>.nfo`,
   its images, the `<name>.trickplay` folder; each file with the longest matching video name) and the extras named after
   it, plus an episode's images in `metadata`. Blockers: a target that exists (`move.collision`; folders are never
   merged), another movie's own folder (`move.into-movie-folder`), an episode outside a series
-  (`move.episode-needs-series`), another volume (`move.cross-volume-later`). A loose file goes into its own
+  (`move.episode-needs-series`), another volume (`move.cross-volume-later`: Move only renames on one drive). A loose file goes into its own
   `Title (Year)` folder when the destination holds own-folder movies and no loose videos (`LooseFileFolderMode`
   `MatchDestination`). New item ids are predicted (`GetNewItemId`).
 - **Checks that change.** A session playing it (`move.playing`); a file open in another program (`move.in-use`); an item
   held by another operation (`move.item-busy`, `Operations/`); a running scan (a warning); whether Jellyfin can write the
   destination (`move.not-writable`), from the volume's read-only flag and an access check that writes nothing.
-  **Planning writes nothing**, so it starts no library refresh (a probe file once did, through Jellyfin's watcher).
+  **Planning writes nothing**, so it starts no library refresh (a file written next to the destination would, through
+  Jellyfin's watcher).
+- **A folder that can't be read** while planning (a drive that went away, a path too long) answers 503 with a fixed
+  sentence, and the log has a Warning with the item id and the exception.
 
 ## API
 
@@ -365,85 +388,72 @@ Every route but `AdminScript`, `ClientScript`, `Capabilities` and `ClientHealth`
 | GET | `/LibraryMaintenance/Capabilities` | Any signed-in user: the Move flags above. |
 | POST | `/LibraryMaintenance/Diagnostics/ClientHealth` | Any signed-in user (403 API key): the kit's anchor report; 204, also while reporting is off (then dropped); 413 over its limit. A Warning logged once per anchor and web version. |
 | GET | `/LibraryMaintenance/Admin/Diagnostics` | The kit's Diagnostics body ("The Diagnostics tab"). |
-| GET | `/LibraryMaintenance/Admin/Settings` | `Settings` (the ten 1.0 fields), `Version` (16 hex digits of SHA-256 over them), `Libraries[]`, `ArticlesByLanguage`, `DefaultEditionPhrases`. |
+| GET | `/LibraryMaintenance/Admin/Settings` | `Settings` (the Settings tab's 14 fields), `Version` (16 hex digits of SHA-256 over them), `Libraries[]`, `ArticlesByLanguage`, `DefaultEditionPhrases`, `MoveSupported` (whether this server can preview moves). |
 | POST | `/LibraryMaintenance/Admin/Settings` | Body `LibraryMaintenanceSettingsDto` (at most 64 KB): each field given replaces the saved one, a missing or null one keeps it. `version` required (400 without; 409 `SettingsChanged`); `dryRun` true unless false. Report: `DryRun`, `Applied`, `Version`, `Settings`, `Changes[]`, `ScopeChanged`, `RebuildsIndex`, `TitleRulesChanged`, `Preview` on a scope change (the dialog's counts, libraries and folders; a network folder is never opened before the save, a check gives up after 5 s), `Warnings[]`. 400 naming the field for a value the tab refuses (also over 100 folders or 200 phrases, a folder over 1,024 characters, a phrase over 100). A value a newer build saved is kept when sent back. |
 | GET | `/LibraryMaintenance/Admin/Export` | The envelope as an attachment, `no-store`. |
 | POST | `/LibraryMaintenance/Admin/Import` | An export file (at most 1 MB); `version` and `dryRun` as above. The save's report plus `Source` (`PluginVersion`, `ExportedUtc`, `SameServer`) and the `Warnings` above. 400 another plugin's file, no `Settings`, unreadable settings; 409 `NewerSchema` or `SettingsChanged`; 413 over 1 MB. |
-| GET | `/LibraryMaintenance/Duplicates/Index` | The Diagnostics tab's index numbers, with `Version` (0 before the first build), `Dirty`, `Rebuilding`, `Progress`, `ScanInProgress` and `LastError`; counts only for what the caller can see (an API key: everything). Never starts a build; counts as a use of the page. |
+| GET | `/LibraryMaintenance/Duplicates/Index` | The Diagnostics tab's index numbers, with `Version` (0 before the first build), `Dirty`, `Rebuilding`, `Progress`, `ScanInProgress`, `LastError` and `MissingLibraries` (the chosen libraries the index can't read, gone or disabled; 0 when none are chosen); counts only for what the caller can see (an API key: everything). Never starts a build; counts as a use of the page. |
 | POST | `/LibraryMaintenance/Duplicates/Index/Rebuild` | 202 with the same body. Single-flight; during a scan with an index built, waits for the scan's build. |
 | GET | `/LibraryMaintenance/Duplicates/Groups` | A page of groups. Options: `mode` (`Title`, `TitleAndYear`), `unknownYear` (`MatchUnknownOnly`, `MatchAny`), `libraryIds`, `confidence`, `search` (up to 200 characters: the title key contains the text's key, or an entry's name contains the text), `sort` (`Confidence`, `Title`, `Reclaimable`, `Size`, `Newest`), `startIndex`, `limit` (1 to 200, 50). Body: `Index` (with `Stale`), the options used, `OptionsHash` (16 hex digits of SHA-256 over the options and title rules), the totals, `AlternateModeGroupCount`, `ReclaimableBytes`, the page, and `Items` (a card's fields, `Entries` with the keep first). 400 an unreadable option; 202 (`Rebuilding`, `Progress`, `ScanInProgress`, `LastError`) with no index after the wait; 503 when its build failed and none runs. |
 | GET | `/LibraryMaintenance/Duplicates/Groups/{groupId}` | One group with `mode`, `unknownYear`, `libraryIds`; 404 "This duplicate group is gone…"; 400, 202, 503 as above. |
-| GET | `/LibraryMaintenance/Duplicates/Groups/{groupId}/Compare` | Since 1.0.5, the group as above compared ("The comparison"): `GroupId`, `DisplayTitle`, `SuggestedKeepId`, `Truncated`, `Copies[]` (`ItemId`, `EntryItemId`, `Role`, `Name`, `Path`, `FileName`, `Folder`, `FileState`, `SizeBytes`, `Container`, `VideoType`, `RunTimeTicks`, `TotalBitrate`, `PartCount`, `Video`, `Audio[]`, `Subtitles[]`, `SpecialFeatures` with `Count`, `ByKind[]`, `ByLocation[]`, `Items[]`, `DateCreated`, `Played`) and `Best[{Field, ItemIds}]`. 404, 400, 202, 503 as for the group. |
+| GET | `/LibraryMaintenance/Duplicates/Groups/{groupId}/Compare` | The group as above compared ("The comparison"): `GroupId`, `DisplayTitle`, `SuggestedKeepId`, `Truncated`, `Copies[]` (`ItemId`, `EntryItemId`, `Role`, `Name`, `Path`, `FileName`, `Folder`, `FileState`, `SizeBytes`, `Container`, `VideoType`, `RunTimeTicks`, `TotalBitrate`, `PartCount`, `Video`, `Audio[]`, `Subtitles[]`, `SpecialFeatures` with `Count`, `ByKind[]`, `ByLocation[]`, `Items[]`, `DateCreated`, `Played`) and `Best[{Field, ItemIds}]`. 404, 400, 202, 503 as for the group. |
 | GET | `/LibraryMaintenance/Move/Eligibility?ids=` | 1 to 100 ids: `[{ItemId, Eligible, Code, Reason, UnitKind, OwnerItemId}]` in order; `Code` `move.not-eligible`, `move.item-busy`, `move.reparse-point` or `move.not-found`. |
 | GET | `/LibraryMaintenance/Move/Source?itemId=` | `Item`, `Library`, `LocationPath`, `Unit` (`Kind`, `Root`, `Files[{Rel, Bytes}]`, `Dirs`, `TotalBytes`, `Versions`, `Parts`, `Extras`), `Retargeted` (for a version or part); 404; 409 with the code. |
 | GET | `/LibraryMaintenance/Move/Destinations?itemId=` | The item type's libraries the caller can open, its own first (only its own with `AllowCrossLibraryMoves` off): `LibraryId`, `Name`, `CollectionType`, `IsSource`, `Locations[{Index, Path, Label, Reachable, FreeBytes, SameVolumeAsSource, Selectable, Reason}]` (`cross-volume-later`, `network-location`, `device-path`, `not-a-local-path`, `unreachable`, `reparse-point`, `ignored`). |
 | GET | `/LibraryMaintenance/Move/Folders?libraryId=&locationIndex=&relativePath=&filter=&startIndex=&limit=&itemId=` | `Items[{Name, RelativePath, Kind, Selectable, Reason}]` (`Plain`, `MovieFolder`, `Series`, `Season`, `Ignored`, `ReparsePoint`), sorted by name, 200 a page; 400 a bad path or page; 404 a library or folder the caller can't open; 409 with `itemId` for an item that can't move; 503 one that can't be listed. |
-| POST | `/LibraryMaintenance/Move/Plan` | `{ItemIds: [one id], Destination: {LibraryId, LocationIndex, RelativePath, NewFolderName, Wrap, WrapFolderName}}`. 200 even with blockers: `PlanId`, `PlanHash`, `ExpiresUtc` (15 minutes), `Method` (`Rename`, or `CopyVerifyDelete`, a blocker in this version), `Units` (from, to, files, bytes, folders made, predicted ids), `Volumes`, `Preserved`, `Regenerated`, `Warnings`, `Blockers` (`{Code, Message, Paths}`). 400 another number of items, `move.destination-invalid`, `move.reparse-point`, `move.extras-folder-name`; 404; 409; 503. |
+| POST | `/LibraryMaintenance/Move/Plan` | `{ItemIds: [one id], Destination: {LibraryId, LocationIndex, RelativePath, NewFolderName, Wrap, WrapFolderName}}`. 200 even with blockers: `PlanId`, `PlanHash`, `ExpiresUtc` (15 minutes), `Method` (`Rename`, or `CopyVerifyDelete`, always a blocker), `Units` (from, to, files, bytes, folders made, predicted ids), `Volumes`, `Preserved`, `Regenerated`, `Warnings`, `Blockers` (`{Code, Message, Paths}`). 400 another number of items, `move.destination-invalid`, `move.reparse-point`, `move.extras-folder-name`; 404; 409; 503 (also a folder that can't be read). |
 
-## Installing, upgrading and going back
+## Installing and removing
 
-The user README has the short version. Nothing here runs by itself. Paths are Jellyfin's Windows defaults
-(`C:\ProgramData\Jellyfin\Server`). The plugin folder is `Library Maintenance_<version>` (for example
-`Library Maintenance_1.0.5.0`). 1.0.5 upgrades 1.0.0 to 1.0.4 alike and keeps their settings file (from 1.0.0 or 1.0.1,
-the web client and Move switches start on).
+Install from the catalog (Jellyfin 12.4), or from a release zip: stop Jellyfin, extract the zip into
+`plugins/Library Maintenance_<version>` with no other Library Maintenance folder beside it, start Jellyfin and reload
+the web client. The settings file (`plugins/configurations/Jellyfin.Plugin.LibraryMaintenance.xml`) survives an upgrade;
+a setting a newer build added starts at its default. To remove the plugin, use *Uninstall* on the Plugins page and
+restart; delete the settings file too to forget the settings. The plugin never writes to a library, so there is nothing
+else to undo.
 
-1. **Stop Jellyfin** (it locks plugin DLLs). For an upgrade, copy the settings file first:
+## Logging
 
-   ```powershell
-   Copy-Item -LiteralPath 'C:\ProgramData\Jellyfin\Server\plugins\configurations\Jellyfin.Plugin.LibraryMaintenance.xml' -Destination "$HOME\JellyfinBackups\"
-   ```
+The plugin logs under its namespace, each class under its own type name
+(`Jellyfin.Plugin.LibraryMaintenance.Duplicates.Index.MovieIndexService` and so on); the kit's parts compiled into it
+log under `Jellyfin.Plugin.LibraryMaintenance.Kit.<Component>`. To see the Debug lines, raise the category in the
+server's `logging.json` (in its config folder) and restart:
 
-2. **Install**: delete the installed version's folder (keep only one Library Maintenance folder) and extract the release
-   zip into `plugins\Library Maintenance_<version>`. From a clone, `scripts\Install-RealServer.ps1` does it from the
-   release tag with a backup of its own, first as a dry run, then with the same `-Version`:
+```json
+{ "Serilog": { "MinimumLevel": { "Override": { "Jellyfin.Plugin.LibraryMaintenance": "Debug" } } } }
+```
 
-   ```powershell
-   <repo>\scripts\Install-RealServer.ps1 -Plugin LibraryMaintenance -Version 1.0.5 -WhatIf
-   <repo>\scripts\Install-RealServer.ps1 -Plugin LibraryMaintenance -Version 1.0.5
-   ```
+- **Information**: one line at start-up (`Library Maintenance <version> is ready: Duplicates on, Move preview on, web
+  client script on`, or why one is off, such as "not available: the server isn't Windows"); each index build
+  (`Library Maintenance indexed … movies in … entries (… with a broken merge) from … libraries in … ms (reason); index
+  N, … without a name, … under excluded folders, … owned items left out`; the sandbox probes read the part up to the
+  reason); a settings save, import or export with the user id (field names only, never values), and a save through
+  Jellyfin's own plugin page; a settings change that makes the index out of date.
+- **Warning**: chosen libraries the index can't read (no longer on the server, or disabled in Jellyfin); file or folder checks that didn't answer in time (counts, no
+  paths); a destination folder that can't be listed; a failed volume lookup with its Win32 error; a disk error while
+  planning; an item eligibility couldn't read; a settings listener or preview that failed.
+- **Error**: a failed index build, with the reason, how long it ran and how many have failed since the start.
+- **Debug**: why a build didn't run or waited (a scan, an idle page, a recent failure), who asked for a rebuild, each
+  comparison and its file checks, the Settings preview's folder checks, each Move plan (item, user, method, counts and
+  blocker codes, no paths), a refused Move route, write checks and the causes behind "can't read" answers.
 
-   It builds the tag (the plan-only build) in a temporary worktree, takes a cold backup to
-   `$HOME\JellyfinBackups\<yyyyMMdd-HHmmss>-before-LibraryMaintenance-<version>`, replaces the installed folder, checks
-   each file by SHA-256 and writes `backup.json` and `RESTORE.txt`; it leaves the settings file alone, and refuses while
-   a `jellyfin.exe` runs. Its "Not there, so not backed up" line names `data\librarymaintenance`, which Library
-   Maintenance never makes. More in [scripts/README.md](../../scripts/README.md#release-and-install-tooling),
-   "Install-RealServer.ps1".
-3. **Start Jellyfin** and reload every open web client tab (`Ctrl+F5`).
-4. **Check**, as an administrator: Plugins lists Library Maintenance at the new version, Active, with no older entry; its
-   page shows Duplicates as before, Settings as you had them (with the **Web client and Move** switches), and in
-   Diagnostics the new `PluginVersion`, `Abi` `Active` true and no `ClientHealth` report; the log has
-   `Loaded plugin: "Library Maintenance" "<version>"` and no error from `Jellyfin.Plugin.LibraryMaintenance`; the entry
-   is on a movie's, episode's or music video's "⋮" and none on a series, a selection, the TV layout or for a
-   non-administrator. With Bookmarks writing clips inside a movie library, exclude that folder ("The Bookmarks clip
-   folder").
-5. **Try the preview** on a dozen items of your own: "Preview only: nothing is moved.", **Close** and no Move button;
-   check what moves, where it could go, and the verdict, warnings and what is kept.
-
-**To go back, or to remove it.** An install by `Install-RealServer.ps1` has the backup's `RESTORE.txt`; way A puts the
-previous version back (to remove the plugin instead, delete rather than copy back, as a new install's `RESTORE.txt`
-says). By hand:
-
-1. Stop Jellyfin.
-2. Delete `plugins\Library Maintenance_1.0.5.0`; to go back, copy the earlier version's folder back (from the backup or
-   its release zip).
-3. Put the settings file you copied back into `plugins\configurations` (going back past 1.0.2, its switches go with it);
-   to remove the plugin, delete `plugins\configurations\Jellyfin.Plugin.LibraryMaintenance.xml` instead.
-4. Start Jellyfin and reload the web client. Back on 1.0.1 or 1.0.0 there is no Move entry (no script tag before 1.0.2);
-   removed, the drawer has no Library Maintenance link. The plugin never wrote to a library, so there is nothing else to
-   undo.
-
-Way B of `RESTORE.txt` (the whole server back to the backup's moment) is only for a broken server: it loses everything
-recorded since, everyone's watch history among it. *Uninstall* on the Plugins page, then a restart, also removes the
-plugin and leaves its settings file. **Don't use Disable** (see "The Settings tab").
+The web client reports a failed Capabilities or Eligibility request through the kit (`kit.report`: one console warning
+a minute at most); the Dashboard stub writes a failed load to the console.
 
 ## Building and testing
 
-From the repository root:
+From the repository root, for the 1.x line (Jellyfin 10.11.5, the default) and the 2.x line (Jellyfin 12.4):
 
 ```powershell
-dotnet build plugins/LibraryMaintenance/Jellyfin.Plugin.LibraryMaintenance
-dotnet test plugins/LibraryMaintenance/tests/Jellyfin.Plugin.LibraryMaintenance.Tests
+dotnet build plugins/LibraryMaintenance/Jellyfin.Plugin.LibraryMaintenance -c Release
+dotnet test plugins/LibraryMaintenance/tests/Jellyfin.Plugin.LibraryMaintenance.Tests/Jellyfin.Plugin.LibraryMaintenance.Tests.csproj -c Release
+dotnet build plugins/LibraryMaintenance/Jellyfin.Plugin.LibraryMaintenance -c Release -p:JellyfinTarget=12
+dotnet test plugins/LibraryMaintenance/tests/Jellyfin.Plugin.LibraryMaintenance.Tests/Jellyfin.Plugin.LibraryMaintenance.Tests.csproj -c Release -p:JellyfinTarget=12
 ```
+
+Warnings are errors (StyleCop and the analyzers). The test project also runs the Node tests of the two scripts
+(`Web/admin.test.mjs`, `Web/move.test.mjs`), so Node must be on the `PATH`. `tests/Repo.Tests` holds the
+repository-wide checks.
 
 What the tests cover:
 

@@ -23,7 +23,7 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Move;
 /// (<see cref="LinkGuard"/>).
 /// </summary>
 /// <remarks>
-/// <c>CanDelete()</c> is checked by its parts (<c>Video.cs:347-360</c>, <c>BaseItem.CanDelete</c>): a library item (not a
+/// <c>CanDelete()</c> is checked by its parts (<c>Video.CanDelete</c>, <c>BaseItem.CanDelete</c>): a library item (not a
 /// channel's), a local file path (<see cref="PathRules.Classify"/>, no media source manager needed), not being recorded
 /// (<c>Video.RecordingsManager</c>).
 /// </remarks>
@@ -117,7 +117,7 @@ internal sealed class MoveEligibility
             return Not(id, "Moving " + KindName(kind) + " is turned off in Library Maintenance's settings.", owner);
         }
 
-        // Before SourceType, which reads LiveTV for a file being recorded (Video.cs:168-179), so the reason says why.
+        // Before SourceType, which reads LiveTV for a file being recorded (<c>Video.SourceType</c>), so the reason says why.
         if (!string.IsNullOrEmpty(item.Path) && Video.RecordingsManager?.GetActiveRecordingInfo(item.Path) is not null)
         {
             return Not(id, "This item is being recorded.", owner);

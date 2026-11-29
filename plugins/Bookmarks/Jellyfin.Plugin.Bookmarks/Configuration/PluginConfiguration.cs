@@ -9,7 +9,18 @@ namespace Jellyfin.Plugin.Bookmarks.Configuration;
 /// </summary>
 public class PluginConfiguration : BasePluginConfiguration
 {
+    /// <summary>The most days <see cref="DetachedRetentionDays"/> takes: 100 years, as the page's field.</summary>
+    internal const int MaxRetentionDays = 36500;
+
+    /// <summary>The most daily snapshots <see cref="SnapshotsToKeep"/> takes, as the page's field.</summary>
+    internal const int MaxSnapshotsToKeep = 365;
+
     private int _missingClipRetentionDays = 30;
+    private int _detachedRetentionDays;
+    private int _snapshotsToKeep = 7;
+    private int _maxClipDurationSeconds = 600;
+    private int _minFreeSpaceMegabytes = 2048;
+    private int _maxVideoHeight;
 
     /// <summary>
     /// Gets or sets a value indicating whether the Bookmarks controls are added to the web client. When off, the REST
@@ -20,8 +31,7 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>
     /// Gets or sets a value indicating whether the plugin's user pages are registered with the Plugin Pages plugin at
     /// startup, in the <c>Auto</c> and <c>PluginPagesOnly</c> page host modes. Changes apply after a restart.
-    /// The user pages are My Bookmarks (<see cref="EnableBookmarksPage"/>, since 1.1.0), My Clips
-    /// (<see cref="EnableClipsPage"/>, since 1.2.0) and the developer demo's (<see cref="EnablePageDemo"/>).
+    /// The user pages are My Bookmarks (<see cref="EnableBookmarksPage"/>) and My Clips (<see cref="EnableClipsPage"/>).
     /// </summary>
     public bool RegisterPluginPages { get; set; } = true;
 
@@ -45,6 +55,10 @@ public class PluginConfiguration : BasePluginConfiguration
     /// and the list on the settings page's Diagnostics section. Browsers warn in their console either way.
     /// </summary>
     public bool ReportWebAnchorProblems { get; set; } = true;
+
+#if KIT_DEMOS
+    // The developer settings: only a build with the developer demos (KitDemos.props) has them. A settings file that
+    // carries them still loads in a build without them: the XML serializer skips elements it doesn't know.
 
     /// <summary>
     /// Gets or sets a value indicating whether the developer demo of the kit's page hosting is on: two demo user pages,
@@ -98,40 +112,50 @@ public class PluginConfiguration : BasePluginConfiguration
     /// alone and the endpoints answer 403. Never turn it on on a server in use.
     /// </summary>
     public bool EnableLibraryDemo { get; set; }
+#endif
 
     /// <summary>
     /// Gets or sets the days a detached record stays in the live store before it moves to the archive: 0, the default,
     /// keeps detached records for good, because bookmarks of a missing video must survive (the shared kit's default is
-    /// 90). Bookmarks and the developer library demo (<see cref="EnableLibraryDemo"/>) follow it; a bookmark with a clip
-    /// file is never archived. On the settings page ("Bookmark data").
+    /// 90). A bookmark with a clip file is never archived. On the settings page ("Bookmark data"). A value outside 0 to
+    /// 36500 is stored as the nearest of the two, also when the file or another client sets it.
     /// </summary>
-    public int DetachedRetentionDays { get; set; }
+    public int DetachedRetentionDays
+    {
+        get => _detachedRetentionDays;
+        set => _detachedRetentionDays = Math.Clamp(value, 0, MaxRetentionDays);
+    }
 
     /// <summary>
     /// Gets or sets how many daily snapshots of <c>bookmarks.json</c> the "Bookmarks: Maintenance" task keeps in
     /// <c>data/bookmarks/snapshots</c>: 7 by default, 0 takes none. On the settings page ("Bookmark data"), whose Data tab
-    /// lists the snapshots and restores one.
+    /// lists the snapshots and restores one. A value outside 0 to 365 is stored as the nearest of the two.
     /// </summary>
-    public int SnapshotsToKeep { get; set; } = 7;
+    public int SnapshotsToKeep
+    {
+        get => _snapshotsToKeep;
+        set => _snapshotsToKeep = Math.Clamp(value, 0, MaxSnapshotsToKeep);
+    }
 
+#if KIT_DEMOS
     /// <summary>
-    /// Gets or sets how many days a <b>Debug</b> build moves the clock of the kit's record lifecycle on: the verify sweep's
-    /// detach times, the retention of detached records and the daily maintenance. Release builds ignore it. 0 by default;
-    /// for sandbox checks only.
+    /// Gets or sets how many days the clock of the kit's record lifecycle is moved on in a build with the developer demos:
+    /// the verify sweep's detach times, the retention of detached records and the daily maintenance. 0 by default; for
+    /// sandbox checks only.
     /// </summary>
     public int DeveloperClockOffsetDays { get; set; }
+#endif
 
     /// <summary>
     /// Gets or sets what happens to a deleted user's data: <c>KeepAsOrphan</c> (the default:
     /// records without a file are removed, records with one are kept, visible only to admins), <c>Delete</c> (everything is
     /// removed) or <c>Anonymize</c> (as <c>KeepAsOrphan</c>). Applied only when Jellyfin deletes a user, or when an admin
-    /// applies it to users that are gone. Bookmarks use it (the developer user data demo,
-    /// <see cref="EnableUserDataDemo"/>, too). On the settings page ("Bookmark data").
+    /// applies it to users that are gone. On the settings page ("Bookmark data").
     /// </summary>
     public string DeletedUserPolicy { get; set; } = "KeepAsOrphan";
 
     /// <summary>
-    /// Gets or sets a value indicating whether the My Bookmarks page is on (since 1.1.0): off,
+    /// Gets or sets a value indicating whether the My Bookmarks page is on: off,
     /// its route and its shell show "My Bookmarks is turned off by your server admin." (read per request, so without a
     /// restart), no link leads to it (the "Library tools" section, the details page's "See all", the player's list) and
     /// the capabilities say <c>Pages.Bookmarks</c> false. Registration with Plugin Pages applies after a restart. On the
@@ -140,7 +164,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool EnableBookmarksPage { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether the My Clips page is on (since 1.2.0): every clip of the
+    /// Gets or sets a value indicating whether the My Clips page is on: every clip of the
     /// signed-in user's across all videos. Off, its route and its shell show "My Clips is turned off by your server admin."
     /// (read per request, so without a restart), no link leads to it (the "Library tools" section, the My Bookmarks page's
     /// header, a video's bookmarks section, the player's list, the clip-ready toast) and the capabilities say
@@ -160,8 +184,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public string BookmarkNowShortcut { get; set; } = "Shift+B";
 
     /// <summary>
-    /// Gets or sets a value indicating whether the web player shows Bookmarks' three buttons (bookmark now, the range
-    /// scissors, the list). The capabilities report it and the player follows it. On the settings page ("Player").
+    /// Gets or sets a value indicating whether the web player shows Bookmarks' buttons (bookmark now, the range
+    /// scissors, set the end, the list, and one frame back and forward). The capabilities report it and the player follows it. On the settings page ("Player").
     /// </summary>
     public bool ShowPlayerButtons { get; set; } = true;
 
@@ -193,7 +217,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool EnableClips { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether admins can see and manage every user's clips (since 1.2.0): on
+    /// Gets or sets a value indicating whether admins can see and manage every user's clips: on
     /// (the default), the My Clips page offers admins an "All users" scope, which lists every user's clips with their owners,
     /// names and file paths (never a bookmark's note), and lets them preview, download, cancel and delete them
     /// (the <c>/Bookmarks/Admin/Clips…</c> routes). Off, those routes answer 403 and admins see only their own
@@ -217,8 +241,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool OrganizeClipsByUser { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether each clip gets its video's artwork beside its file (since 1.3.0 / 2.1.0,
-    /// <c>Clips/ClipArtwork</c>): <c>&lt;clip&gt;-poster</c> and <c>&lt;clip&gt;-fanart</c> from the film's (for an episode, the
+    /// Gets or sets a value indicating whether each clip gets its video's artwork beside its file
+    /// (<c>Clips/ClipArtwork</c>): <c>&lt;clip&gt;-poster</c> and <c>&lt;clip&gt;-fanart</c> from the film's (for an episode, the
     /// series' poster and the episode's image as <c>&lt;clip&gt;-thumb</c>), so a clip folder that is a Home Videos and Photos
     /// library shows them instead of a frame. Written when a clip is made or renamed, and daily for every clip; off, nothing new
     /// is written, while artwork whose clip is gone is still deleted. Read at every use. On the settings page ("Clips").
@@ -226,8 +250,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool GiveClipsVideoArtwork { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether each clip's own first frame is its thumbnail (since 1.7.0 / 2.5.0,
-    /// <c>Clips/ClipFrameExtractor</c>): Jellyfin's ffmpeg takes the clip file's very first frame as a JPEG, written beside it
+    /// Gets or sets a value indicating whether each clip's own first frame is its thumbnail
+    /// (<c>Clips/ClipFrameExtractor</c>): Jellyfin's ffmpeg takes the clip file's very first frame as a JPEG, written beside it
     /// as <c>&lt;clip&gt;-poster.jpg</c> (Primary, what cards show) and <c>&lt;clip&gt;-thumb.jpg</c> (Thumb), in place of the
     /// film's poster and the episode's image; the film's backdrop stays <c>&lt;clip&gt;-fanart</c> while
     /// <see cref="GiveClipsVideoArtwork"/> is on. Written when a clip is made, and daily for every clip whose frame isn't its
@@ -245,7 +269,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>
     /// Gets or sets the longest clip a user may extract, in seconds. Zero means no limit.
     /// </summary>
-    public int MaxClipDurationSeconds { get; set; } = 600;
+    public int MaxClipDurationSeconds
+    {
+        get => _maxClipDurationSeconds;
+        set => _maxClipDurationSeconds = Math.Max(0, value);
+    }
 
     /// <summary>
     /// Gets or sets how many clips may be encoded at the same time. Changes apply after a server restart.
@@ -262,8 +290,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool CleanUpPartialFilesOnStartup { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets how many days a clip whose file has gone (deleted by hand, or through Jellyfin) keeps its entry
-    /// (since 1.2.0): 30 by default, 0 for good, at most 36500 (<c>MissingClipSweep.MaxRetentionDays</c>).
+    /// Gets or sets how many days a clip whose file has gone (deleted by hand, or through Jellyfin) keeps its entry: 30 by default, 0 for good, at most 36500 (<c>MissingClipSweep.MaxRetentionDays</c>).
     /// The daily maintenance marks a clip file missing from its own clip folder (<c>ClipInfo.MissingSinceUtc</c>) and clears
     /// the mark when the file is back; after this many days a deleted bookmark's kept clip moves into the archive
     /// (<c>archive/bookmarks-archived.jsonl</c>, never deleted on a timer), and a bookmark's own clip entry is cleared while the
@@ -288,7 +315,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// folder's line on the settings page warns when less than this plus 1 GB is free (<c>LowFreeSpace</c>). 0 keeps no
     /// reserve: a clip is refused only when it wouldn't fit, and the watchdog never stops one. Read every time it is used.
     /// </summary>
-    public int MinFreeSpaceMegabytes { get; set; } = 2048;
+    public int MinFreeSpaceMegabytes
+    {
+        get => _minFreeSpaceMegabytes;
+        set => _minFreeSpaceMegabytes = Math.Max(0, value);
+    }
 
     /// <summary>
     /// Gets or sets the x264 preset used by accurate clips.
@@ -303,7 +334,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>
     /// Gets or sets the maximum height of accurate clips in pixels. Zero keeps the source resolution.
     /// </summary>
-    public int MaxVideoHeight { get; set; }
+    public int MaxVideoHeight
+    {
+        get => _maxVideoHeight;
+        set => _maxVideoHeight = Math.Max(0, value);
+    }
 
     /// <summary>
     /// Gets or sets the AAC bitrate of accurate clips, in kbit/s.

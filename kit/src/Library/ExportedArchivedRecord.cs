@@ -7,7 +7,7 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// An export's archived record (an entry of its <c>Archive</c>) split by <see cref="DetachedRecords.ReadExported"/>
 /// into the record as its store has it and what the kit's export carries next to it: the owner's reason
 /// (<see cref="ArchivedRecord.Reason"/>) and when that reason began (the archive line's detach time). An entry of a
-/// detached record, or of an export made before, has neither.
+/// detached record, or of an export written without these properties, has neither.
 /// </summary>
 /// <param name="Record">The record in its store's shape, without the kit's properties.</param>
 /// <param name="Reason">The owner's reason, or <c>null</c>.</param>

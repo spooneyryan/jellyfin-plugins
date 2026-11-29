@@ -9,6 +9,8 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.LibraryMaintenance.Move.Planning;
 
@@ -25,7 +27,7 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Move.Planning;
 /// <para><b>Guards</b> (blockers): already in that folder; into the unit itself; an existing target (ignoring case, an empty
 /// folder too, as <c>MoveFileExW</c> never merges); into another movie's own folder or a folder below one (a file set there
 /// would also make it mixed and break its <c>poster.jpg</c> and <c>movie.nfo</c>); foreign media, links; for an episode, a
-/// destination outside any series; another volume (<c>move.cross-volume-later</c> in v1).</para>
+/// destination outside any series; another volume (<c>move.cross-volume-later</c>).</para>
 /// </remarks>
 internal sealed class UnitPlanner
 {
@@ -37,6 +39,7 @@ internal sealed class UnitPlanner
     private readonly Func<string, string> _validFilename;
     private readonly NamingOptions _naming;
     private readonly EpisodeDestinationGuard _episodes;
+    private readonly ILogger<UnitPlanner> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UnitPlanner"/> class.
@@ -45,8 +48,10 @@ internal sealed class UnitPlanner
     /// <param name="volumes">The volume provider.</param>
     /// <param name="validFilename">Jellyfin's <c>IFileSystem.GetValidFilename</c>, for wrap names.</param>
     /// <param name="naming">Jellyfin's naming options; by default a new set.</param>
-    public UnitPlanner(ILibraryManager library, IVolumeInfoProvider volumes, Func<string, string> validFilename, NamingOptions? naming = null)
+    /// <param name="logger">The logger (this class's own); none in tests.</param>
+    public UnitPlanner(ILibraryManager library, IVolumeInfoProvider volumes, Func<string, string> validFilename, NamingOptions? naming = null, ILogger<UnitPlanner>? logger = null)
     {
+        _logger = logger ?? NullLogger<UnitPlanner>.Instance;
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(volumes);
         ArgumentNullException.ThrowIfNull(validFilename);
@@ -127,7 +132,7 @@ internal sealed class UnitPlanner
         // The location and every folder down to the root, both included, are read for links before anything else is:
         // below a link nothing is listed, opened, probed or asked for its volume. A root that is
         // a library folder, of any library, or holds one is never walked either.
-        var link = LinkGuard.Find(SourceLocation(request), root);
+        var link = LinkGuard.Find(SourceLocation(request), root, _logger);
         var locations = AllLocations(request.SourceLibrary);
         var isLocation = locations.Any(l => PathRules.SamePath(l, root)) || string.IsNullOrEmpty(name);
         var nestedLocations = isLocation ? [] : locations.Where(l => PathRules.IsUnder(l, root)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -259,7 +264,7 @@ internal sealed class UnitPlanner
 
         // The location and every folder down to the file's, both included, before the folder is listed:
         // a file set in or below a link is blocked, and nothing below the link is read.
-        if (LinkGuard.Find(SourceLocation(request), directory) is { } link)
+        if (LinkGuard.Find(SourceLocation(request), directory, _logger) is { } link)
         {
             var linkedTarget = PathRules.TrimEnd(destination.Directory);
             var linked = new MoveUnit
@@ -506,7 +511,7 @@ internal sealed class UnitPlanner
         return unit;
     }
 
-    // An episode's images in the metadata folder beside it (EpisodeLocalImageProvider.cs:45-50):
+    // An episode's images in the metadata folder beside it (EpisodeLocalImageProvider):
     // <stem>.<ext> and <stem>-thumb.<ext> there move into the target's metadata folder, made when it is missing. The
     // folder is read only when it is a real folder; a link there, beside the episode or at the target, is never listed.
     private EpisodeImages PlanEpisodeImages(List<FileSystemInfo> listing, string stem, string target, bool targetIsNew)
@@ -698,13 +703,16 @@ internal sealed class UnitPlanner
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            // "No own-folder movie found" is the cautious answer for both callers: a destination's folder isn't taken
+            // for a movie's own folder, and a folder of loose files isn't counted as own-folder movies.
+            _logger.LogDebug(e, "Move couldn't list a folder while looking for a movie's own folder");
             return null;
         }
 
         return null;
     }
 
-    // The volumes and method (v1 renames on one volume only). A link's volume is never asked: GetVolumePathNameW
+    // The volumes and method (Move only renames on one volume). A link's volume is never asked: GetVolumePathNameW
     // follows it, to another drive or a share; its move.reparse-point blocker says why the plan can't run.
     private void Finish(MoveUnit unit)
     {
@@ -727,11 +735,11 @@ internal sealed class UnitPlanner
         unit.Method = same ? MoveMethod.Rename : MoveMethod.CopyVerifyDelete;
         if (!same)
         {
-            unit.Blockers.Add(new PlanIssue(MoveErrorCodes.CrossVolumeLater, "Moving between drives comes with series and season moves, in a later version; for now, choose a folder on the same drive."));
+            unit.Blockers.Add(new PlanIssue(MoveErrorCodes.CrossVolumeLater, "Move doesn't move between drives; choose a folder on the same drive."));
         }
     }
 
-    // The primary, its versions and its parts: ids (on 10.11 versions and parts are typeof(Video), Video.cs:362-370; on 12
+    // The primary, its versions and its parts: ids (on 10.11 versions and parts are typeof(Video), Video.GetAdditionalPartIds and GetLocalAlternateVersionIds; on 12
     // a version takes its primary's type, LibraryManager.ResolveAlternateVersion, and parts stay Video), paths (ignoring
     // case) and the members to plan.
     private (HashSet<Guid> Ids, HashSet<string> Paths, List<(UnitItemRole Role, string Path, Type Type, Guid Id)> Members) OwnItems(Video item)

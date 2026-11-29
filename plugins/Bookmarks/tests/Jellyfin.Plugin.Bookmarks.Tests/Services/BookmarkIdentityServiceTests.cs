@@ -377,7 +377,7 @@ public sealed class BookmarkIdentityServiceTests : IDisposable
         var reader = new Jellyfin.Plugin.Kit.Interop.JellyfinEnhancedReader(paths.Object, null, Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection()), _logger, _clock);
         var journal = new MoveJournalReader(JournalFile, _logger);
         using var importer = new Jellyfin.Plugin.Bookmarks.Import.JellyfinEnhancedBookmarkImporter(
-            _store, reader, _library.Object, _users.Object, new IdentityResolver(_library.Object, journal, _clock), journal, _directory.Combine("bookmarks", "snapshots"), _logger, _clock);
+            _store, reader, _library.Object, _users.Object, new IdentityResolver(_library.Object, journal, _clock), journal, _logger, _clock);
         var report = await importer.ImportAsync(false, null, Guid.NewGuid(), Ct);
         Assert.Equal(2, report.Users[0].Detached);
         var later = _store.GetAll().Single(b => b.Name == "Arrives later");
@@ -749,10 +749,10 @@ public sealed class BookmarkIdentityServiceTests : IDisposable
         Assert.True(BookmarkIdentityService.NeedsBackfill(full with { Identity = full.Identity with { Kind = "Episode" } }));
 
         var stored = full.Identity with { ProviderIds = new Dictionary<string, string> { ["Tmdb"] = "1" } };
-        Assert.Same(stored, BookmarkIdentityService.Complete(stored, null));
-        Assert.Same(stored, BookmarkIdentityService.Complete(stored, stored with { ItemId = Guid.NewGuid(), Year = 2000 }));
-        Assert.Same(stored, BookmarkIdentityService.Complete(stored, new IdentitySnapshot { ItemId = stored.ItemId }));
-        var completed = BookmarkIdentityService.Complete(stored, new IdentitySnapshot { ItemId = stored.ItemId, Year = 1996, SeriesName = "S" });
+        Assert.Same(stored, ItemIdentity.Complete(stored, null));
+        Assert.Same(stored, ItemIdentity.Complete(stored, stored with { ItemId = Guid.NewGuid(), Year = 2000 }));
+        Assert.Same(stored, ItemIdentity.Complete(stored, new IdentitySnapshot { ItemId = stored.ItemId }));
+        var completed = ItemIdentity.Complete(stored, new IdentitySnapshot { ItemId = stored.ItemId, Year = 1996, SeriesName = "S" });
         Assert.Equal((1996, "S", "Heat", "1"), (completed.Year, completed.SeriesName, completed.Name, completed.ProviderIds["Tmdb"]));
     }
 
@@ -904,7 +904,6 @@ public sealed class BookmarkIdentityServiceTests : IDisposable
             () => _verifier,
             () => _detached,
             TestData.ConfigurationProvider(_configuration),
-            _directory.Combine("bookmarks", "snapshots"),
             _logger,
             _clock);
         _disposables.Add(_verifier);

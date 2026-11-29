@@ -47,7 +47,7 @@
       "save": "fields",
       "full": true
     },
-    { "name": "200; registry 2; the 32 fields but Path, Title first; no Matches (not offered yet); 15 sort keys; the six item kinds", "assert": "__vars.fields.status === 200 && __vars.fields.version === 2 && __vars.fields.fields === 32 && !__vars.fields.path && __vars.fields.adminOnly === 0 && __vars.fields.title === 'Title' && !__vars.fields.matches && __vars.fields.sortKeys === 15 && __vars.fields.kinds === 'Movie,Series,Episode,MusicVideo,Video,BoxSet'" },
+    { "name": "200; registry 3; the 33 fields but Path, Title first; no Matches (not offered yet); 15 sort keys; the six item kinds", "assert": "__vars.fields.status === 200 && __vars.fields.version === 3 && __vars.fields.fields === 33 && !__vars.fields.path && __vars.fields.adminOnly === 0 && __vars.fields.title === 'Title' && !__vars.fields.matches && __vars.fields.sortKeys === 15 && __vars.fields.kinds === 'Movie,Series,Episode,MusicVideo,Video,BoxSet'" },
     { "name": "no uncaught exception (the stale CustomRatings tag of the sandbox's index.html is known noise)", "noExceptions": true, "ignore": "CustomRatings" }
   ]
 }

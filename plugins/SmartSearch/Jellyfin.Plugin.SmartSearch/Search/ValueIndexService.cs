@@ -13,6 +13,8 @@ using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.SmartSearch.Search;
 
@@ -35,7 +37,8 @@ namespace Jellyfin.Plugin.SmartSearch.Search;
 /// waits longer than its slot wait for a slot, or runs past its timeout, ends, and its callers get 503 <c>Busy</c>. A
 /// build isn't tied to the request that started it: a caller that goes away leaves it to finish for the next one. After a
 /// build ran past its timeout, its key isn't built again for <see cref="BuildBackOff"/>: a caller without an index of
-/// that key gets <c>Busy</c> at once, and one with a stale index is served it.</para>
+/// that key gets <c>Busy</c> at once, and one with a stale index is served it. A build that fails backs off the same way,
+/// so a lasting database error isn't retried on every plan and every lookup.</para>
 /// <para><b>Freshness.</b> Items of the indexed kinds added, updated or removed make every index stale, except updates of
 /// images alone (chapter images are saved that way too); other kinds (people, seasons, folders) never do. The staleness
 /// waits until no such event came for <see cref="Debounce"/> (at most <see cref="MaxDebounce"/> after the first), so a
@@ -47,6 +50,9 @@ namespace Jellyfin.Plugin.SmartSearch.Search;
 /// touched it since, outside a scan. Otherwise it reads the episodes' series names or the studio for its plan itself
 /// (<see cref="LoadedLookups"/>), and starts the missing or stale builds in the background without awaiting them, so a
 /// later plan finds them.</para>
+/// <para><b>Log</b>: a build's end at Debug (folder id, values, series, elapsed ms); a build past its timeout at Warning; a failed
+/// build at Error with its exception, once per key until a build of it succeeds (Debug for the repeats); a build that
+/// found no slot at Debug. Folder ids only: never the profile key, which holds users' blocked and allowed tags.</para>
 /// </remarks>
 internal sealed class ValueIndexService : IScopedLookups, IDisposable
 {
@@ -74,7 +80,7 @@ internal sealed class ValueIndexService : IScopedLookups, IDisposable
     /// <summary>The longest a burst of item events holds the staleness back.</summary>
     public static readonly TimeSpan MaxDebounce = TimeSpan.FromSeconds(30);
 
-    /// <summary>How long a key isn't built again after a build of it ran past its timeout.</summary>
+    /// <summary>How long a key isn't built again after a build of it ran past its timeout or failed.</summary>
     public static readonly TimeSpan BuildBackOff = TimeSpan.FromSeconds(60);
 
     /// <summary>The kinds the index holds.</summary>
@@ -91,6 +97,8 @@ internal sealed class ValueIndexService : IScopedLookups, IDisposable
     private readonly Dictionary<(Guid Folder, string Profile), Entry> _entries = [];
     private readonly Dictionary<(Guid Folder, string Profile), Task<Entry>> _building = [];
     private readonly Dictionary<(Guid Folder, string Profile), DateTimeOffset> _backOffUntil = [];
+    private readonly HashSet<(Guid Folder, string Profile)> _failing = [];
+    private readonly ILogger _logger;
     private long _events;
     private DateTimeOffset _lastEvent = DateTimeOffset.MinValue;
     private DateTimeOffset _burstStart = DateTimeOffset.MinValue;
@@ -106,7 +114,8 @@ internal sealed class ValueIndexService : IScopedLookups, IDisposable
     /// <param name="buildSlots">How many builds run at once.</param>
     /// <param name="slotWait">How long a build waits for a slot; <c>null</c> for <see cref="DefaultSlotWait"/>.</param>
     /// <param name="buildTimeout">How long a build may run; <c>null</c> for <see cref="DefaultBuildTimeout"/>.</param>
-    public ValueIndexService(ILibraryManager library, LibraryAccess access, TimeProvider time, int buildSlots = DefaultBuildSlots, TimeSpan? slotWait = null, TimeSpan? buildTimeout = null)
+    /// <param name="logger">The index's logger; <c>null</c> logs nothing (tests).</param>
+    public ValueIndexService(ILibraryManager library, LibraryAccess access, TimeProvider time, int buildSlots = DefaultBuildSlots, TimeSpan? slotWait = null, TimeSpan? buildTimeout = null, ILogger<ValueIndexService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(access);
@@ -117,6 +126,7 @@ internal sealed class ValueIndexService : IScopedLookups, IDisposable
         _time = time;
         _slotWait = slotWait ?? DefaultSlotWait;
         _buildTimeout = buildTimeout ?? DefaultBuildTimeout;
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
         _slots = new SemaphoreSlim(buildSlots, buildSlots);
         _loaded = new LoadedLookups(library);
         _library.ItemAdded += OnItemAdded;
@@ -373,7 +383,7 @@ internal sealed class ValueIndexService : IScopedLookups, IDisposable
         _building[key] = build;
 
         // A build nobody waits for (one started for the planner, or the rebuild of a stale index) has its failure
-        // observed all the same.
+        // observed all the same; BuildAsync has logged it.
         _ = build.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         return build;
     }
@@ -402,6 +412,7 @@ internal sealed class ValueIndexService : IScopedLookups, IDisposable
                 }
                 catch (OperationCanceledException)
                 {
+                    _logger.LogDebug("The value index of library folder {FolderId} wasn't built: no build slot came free within {Seconds} s", key.Folder, (int)_slotWait.TotalSeconds);
                     throw SmartSearchRefusedException.Busy(SmartSearchRefusedException.IndexBusyMessage);
                 }
             }
@@ -415,6 +426,7 @@ internal sealed class ValueIndexService : IScopedLookups, IDisposable
                     generation = _events;
                 }
 
+                var started = _time.GetTimestamp();
                 Entry entry;
                 try
                 {
@@ -422,16 +434,39 @@ internal sealed class ValueIndexService : IScopedLookups, IDisposable
                 }
                 catch (OperationCanceledException) when (timeout.IsCancellationRequested)
                 {
-                    lock (_gate)
-                    {
-                        _backOffUntil[key] = _time.GetUtcNow() + BuildBackOff;
-                    }
-
+                    BackOff(key);
+                    _logger.LogWarning(
+                        "The value index of library folder {FolderId} wasn't built within {Seconds} s; suggestions answer busy and it is tried again in {BackOffSeconds} s",
+                        key.Folder,
+                        (int)_buildTimeout.TotalSeconds,
+                        (int)BuildBackOff.TotalSeconds);
                     throw SmartSearchRefusedException.Busy(SmartSearchRefusedException.IndexBusyMessage);
                 }
+                catch (Exception ex)
+                {
+                    bool first;
+                    lock (_gate)
+                    {
+                        first = _failing.Add(key);
+                    }
 
+                    BackOff(key);
+                    if (first)
+                    {
+                        _logger.LogError(ex, "The value index of library folder {FolderId} couldn't be built; it is tried again in {BackOffSeconds} s, and further failures are logged at Debug until a build succeeds", key.Folder, (int)BuildBackOff.TotalSeconds);
+                    }
+                    else
+                    {
+                        _logger.LogDebug(ex, "The value index of library folder {FolderId} couldn't be built again", key.Folder);
+                    }
+
+                    throw;
+                }
+
+                _logger.LogDebug("Built the value index of library folder {FolderId}: {Values} values, {Series} series, {ElapsedMs} ms", key.Folder, entry.Values.Sum(f => f.Value.Sum(k => k.Value.Count)), entry.Series.Count, (long)_time.GetElapsedTime(started).TotalMilliseconds);
                 lock (_gate)
                 {
+                    _failing.Remove(key);
                     entry.LastUse = ++_uses;
                     _entries[key] = entry;
                     while (_entries.Count > MaxEntries)
@@ -454,6 +489,14 @@ internal sealed class ValueIndexService : IScopedLookups, IDisposable
             {
                 _building.Remove(key);
             }
+        }
+    }
+
+    private void BackOff((Guid Folder, string Profile) key)
+    {
+        lock (_gate)
+        {
+            _backOffUntil[key] = _time.GetUtcNow() + BuildBackOff;
         }
     }
 

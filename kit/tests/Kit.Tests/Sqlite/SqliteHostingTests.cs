@@ -128,6 +128,25 @@ public sealed partial class SqliteHostingTests : IDisposable
     }
 
     [Fact]
+    public async Task TheSnapshotStep_HoldsASettingOutsideItsRange_NamesItInTheResult_AndLogsAWarning()
+    {
+        var logger = new ListLogger();
+        await using var provider = Provider(services => services
+            .AddSingleton(WebKit.LoggerFactory(logger))
+            .AddKitSqliteDatabase("userratings.db", SqliteFixture.V2, _ => 5000));
+        var maintenance = provider.GetRequiredService<KitMaintenance>();
+
+        var run = await maintenance.RunAsync(null, Ct);
+
+        var steps = Assert.IsAssignableFrom<IEnumerable<IDictionary<string, object?>>>(run["Steps"]).ToList();
+        var snapshot = Assert.IsAssignableFrom<IDictionary<string, object?>>(steps.Single(s => Equals(s["Name"], KitSqliteServiceCollectionExtensions.SnapshotsStep))["Result"]);
+        Assert.Equal(5000, snapshot["Configured"]);
+        Assert.NotNull(snapshot["Snapshot"]);
+        var warning = Assert.Single(logger.At(LogLevel.Warning), e => e.Message.StartsWith("SnapshotsToKeep", StringComparison.Ordinal));
+        Assert.Equal("SnapshotsToKeep is 5000, outside 0 to 365; the daily snapshots keep 365", warning.Message);
+    }
+
+    [Fact]
     public async Task TheHostedService_OpensTheDatabase_OnceTheServerHasStarted()
     {
         var logger = new ListLogger();
@@ -147,6 +166,7 @@ public sealed partial class SqliteHostingTests : IDisposable
     [Fact]
     public async Task ADatabaseThatCantBeOpened_IsUnavailable_NothingIsMoved_AndTheNextUseTriesAgain()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that SQLite can't open or copy it is Windows' share mode.");
         var database = _fx.Open();
         SqliteFixture.AddFamilies(database, 2);
         database.Dispose();

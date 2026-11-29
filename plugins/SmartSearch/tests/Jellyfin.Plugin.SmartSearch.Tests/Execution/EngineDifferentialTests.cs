@@ -11,7 +11,7 @@ namespace Jellyfin.Plugin.SmartSearch.Tests.Execution;
 
 /// <summary>
 /// The differential test through the engine: the planner differential's worlds and queries (same seed,
-/// same three server zones), each searched by an administrator and a restricted user and evaluated for the auto-collections by the
+/// same three server zones), each searched by an administrator and a restricted user and evaluated for the dynamic collections by the
 /// restricted user and by no user, through <see cref="Query.Execution.SmartSearchEngine"/> over <see cref="FakeCore"/>.
 /// Zero false negatives, zero false positives, no presentation key twice, nothing shown or counted beyond
 /// <c>/Items</c>. <c>SMARTSEARCH_DIFF_SEED</c> runs another seed and <c>SMARTSEARCH_ENGINE_DIFF_REPORT</c> names a file for

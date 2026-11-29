@@ -51,6 +51,9 @@ public sealed class ClientScriptTests
 
     private readonly PluginConfiguration _configuration = new();
 
+    // Whether the test's server can move media (Windows); the index.html tag needs it.
+    private bool _supportedOs = true;
+
     [Fact]
     public void TheWebFiles_AreEmbeddedByTheKit_InNameOrder()
     {
@@ -180,6 +183,19 @@ public sealed class ClientScriptTests
     }
 
     [Fact]
+    public async Task IndexHtml_IsLeftAlone_OnAServerThatIsntWindows_EvenWithEnableWebUiOn()
+    {
+        // The script carries only Move, which needs Windows: on another server it would offer nothing.
+        _supportedOs = false;
+        await using var host = await StartAsync(string.Empty);
+
+        var page = await host.GetStringAsync("/web/index.html");
+
+        Assert.True(_configuration.EnableWebUi);
+        Assert.Equal(WebHostHarness.SyntheticIndexHtml, page);
+    }
+
+    [Fact]
     public void TheTagLoadsTheClientScriptRoute_UnderAnyBaseUrl()
     {
         var route = typeof(LibraryMaintenanceController).GetCustomAttributes(typeof(RouteAttribute), false).Cast<RouteAttribute>().Single().Template;
@@ -278,6 +294,7 @@ public sealed class ClientScriptTests
                 services.AddSingleton(index.Object);
                 services.AddSingleton(users.Object);
                 services.AddSingleton(provider.Object);
+                services.AddSingleton(new MoveFeature(provider.Object, () => _supportedOs));
             })
             .WithMvc(typeof(LibraryMaintenanceController), typeof(LibraryMaintenanceAdminController), typeof(LibraryMaintenanceDiagnosticsController))
             .StartAsync();

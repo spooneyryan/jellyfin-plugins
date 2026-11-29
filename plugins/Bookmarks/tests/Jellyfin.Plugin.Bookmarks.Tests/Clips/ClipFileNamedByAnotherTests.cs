@@ -210,13 +210,11 @@ public sealed class ClipFileNamedByAnotherTests : IAsyncLifetime
         await AddAsync(_alice, shared);
         await AddAsync(_alice, own);
         var b = await AddAsync(_bob, shared);
-        using var snapshots = new TempDirectory();
         var owner = new BookmarkUserDataOwner(
             _store,
             new BackgroundWriteGate(_store, NullLogger<BackgroundWriteGate>.Instance),
             ClipFileSupport.Ops(_store, _logger),
             () => _clips.Object,
-            snapshots.Path,
             NullLogger.Instance);
 
         Assert.Equal(2, await owner.HandleUserDeletedAsync(_alice.Id, DeletedUserPolicy.Delete, Ct));

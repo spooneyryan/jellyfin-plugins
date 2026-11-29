@@ -24,7 +24,7 @@ public sealed class LibraryMaintenanceMovePlanDto
     public DateTime ExpiresUtc { get; set; }
 
     /// <summary>
-    /// Gets or sets <c>Rename</c> (one volume) or <c>CopyVerifyDelete</c> (a blocker in this version).
+    /// Gets or sets <c>Rename</c> (one volume) or <c>CopyVerifyDelete</c> (always a blocker: Move only renames on one drive).
     /// </summary>
     public string Method { get; set; } = string.Empty;
 
@@ -39,7 +39,8 @@ public sealed class LibraryMaintenanceMovePlanDto
     public IReadOnlyList<LibraryMaintenanceMovePlanVolumeDto> Volumes { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets how long a copy would take; null for a rename.
+    /// Gets or sets how long a copy would take; null for a rename. Always null here: only renames on one drive are
+    /// planned, and the field is kept for the move job's copies.
     /// </summary>
     public int? EstimatedSeconds { get; set; }
 

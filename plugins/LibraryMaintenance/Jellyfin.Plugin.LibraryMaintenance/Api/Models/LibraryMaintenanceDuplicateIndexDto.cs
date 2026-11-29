@@ -102,4 +102,11 @@ public sealed class LibraryMaintenanceDuplicateIndexDto
     /// Gets or sets when the last build failed (UTC), or null.
     /// </summary>
     public DateTime? LastErrorUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets how many of the libraries chosen in the settings the index can't read: those no longer on the server
+    /// (deleted, or removed and added again, which gives a library a new id) and those disabled in Jellyfin; 0 when none
+    /// are chosen or before the first build.
+    /// </summary>
+    public int MissingLibraries { get; set; }
 }

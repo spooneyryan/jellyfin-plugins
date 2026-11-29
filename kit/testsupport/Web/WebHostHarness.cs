@@ -24,7 +24,7 @@ using Moq;
 namespace Jellyfin.Plugin.Kit.TestSupport.Web;
 
 /// <summary>
-/// Jellyfin 10.11.5's web pipeline in process, for tests of <c>index.html</c> injection and of controllers:
+/// Jellyfin 10.11.5's web pipeline in process (12.4 has no <c>UsePathTrim</c>), for tests of <c>index.html</c> injection and of controllers:
 /// the plugin startup filters outermost, in registration order (the first is the outermost middleware, as in Jellyfin,
 /// where plugins register in plugin-name order), then a copy of <c>Startup.Configure</c>
 /// (<c>v10.11.5:Jellyfin.Server/Startup.cs:149-203</c>): BaseUrl redirection, <c>Map(BaseUrl)</c>,
@@ -350,7 +350,7 @@ public sealed class WebHostHarness : IAsyncDisposable
         return next(context);
     }
 
-    // Jellyfin's UsePathTrim (v10.11.5 Jellyfin.Api/Middleware/LegacyEmbyRouteRewriteMiddleware.cs): one leading "/emby",
+    // Jellyfin 10.11's UsePathTrim (v10.11.5 Jellyfin.Api/Middleware/LegacyEmbyRouteRewriteMiddleware.cs; removed in 12.4): one leading "/emby",
     // else "/mediabrowser", in any case, is removed from the path inside Map(BaseUrl).
     private static Task TrimLegacyPrefix(HttpContext context, RequestDelegate next)
     {

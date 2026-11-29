@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using Jellyfin.Plugin.Bookmarks.Clips;
 using Jellyfin.Plugin.Bookmarks.Model;
 using Jellyfin.Plugin.Bookmarks.Services;
@@ -137,7 +138,7 @@ public class ClipFileNamingTests
         Assert.True(ClipNamePattern.IsClipFileName(ClipFileNaming.BuildRenamedFileName("Heat (1995)", "Vault", "my clip.mkv", 0, 1)));
     }
 
-    // Since 1.7.0 / 2.5.0: the name the user gave first, then the video's, then the range; without a name the video's alone.
+    // The name the user gave first, then the video's, then the range; without a name the video's alone.
     [Theory]
     [InlineData("Heat (1995)", "Bank job", "Bank job - Heat (1995)", "Heat (1995) - Bank job")]
     [InlineData("Heat (1995)", null, "Heat (1995)", "Heat (1995)")]
@@ -169,6 +170,63 @@ public class ClipFileNamingTests
         var name = ClipFileNaming.BuildFileName(new string('v', 200), new string('n', 200), 0, TimeSpan.TicksPerSecond, BookmarkClipMode.Accurate);
 
         Assert.Equal(new string('n', 80) + " - " + new string('v', 80) + " [00.00.00-00.00.01].mp4", name);
+    }
+
+    [Theory]
+    [InlineData('ж')] // two UTF-8 bytes
+    [InlineData('日')] // three
+    public void EachPart_IsCutToItsByteBudget_SoAClipsLongestNameFitsLinuxs255Bytes(char letter)
+    {
+        // Linux file systems allow 255 bytes in a name. Each part keeps at most 88 bytes, whole characters only, so the
+        // stem, the range, a " (999)" and the longest suffix written beside a clip (-fanart.jpeg.<32 hex>.tmp) fit.
+        var name = ClipFileNaming.BuildFileName(new string(letter, 80), new string(letter, 80), 0, TimeSpan.TicksPerSecond, BookmarkClipMode.Accurate);
+        var stem = name[..name.IndexOf(" [", StringComparison.Ordinal)];
+        var parts = stem.Split(" - ");
+
+        Assert.Equal(2, parts.Length);
+        Assert.All(parts, part => Assert.InRange(Encoding.UTF8.GetByteCount(part), ClipFileNaming.MaxNameBytes - 2, ClipFileNaming.MaxNameBytes));
+        Assert.All(parts, part => Assert.Equal(new string(letter, part.Length), part));
+        var longest = Path.GetFileNameWithoutExtension(name) + " (999)-fanart.jpeg." + new string('0', 32) + ".tmp";
+        Assert.True(Encoding.UTF8.GetByteCount(longest) <= 255, longest);
+        Assert.True(Encoding.UTF8.GetByteCount(name + ".partial") <= 255);
+    }
+
+    [Fact]
+    public void AUsersFolder_NamedByCharactersOnly_IsKeptWhenItIsThere_AndANewOneIsCutByBytes()
+    {
+        using var root = new Kit.TestSupport.TempDirectory();
+        var name = new string('д', 60);
+
+        // No folder yet: the name cut to 88 bytes (44 letters of two bytes).
+        Assert.Equal(Path.Combine(root.Path, new string('д', 44)), ClipFileNaming.UserFolder(root.Path, name, "user"));
+
+        // A folder made from the whole name is there: the user's clips stay in it.
+        Directory.CreateDirectory(Path.Combine(root.Path, name));
+        Assert.Equal(Path.Combine(root.Path, name), ClipFileNaming.UserFolder(root.Path, name, "user"));
+
+        // A short name has one folder name either way.
+        Assert.Equal(Path.Combine(root.Path, "alice"), ClipFileNaming.UserFolder(root.Path, "alice", "user"));
+    }
+
+    [Fact]
+    public void ALatinName_IsCutByCharacters_AsBefore_AndAFolderNameByBytesToo()
+    {
+        Assert.Equal(new string('é', 44), ClipFileNaming.BuildFolderName(new string('é', 80), "user"));
+        Assert.Equal(new string('n', 80), ClipFileNaming.Sanitize(new string('n', 200), 80, ClipFileNaming.MaxNameBytes));
+        Assert.Equal(new string('é', 80), ClipFileNaming.Sanitize(new string('é', 200), 80));
+    }
+
+    [Fact]
+    public void IsStemOf_TakesTheStemAClipWasGivenBeforeTheByteLimit()
+    {
+        // A clip file made while names were cut by characters only keeps a longer stem; it is still named after its record,
+        // so the My Clips page doesn't call it "Name changed".
+        var video = new string('日', 70);
+        var label = new string('名', 70);
+        Assert.True(ClipFileNaming.IsStemOf(label + " - " + video, video, label));
+        Assert.True(ClipFileNaming.IsStemOf(video + " - " + label, video, label));
+        Assert.True(ClipFileNaming.IsStemOf(ClipFileNaming.BuildStem(video, label), video, label));
+        Assert.NotEqual(label + " - " + video, ClipFileNaming.BuildStem(video, label));
     }
 
     // Found in testing: the 80-character cut split an emoji's surrogate pair when it straddled the limit, leaving a lone

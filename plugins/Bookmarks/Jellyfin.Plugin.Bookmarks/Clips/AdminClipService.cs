@@ -24,7 +24,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// Implements <see cref="IBookmarkAdminClips"/> (since 1.2.0): the admins' "All users"
+/// Implements <see cref="IBookmarkAdminClips"/>: the admins' "All users"
 /// scope of the My Clips page over the same parts as the owner's own (<see cref="ClipService"/>): the list
 /// (<see cref="ClipQueryService"/>, without notes), the library as the caller (<see cref="ClipViewer"/>), the clip file
 /// operations (<see cref="ClipFileOps"/>, through <see cref="ClipFileSingleDelete"/> and <see cref="ClipFileBatchDelete"/>,
@@ -37,10 +37,10 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// it at the next request, a disabled user's token isn't authenticated; an API key passes it).</para>
 /// <para><b>Privacy.</b> A clip's note never reaches an answer (the admin DTO has no member for it), nor takes part in a search
 /// or an order (<see cref="ClipQueryService.Query"/> without notes). A clip file's name is the file's own, as the clip folder
-/// shows it (admins can read the clip folder anyway); since 1.2.0 a new clip's name never takes its bookmark's note
+/// shows it (admins can read the clip folder anyway); a new clip's name never takes its bookmark's note
 /// (<see cref="BookmarkNames.ClipFileLabel"/>), though a file made before then for a bookmark without a name still carries
 /// the beginning of its note until its owner renames it (Rename file).</para>
-/// <para><b>Library access</b> (since Bookmarks 1.2.1; the kit's privacy rule, the caller's own library access, which
+/// <para><b>Library access</b> (the kit's privacy rule, the caller's own library access, which
 /// admin endpoints aren't exempt from): a signed-in admin sees and acts on the clips of the videos they can open (their
 /// libraries and parental limit, <see cref="LibraryAccess.Visibility"/>, asked once per video and request), and the clips
 /// with no video to check (detached, not in the library, or of an item that is gone) only with access to every library
@@ -49,8 +49,7 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// counts every clip: numbers per user, no title, name or path.</para>
 /// <para><b>The file actions</b> are the owner's own code with a target of any user's clip: the file first, a rename that isn't
 /// finished finished first (refused with nothing touched while it can't be), a clip folder that is offline or not recognised
-/// left alone, a clip being made refused (409; cancel it first), a file another record still names kept for that one
-/// (Bookmarks 1.1.3), and a path outside the clip folders 409 (the admins' answer).</para>
+/// left alone, a clip being made refused (409; cancel it first), a file another record still names kept for that one, and a path outside the clip folders 409 (the admins' answer).</para>
 /// <para><b>The log</b> names each action at Information with who acted (an admin by id; an API key by its name, never its
 /// token; a user token whose user no longer exists by that id, never taken for an API key), the clip's id and
 /// its owner's id, never a clip's name or a path; the path is at Debug. A delete that kept the file because another
@@ -170,7 +169,7 @@ internal sealed class AdminClipService : IBookmarkAdminClips
         var who = Resolve(caller);
         var listable = Listable(who);
         var page = _query.Query(_query.Rows(userId).Where(row => listable(row.Record)).ToList(), filter, sortBy, withNotes: false);
-        var owners = Owners();
+        var owners = KitUsers.NamesById(_users);
         var viewer = new ClipViewer(_library, _libraries, _logger, who.User);
         var items = page.Rows.Select(row => ToItemDto(row, viewer, owners)).ToList();
         _logger.LogDebug("{Caller} listed {Count} of {Total} clips of {Owner}", who.Describe(), items.Count, page.Total, userId?.ToString("N", CultureInfo.InvariantCulture) ?? "every user");
@@ -180,7 +179,7 @@ internal sealed class AdminClipService : IBookmarkAdminClips
     /// <inheritdoc />
     public BookmarkAdminClipSummaryDto GetSummary()
     {
-        var owners = Owners();
+        var owners = KitUsers.NamesById(_users);
         var users = new List<BookmarkAdminClipUserDto>();
         foreach (var group in _query.Rows((Guid?)null).GroupBy(row => row.Record.UserId))
         {
@@ -254,7 +253,7 @@ internal sealed class AdminClipService : IBookmarkAdminClips
         }
         else if (logAccess)
         {
-            _logger.LogDebug("{Caller} previewed the clip of bookmark {BookmarkId} of user {UserId} again (a video looping, or played again)", who.Describe(), clipId, record.UserId);
+            _logger.LogDebug("{Caller} previewed the clip of bookmark {BookmarkId} of user {OwnerId} again (a video looping, or played again)", who.Describe(), clipId, record.UserId);
         }
 
         _logger.LogDebug("{Caller} served {Path} for bookmark {BookmarkId}", who.Describe(), path, clipId);
@@ -277,7 +276,7 @@ internal sealed class AdminClipService : IBookmarkAdminClips
         }
 
         var now = _store.Get(clipId) is { Clip: not null } current ? current : throw BookmarkException.NotFound(NotFoundMessage);
-        return ToItemDto(_query.Rows([now])[0], new ClipViewer(_library, _libraries, _logger, who.User), Owners());
+        return ToItemDto(_query.Rows([now])[0], new ClipViewer(_library, _libraries, _logger, who.User), KitUsers.NamesById(_users));
     }
 
     /// <inheritdoc />
@@ -309,7 +308,7 @@ internal sealed class AdminClipService : IBookmarkAdminClips
             throw BookmarkException.NotFound(NotFoundMessage);
         }
 
-        // A file another clip still names was kept (Bookmarks 1.1.3's rule): the clip let go of it, nothing was deleted.
+        // A file another clip still names was kept (the rule): the clip let go of it, nothing was deleted.
         var kept = file == ClipFileOutcome.NamedByAnotherRecord;
         Audit(
             who,
@@ -442,31 +441,31 @@ internal sealed class AdminClipService : IBookmarkAdminClips
         switch (action)
         {
             case AuditAction.Downloaded:
-                _logger.LogInformation("Admin {AdminId} downloaded the clip of bookmark {BookmarkId} of user {UserId}", admin, clipId, ownerId);
+                _logger.LogInformation("Admin {UserId} downloaded the clip of bookmark {BookmarkId} of user {OwnerId}", admin, clipId, ownerId);
                 break;
             case AuditAction.Previewed:
-                _logger.LogInformation("Admin {AdminId} previewed the clip of bookmark {BookmarkId} of user {UserId}", admin, clipId, ownerId);
+                _logger.LogInformation("Admin {UserId} previewed the clip of bookmark {BookmarkId} of user {OwnerId}", admin, clipId, ownerId);
                 break;
             case AuditAction.Cancelled:
-                _logger.LogInformation("Admin {AdminId} cancelled the clip being made of bookmark {BookmarkId} of user {UserId}", admin, clipId, ownerId);
+                _logger.LogInformation("Admin {UserId} cancelled the clip being made of bookmark {BookmarkId} of user {OwnerId}", admin, clipId, ownerId);
                 break;
             case AuditAction.Deleted:
-                _logger.LogInformation("Admin {AdminId} deleted the clip of bookmark {BookmarkId} of user {UserId}; the bookmark stays", admin, clipId, ownerId);
+                _logger.LogInformation("Admin {UserId} deleted the clip of bookmark {BookmarkId} of user {OwnerId}; the bookmark stays", admin, clipId, ownerId);
                 break;
             case AuditAction.DeletedWithTheRecord:
-                _logger.LogInformation("Admin {AdminId} deleted the clip of bookmark {BookmarkId} of user {UserId}; the deleted bookmark's record is gone with it", admin, clipId, ownerId);
+                _logger.LogInformation("Admin {UserId} deleted the clip of bookmark {BookmarkId} of user {OwnerId}; the deleted bookmark's record is gone with it", admin, clipId, ownerId);
                 break;
             case AuditAction.LetGo:
-                _logger.LogInformation("Admin {AdminId} let go of the clip of bookmark {BookmarkId} of user {UserId}; its file stays, as another clip still names it, and the bookmark stays", admin, clipId, ownerId);
+                _logger.LogInformation("Admin {UserId} let go of the clip of bookmark {BookmarkId} of user {OwnerId}; its file stays, as another clip still names it, and the bookmark stays", admin, clipId, ownerId);
                 break;
             case AuditAction.LetGoWithTheRecord:
-                _logger.LogInformation("Admin {AdminId} let go of the clip of bookmark {BookmarkId} of user {UserId}; its file stays, as another clip still names it, and the deleted bookmark's record is gone", admin, clipId, ownerId);
+                _logger.LogInformation("Admin {UserId} let go of the clip of bookmark {BookmarkId} of user {OwnerId}; its file stays, as another clip still names it, and the deleted bookmark's record is gone", admin, clipId, ownerId);
                 break;
             case AuditAction.Forgot:
-                _logger.LogInformation("Admin {AdminId} forgot the clip of bookmark {BookmarkId} of user {UserId}; the bookmark stays", admin, clipId, ownerId);
+                _logger.LogInformation("Admin {UserId} forgot the clip of bookmark {BookmarkId} of user {OwnerId}; the bookmark stays", admin, clipId, ownerId);
                 break;
             default:
-                _logger.LogInformation("Admin {AdminId} forgot the clip of bookmark {BookmarkId} of user {UserId}; the deleted bookmark's record is gone with it", admin, clipId, ownerId);
+                _logger.LogInformation("Admin {UserId} forgot the clip of bookmark {BookmarkId} of user {OwnerId}; the deleted bookmark's record is gone with it", admin, clipId, ownerId);
                 break;
         }
     }
@@ -476,31 +475,31 @@ internal sealed class AdminClipService : IBookmarkAdminClips
         switch (action)
         {
             case AuditAction.Downloaded:
-                _logger.LogInformation("The API key {ApiKey} downloaded the clip of bookmark {BookmarkId} of user {UserId}", key, clipId, ownerId);
+                _logger.LogInformation("The API key {ApiKey} downloaded the clip of bookmark {BookmarkId} of user {OwnerId}", key, clipId, ownerId);
                 break;
             case AuditAction.Previewed:
-                _logger.LogInformation("The API key {ApiKey} previewed the clip of bookmark {BookmarkId} of user {UserId}", key, clipId, ownerId);
+                _logger.LogInformation("The API key {ApiKey} previewed the clip of bookmark {BookmarkId} of user {OwnerId}", key, clipId, ownerId);
                 break;
             case AuditAction.Cancelled:
-                _logger.LogInformation("The API key {ApiKey} cancelled the clip being made of bookmark {BookmarkId} of user {UserId}", key, clipId, ownerId);
+                _logger.LogInformation("The API key {ApiKey} cancelled the clip being made of bookmark {BookmarkId} of user {OwnerId}", key, clipId, ownerId);
                 break;
             case AuditAction.Deleted:
-                _logger.LogInformation("The API key {ApiKey} deleted the clip of bookmark {BookmarkId} of user {UserId}; the bookmark stays", key, clipId, ownerId);
+                _logger.LogInformation("The API key {ApiKey} deleted the clip of bookmark {BookmarkId} of user {OwnerId}; the bookmark stays", key, clipId, ownerId);
                 break;
             case AuditAction.DeletedWithTheRecord:
-                _logger.LogInformation("The API key {ApiKey} deleted the clip of bookmark {BookmarkId} of user {UserId}; the deleted bookmark's record is gone with it", key, clipId, ownerId);
+                _logger.LogInformation("The API key {ApiKey} deleted the clip of bookmark {BookmarkId} of user {OwnerId}; the deleted bookmark's record is gone with it", key, clipId, ownerId);
                 break;
             case AuditAction.LetGo:
-                _logger.LogInformation("The API key {ApiKey} let go of the clip of bookmark {BookmarkId} of user {UserId}; its file stays, as another clip still names it, and the bookmark stays", key, clipId, ownerId);
+                _logger.LogInformation("The API key {ApiKey} let go of the clip of bookmark {BookmarkId} of user {OwnerId}; its file stays, as another clip still names it, and the bookmark stays", key, clipId, ownerId);
                 break;
             case AuditAction.LetGoWithTheRecord:
-                _logger.LogInformation("The API key {ApiKey} let go of the clip of bookmark {BookmarkId} of user {UserId}; its file stays, as another clip still names it, and the deleted bookmark's record is gone", key, clipId, ownerId);
+                _logger.LogInformation("The API key {ApiKey} let go of the clip of bookmark {BookmarkId} of user {OwnerId}; its file stays, as another clip still names it, and the deleted bookmark's record is gone", key, clipId, ownerId);
                 break;
             case AuditAction.Forgot:
-                _logger.LogInformation("The API key {ApiKey} forgot the clip of bookmark {BookmarkId} of user {UserId}; the bookmark stays", key, clipId, ownerId);
+                _logger.LogInformation("The API key {ApiKey} forgot the clip of bookmark {BookmarkId} of user {OwnerId}; the bookmark stays", key, clipId, ownerId);
                 break;
             default:
-                _logger.LogInformation("The API key {ApiKey} forgot the clip of bookmark {BookmarkId} of user {UserId}; the deleted bookmark's record is gone with it", key, clipId, ownerId);
+                _logger.LogInformation("The API key {ApiKey} forgot the clip of bookmark {BookmarkId} of user {OwnerId}; the deleted bookmark's record is gone with it", key, clipId, ownerId);
                 break;
         }
     }
@@ -510,31 +509,31 @@ internal sealed class AdminClipService : IBookmarkAdminClips
         switch (action)
         {
             case AuditAction.Downloaded:
-                _logger.LogInformation("A user that no longer exists ({CallerId}) downloaded the clip of bookmark {BookmarkId} of user {UserId}", caller, clipId, ownerId);
+                _logger.LogInformation("A user that no longer exists ({CallerId}) downloaded the clip of bookmark {BookmarkId} of user {OwnerId}", caller, clipId, ownerId);
                 break;
             case AuditAction.Previewed:
-                _logger.LogInformation("A user that no longer exists ({CallerId}) previewed the clip of bookmark {BookmarkId} of user {UserId}", caller, clipId, ownerId);
+                _logger.LogInformation("A user that no longer exists ({CallerId}) previewed the clip of bookmark {BookmarkId} of user {OwnerId}", caller, clipId, ownerId);
                 break;
             case AuditAction.Cancelled:
-                _logger.LogInformation("A user that no longer exists ({CallerId}) cancelled the clip being made of bookmark {BookmarkId} of user {UserId}", caller, clipId, ownerId);
+                _logger.LogInformation("A user that no longer exists ({CallerId}) cancelled the clip being made of bookmark {BookmarkId} of user {OwnerId}", caller, clipId, ownerId);
                 break;
             case AuditAction.Deleted:
-                _logger.LogInformation("A user that no longer exists ({CallerId}) deleted the clip of bookmark {BookmarkId} of user {UserId}; the bookmark stays", caller, clipId, ownerId);
+                _logger.LogInformation("A user that no longer exists ({CallerId}) deleted the clip of bookmark {BookmarkId} of user {OwnerId}; the bookmark stays", caller, clipId, ownerId);
                 break;
             case AuditAction.DeletedWithTheRecord:
-                _logger.LogInformation("A user that no longer exists ({CallerId}) deleted the clip of bookmark {BookmarkId} of user {UserId}; the deleted bookmark's record is gone with it", caller, clipId, ownerId);
+                _logger.LogInformation("A user that no longer exists ({CallerId}) deleted the clip of bookmark {BookmarkId} of user {OwnerId}; the deleted bookmark's record is gone with it", caller, clipId, ownerId);
                 break;
             case AuditAction.LetGo:
-                _logger.LogInformation("A user that no longer exists ({CallerId}) let go of the clip of bookmark {BookmarkId} of user {UserId}; its file stays, as another clip still names it, and the bookmark stays", caller, clipId, ownerId);
+                _logger.LogInformation("A user that no longer exists ({CallerId}) let go of the clip of bookmark {BookmarkId} of user {OwnerId}; its file stays, as another clip still names it, and the bookmark stays", caller, clipId, ownerId);
                 break;
             case AuditAction.LetGoWithTheRecord:
-                _logger.LogInformation("A user that no longer exists ({CallerId}) let go of the clip of bookmark {BookmarkId} of user {UserId}; its file stays, as another clip still names it, and the deleted bookmark's record is gone", caller, clipId, ownerId);
+                _logger.LogInformation("A user that no longer exists ({CallerId}) let go of the clip of bookmark {BookmarkId} of user {OwnerId}; its file stays, as another clip still names it, and the deleted bookmark's record is gone", caller, clipId, ownerId);
                 break;
             case AuditAction.Forgot:
-                _logger.LogInformation("A user that no longer exists ({CallerId}) forgot the clip of bookmark {BookmarkId} of user {UserId}; the bookmark stays", caller, clipId, ownerId);
+                _logger.LogInformation("A user that no longer exists ({CallerId}) forgot the clip of bookmark {BookmarkId} of user {OwnerId}; the bookmark stays", caller, clipId, ownerId);
                 break;
             default:
-                _logger.LogInformation("A user that no longer exists ({CallerId}) forgot the clip of bookmark {BookmarkId} of user {UserId}; the deleted bookmark's record is gone with it", caller, clipId, ownerId);
+                _logger.LogInformation("A user that no longer exists ({CallerId}) forgot the clip of bookmark {BookmarkId} of user {OwnerId}; the deleted bookmark's record is gone with it", caller, clipId, ownerId);
                 break;
         }
     }
@@ -550,7 +549,7 @@ internal sealed class AdminClipService : IBookmarkAdminClips
         {
             case CallerKind.Admin:
                 _logger.LogInformation(
-                    "Admin {AdminId} deleted {Deleted} clips at once ({Removed} of them of deleted bookmarks; {Kept} let go of a file another clip still names, which stays): {Clips}; {NotFound} not found, {InProgress} being made, {InUse} in use, {Offline} in a clip folder that isn't available, {Failed} that couldn't be deleted",
+                    "Admin {UserId} deleted {Deleted} clips at once ({Removed} of them of deleted bookmarks; {Kept} let go of a file another clip still names, which stays): {Clips}; {NotFound} not found, {InProgress} being made, {InUse} in use, {Offline} in a clip folder that isn't available, {Failed} that couldn't be deleted",
                     who.UserId,
                     deleted,
                     result.RecordsRemoved.Count,
@@ -606,7 +605,7 @@ internal sealed class AdminClipService : IBookmarkAdminClips
     private Bookmark Find(Guid clipId, AdminCaller who)
         => _store.Get(clipId) is { Clip: not null } record && Listable(who)(record) ? record : throw BookmarkException.NotFound(NotFoundMessage);
 
-    // Which clips the caller may see and act on (since 1.2.1, the class's Library access): an API key every one; an admin those
+    // Which clips the caller may see and act on (the class's Library access): an API key every one; an admin those
     // of the videos they can open, and those with no video to check only with every library; a user that no longer exists
     // none. Asked of the library once per video for the request; a look-up that fails counts as "can't".
     private Func<Bookmark, bool> Listable(AdminCaller who)
@@ -653,10 +652,6 @@ internal sealed class AdminClipService : IBookmarkAdminClips
             };
         };
     }
-
-    // The users of this server now, by id (KitUsers, never IUserManager.Users directly), read once per request.
-    private Dictionary<Guid, string> Owners()
-        => KitUsers.GetAll(_users).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Username);
 
     private BookmarkAdminClipItemDto ToItemDto(ClipRow row, ClipViewer viewer, Dictionary<Guid, string> owners)
     {

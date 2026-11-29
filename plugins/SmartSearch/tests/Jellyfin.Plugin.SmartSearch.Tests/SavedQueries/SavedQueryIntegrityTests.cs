@@ -161,7 +161,7 @@ public sealed class SavedQueryIntegrityTests
         var used = await host.SavedQueries.CreateAsync(host.Kid, false, Request("Used"), Ct);
         guard.Referenced.Add(used.Id);
 
-        // Replace: the export doesn't have the query an auto-collection uses.
+        // Replace: the export doesn't have the query a dynamic collection uses.
         var dry = await host.OkAsync("POST", "/SmartSearch/Admin/Import?mode=Replace", host.Admin, export);
         Assert.Single(Broken(dry));
         Assert.Equal(0, guard.BulkChanges);
@@ -197,7 +197,7 @@ public sealed class SavedQueryIntegrityTests
         var guard = new TestReferenceGuard();
         await using var host = await new SearchApiHost { Guard = guard }.StartAsync();
         await host.SavedQueries.CreateAsync(host.Kid, false, Request("Before"), Ct);
-        var name = System.IO.Path.GetFileName(await host.Store.Documents.SnapshotAsync(host.Store.SnapshotDirectory, 7, Ct));
+        var name = System.IO.Path.GetFileName(await host.Store.Documents.SnapshotAsync(7, Ct));
         var used = await host.SavedQueries.CreateAsync(host.Kid, false, Request("Used"), Ct);
         guard.Referenced.Add(used.Id);
         var path = "/SmartSearch/Admin/Snapshots/Restore?name=" + Uri.EscapeDataString(name!);

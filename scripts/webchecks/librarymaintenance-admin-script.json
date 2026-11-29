@@ -67,7 +67,7 @@
     },
     {
       "name": "its body",
-      "waitFor": "/PluginVersion(0\\.4|1\\.\\d+)\\.\\d+\\.\\d+/.test(document.querySelector('#LibraryMaintenanceDiagnosticsBody').textContent)"
+      "waitFor": "/PluginVersion(0\\.4|[12]\\.\\d+)\\.\\d+\\.\\d+/.test(document.querySelector('#LibraryMaintenanceDiagnosticsBody').textContent)"
     },
     {
       "screenshot": "librarymaintenance-admin-script-diagnostics.png"

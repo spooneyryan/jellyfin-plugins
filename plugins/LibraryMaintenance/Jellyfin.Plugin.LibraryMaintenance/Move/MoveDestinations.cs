@@ -10,6 +10,8 @@ using Jellyfin.Plugin.LibraryMaintenance.Move.Paths;
 using Jellyfin.Plugin.LibraryMaintenance.Move.Planning;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.LibraryMaintenance.Move;
 
@@ -30,6 +32,7 @@ internal sealed class MoveDestinations
     private readonly ILibraryManager _library;
     private readonly UnitPlanner _planner;
     private readonly MoveFeature _feature;
+    private readonly ILogger<MoveDestinations> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MoveDestinations"/> class.
@@ -40,8 +43,10 @@ internal sealed class MoveDestinations
     /// <param name="library">The library manager (a folder's Series or Season item).</param>
     /// <param name="planner">The unit planner (a folder's own-folder movie).</param>
     /// <param name="feature">The settings.</param>
-    public MoveDestinations(LibraryLocationCatalog catalog, DestinationResolver resolver, IVolumeInfoProvider volumes, ILibraryManager library, UnitPlanner planner, MoveFeature feature)
+    /// <param name="logger">The logger (this class's own); none in tests.</param>
+    public MoveDestinations(LibraryLocationCatalog catalog, DestinationResolver resolver, IVolumeInfoProvider volumes, ILibraryManager library, UnitPlanner planner, MoveFeature feature, ILogger<MoveDestinations>? logger = null)
     {
+        _logger = logger ?? NullLogger<MoveDestinations>.Instance;
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(resolver);
         ArgumentNullException.ThrowIfNull(volumes);
@@ -85,7 +90,7 @@ internal sealed class MoveDestinations
         // Eligibility walked it; walked again before its volume is asked (GetVolumePathNameW follows a link), as the disk
         // may have changed since. The unit's folder is asked, never the file.
         var root = MoveEligibility.UnitRootOf(source.Item!);
-        if (LinkGuard.Find(library.Locations[source.LocationIndex], root) is { } link)
+        if (LinkGuard.Find(library.Locations[source.LocationIndex], root, _logger) is { } link)
         {
             throw new PluginException(PluginErrorKind.Conflict, link.Message) { Code = MoveErrorCodes.ReparsePoint };
         }
@@ -146,7 +151,8 @@ internal sealed class MoveDestinations
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new PluginException(PluginErrorKind.Unavailable, directory + " can't be listed.") { Code = MoveErrorCodes.NotWritable };
+            _logger.LogWarning(e, "Move couldn't list a destination folder of library {LibraryId}", libraryId);
+            throw new PluginException(PluginErrorKind.Unavailable, directory + " can't be listed.", e) { Code = MoveErrorCodes.NotWritable };
         }
 
         var text = filter?.Trim();
@@ -175,8 +181,8 @@ internal sealed class MoveDestinations
             return location;
         }
 
-        // A location that is a link is never opened or asked for its volume (v1 fails closed).
-        if (LinkGuard.Find(path, path) is { } link)
+        // A location that is a link is never opened or asked for its volume (Move fails closed).
+        if (LinkGuard.Find(path, path, _logger) is { } link)
         {
             location.Reason = link.Unreadable ? "unreachable" : "reparse-point";
             return location;
@@ -193,13 +199,13 @@ internal sealed class MoveDestinations
         location.Label = volume?.Label;
         location.FreeBytes = volume?.FreeBytes;
         location.SameVolumeAsSource = volume is not null && sourceVolume is not null && string.Equals(volume.VolumeId, sourceVolume, StringComparison.OrdinalIgnoreCase);
-        if (DestinationResolver.FindIgnoreFile(path) is not null)
+        if (DestinationResolver.FindIgnoreFile(path, _logger) is not null)
         {
             location.Reason = "ignored";
         }
         else if (!location.SameVolumeAsSource)
         {
-            // v1 renames on one volume only; moving between drives comes with series and season moves.
+            // Move only renames on one volume; another drive is a blocker.
             location.Reason = "cross-volume-later";
         }
 

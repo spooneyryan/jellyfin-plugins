@@ -117,12 +117,15 @@ internal sealed class AccessRolesRecoveryService : IAccessRolesRecovery
             throw new AccessRolesException(PluginErrorKind.Conflict, NotDegraded, "Access Roles isn't in Degraded mode any more: nothing was changed.");
         }
 
+        // Degraded mode has ended (the marker is gone): logged first, and audited whatever the request's token says.
         var actor = AuditActor.Of(caller, id => _users.Find(id)?.Name);
-        await _audit.AppendAsync([DegradedAudit.Ended(actor, ended.Users, "AdminConfirmed", ended.EveryNonAdmin)], cancellationToken).ConfigureAwait(false);
-        _logger.LogWarning(
-            "An admin ended Access Roles' Degraded mode ({Because}): {Who} get only what the data file gives them",
+        _logger.LogInformation(
+            "{ActorKind} {ActorUserId} ended Access Roles' Degraded mode ({Because}): {Who} get only what the data file gives them",
+            actor.Kind,
+            actor.UserId,
             ended.Because,
             ended.EveryNonAdmin ? "every non-admin" : ended.Users.Count.ToString(CultureInfo.InvariantCulture) + " users");
+        await _audit.AppendAsync([DegradedAudit.Ended(actor, ended.Users, "AdminConfirmed", ended.EveryNonAdmin)], CancellationToken.None).ConfigureAwait(false);
         answer.Resolved = true;
         answer.DryRun = false;
         return answer;
@@ -161,6 +164,7 @@ internal sealed class AccessRolesRecoveryService : IAccessRolesRecovery
         var plans = candidates.Select(u => PlanRelease(document, evidence, readOnly, catalog, u, restoreLibraries)).ToList();
         var planned = plans.Where(p => p.Target is not null).ToDictionary(p => p.User.Id, p => p.Target!);
         var refused = LockoutGuard.Refused(catalog, users, planned, _ => options.ConfirmNoFullAdmin);
+        var guardConfirmed = options.ConfirmNoFullAdmin && LockoutGuard.Refused(catalog, users, planned, _ => false).Count > 0;
         plans = [.. plans.Select(p => refused.Contains(p.User.Id) ? p with { Target = null, Skipped = AccessRolesException.NoFullAdministrator } : p)];
 
         // Everyone: only the users it does something for, or would but for the guard (a user released before, Excluded with
@@ -196,28 +200,36 @@ internal sealed class AccessRolesRecoveryService : IAccessRolesRecovery
                 cancellationToken).ConfigureAwait(false);
         }
 
-        var flags = await _mirror.ReleaseAsync(actor, [.. plans.Where(p => p.Mirrored).Select(p => p.User.Id)], ReleaseLocksReason, CancellationToken.None).ConfigureAwait(false);
+        // The users are out of management now: what is released from here on is audited and logged even when something
+        // throws part-way (the line then names the users done so far, with Incomplete).
         var released = new List<AccessRolesReleasedUserDto>();
-        foreach (var plan in plans)
+        var complete = false;
+        try
         {
-            var row = Describe(plan);
-            // No result of the release for a recorded flag: a run of the mirror between the plan and here put it back on
-            // (the user left management first) or forgot it; the flag as it is now tells which.
-            row.PreferenceOutcome = plan.Mirrored
-                ? flags.FirstOrDefault(f => f.UserId.Equals(plan.User.Id))?.Action.ToString()
-                    ?? (_users.Find(plan.User.Id)?.Native.EnableUserPreferenceAccess == true ? nameof(MirrorAction.TurnedOn) : nameof(MirrorAction.Forgotten))
-                : null;
-            if (plan.Target is { } target)
+            var flags = await _mirror.ReleaseAsync(actor, [.. plans.Where(p => p.Mirrored).Select(p => p.User.Id)], ReleaseLocksReason, CancellationToken.None).ConfigureAwait(false);
+            foreach (var plan in plans)
             {
-                var write = await _writer.WriteAsync(plan.User.Id, target, CancellationToken.None, expected: plan.User.Native.Libraries).ConfigureAwait(false);
-                row.LibrariesOutcome = write.Outcome.ToString();
+                var row = Describe(plan);
+                // No result of the release for a recorded flag: a run of the mirror between the plan and here put it back on
+                // (the user left management first) or forgot it; the flag as it is now tells which.
+                row.PreferenceOutcome = plan.Mirrored
+                    ? flags.FirstOrDefault(f => f.UserId.Equals(plan.User.Id))?.Action.ToString()
+                        ?? (_users.Find(plan.User.Id)?.Native.EnableUserPreferenceAccess == true ? nameof(MirrorAction.TurnedOn) : nameof(MirrorAction.Forgotten))
+                    : null;
+                if (plan.Target is { } target)
+                {
+                    var write = await _writer.WriteAsync(plan.User.Id, target, CancellationToken.None, expected: plan.User.Native.Libraries).ConfigureAwait(false);
+                    row.LibrariesOutcome = write.Outcome.ToString();
+                }
+
+                released.Add(row);
             }
 
-            released.Add(row);
+            complete = true;
         }
-
-        await _audit.AppendAsync(
-            [new AuditRecord(actor, AuditActions.LocksReleased, null, null, null, new Dictionary<string, object?>(StringComparer.Ordinal)
+        finally
+        {
+            var details = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["RestoreLibraries"] = restoreLibraries,
                 ["Everyone"] = asked is null,
@@ -229,9 +241,42 @@ internal sealed class AccessRolesRecoveryService : IAccessRolesRecovery
                     ["Libraries"] = r.LibrariesOutcome ?? r.LibrariesSkipped,
                     ["Excluded"] = r.Excluded
                 }).ToList()
-            })],
-            CancellationToken.None).ConfigureAwait(false);
-        _logger.LogWarning("An admin released Access Roles' native locks of {Count} users (original library access restored: {Restore})", released.Count, restoreLibraries);
+            };
+            if (guardConfirmed)
+            {
+                details["ConfirmedNoFullAdministrator"] = true;
+            }
+
+            if (!complete)
+            {
+                details["Incomplete"] = true;
+                details["Excluded"] = AccessRolesAuditDetails.Ids(excluding);
+                _logger.LogError(
+                    "{ActorKind} {ActorUserId} released Access Roles' native locks, and the release stopped after {Done} of {Count} users; those excluded stay out of management, and Release all locks can be run again",
+                    actor.Kind,
+                    actor.UserId,
+                    released.Count,
+                    plans.Count);
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "{ActorKind} {ActorUserId} released Access Roles' native locks of {Count} users (original library access restored: {Restore}; libraries not written: {Failed})",
+                    actor.Kind,
+                    actor.UserId,
+                    released.Count,
+                    restoreLibraries,
+                    released.Count(r => r.LibrariesOutcome is { } outcome && outcome != nameof(PolicyWriteOutcome.Written) && outcome != nameof(PolicyWriteOutcome.Unchanged)));
+            }
+
+            if (guardConfirmed)
+            {
+                _logger.LogWarning("{ActorKind} {ActorUserId} confirmed a release that leaves no enabled administrator with access to every library", actor.Kind, actor.UserId);
+            }
+
+            await _audit.AppendAsync([new AuditRecord(actor, AuditActions.LocksReleased, null, null, null, details)], CancellationToken.None).ConfigureAwait(false);
+        }
+
         answer.Released = released;
         answer.DryRun = false;
         return answer;

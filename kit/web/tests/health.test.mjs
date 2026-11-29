@@ -130,8 +130,8 @@ test('a missing anchor: one console warning in the kit\'s words, then one report
     await page.advance(1);
     assert.equal(await result, false);
     assert.deepEqual(page.warnings, [
-        '[jfkt] web anchor "fixtureList" missing on fixture (web 10.11.5)',
-        '[jfkt] web anchor "fixtureButton" missing on fixture (web 10.11.5)'
+        '[Kit Test] web anchor "fixtureList" missing on fixture (web 10.11.5)',
+        '[Kit Test] web anchor "fixtureButton" missing on fixture (web 10.11.5)'
     ]);
     assert.equal(posts(page).length, 0, 'misses of one view go out together');
     await page.advance(2000);
@@ -234,12 +234,24 @@ test('inside a native app wrapper WebVersion is null and Client names the app', 
     fixtureView(page, false);
     kit.health.expect(['fixtureList'], 'fixture');
     await page.advance(7000);
-    assert.deepEqual(page.warnings, ['[jfkt] web anchor "fixtureList" missing on fixture (web unknown, Jellyfin Media Player 1.12.0)']);
+    assert.deepEqual(page.warnings, ['[Kit Test] web anchor "fixtureList" missing on fixture (web unknown, Jellyfin Media Player 1.12.0)']);
     const body = posts(page)[0].body;
     assert.equal(body.WebVersion, null);
     assert.equal(body.Client, 'Jellyfin Media Player');
     assert.equal(body.ClientVersion, '1.12.0');
     assert.deepEqual(plain(kit.health.web()), { webVersion: null, client: 'Jellyfin Media Player', clientVersion: '1.12.0' });
+});
+
+test('Client is the name as people read it: Jellyfin 12\'s URL-encoded appName is decoded; one that isn\'t encoding stays', async () => {
+    const { kit, page } = await signedIn();
+    page.context.ApiClient.appName = () => 'Jellyfin%20Web';
+    assert.equal(kit.health.web().client, 'Jellyfin Web');
+    fixtureView(page, false);
+    kit.health.expect(['fixtureList'], 'fixture');
+    await page.advance(7000);
+    assert.equal(posts(page)[0].body.Client, 'Jellyfin Web');
+    page.context.ApiClient.appName = () => '100% Web';
+    assert.equal(kit.health.web().client, '100% Web');
 });
 
 test('Layout and Experimental follow the web client\'s layout', async () => {
@@ -295,7 +307,7 @@ test('the kit expects FallbackRoute\'s page on its own fallback routes (kit.f1Ho
     page.context.history.pushState(null, '', '#/jfkt-alpha');
     await page.advance(7000);
     assert.deepEqual(plain(kit.health.missing()), [{ anchor: 'kit.f1Host', view: 'pages', count: 1 }]);
-    assert.ok(page.warnings.includes('[jfkt] web anchor "kit.f1Host" missing on pages (web 10.11.5)'));
+    assert.ok(page.warnings.includes('[Kit Test] web anchor "kit.f1Host" missing on pages (web 10.11.5)'));
 
     page.context.history.pushState(null, '', '#/home');
     await page.advance(100);

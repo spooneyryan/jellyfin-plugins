@@ -103,8 +103,8 @@ public sealed class MoveEligibilityApiTests : IDisposable
     [Fact]
     public async Task Eligibility_ForJellyfinsPlaceholderItem_IsNotFound_AndTheRestAreAnswered()
     {
-        // 10.11's placeholder row (detached user data): GetItemById throws for it, and the whole list was 500 (the 1.0.2
-        // verifier). The kit's GetItem takes it as no item since 1.0.3.
+        // 10.11's placeholder row (detached user data): GetItemById throws for it, which would make the whole list a 500.
+        // The kit's GetItem takes it as no item.
         var movie = _w.Movie(Path.Join(_w.Movies, "Heat.1995.mkv"), "Heat", 1995, true);
         await using var host = await StartAsync();
 

@@ -18,6 +18,9 @@ namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 /// wait for its end and never see one); a folder of a library the definition reads doesn't exist; the same query found
 /// less than half the candidates of the last run (after a change of the query the counts aren't compared); or the startup
 /// pass.</para>
+/// <para><b>No baseline</b> (soft, any size): a collection with members whose state holds no run that got through (the
+/// state file was lost, or a run bound a collection by its mark, as after an import) has nothing to compare with, so
+/// every removal waits for a review, together with any other signal.</para>
 /// <para><b>Just edited</b>: the soft rule doesn't apply to the first run after a save whose accepted preview removed
 /// about as many (within 5%, at least 1) and found the same members. <b>Approved</b> is not decided here: a manager's
 /// Apply lets the next run through when its removals are the approved ones or fewer
@@ -101,7 +104,9 @@ internal sealed class MassRemovalGuard
             return new GuardVerdict([GuardReasons.Empty], removals, []);
         }
 
-        if (!settings.GuardEnabled || removals < Threshold(definition, settings, current) || JustEdited(previous, removals, desired))
+        // The size test applies to the health signals; without a baseline every removal waits.
+        var noBaseline = current > 0 && previous?.LastSuccessUtc is null;
+        if (!settings.GuardEnabled || JustEdited(previous, removals, desired) || (!noBaseline && removals < Threshold(definition, settings, current)))
         {
             return GuardVerdict.Pass;
         }
@@ -129,6 +134,11 @@ internal sealed class MassRemovalGuard
             reasons.Add(GuardReasons.StartupPass);
         }
 
+        if (noBaseline)
+        {
+            reasons.Add(GuardReasons.NoBaseline);
+        }
+
         return reasons.Count == 0 ? GuardVerdict.Pass : new GuardVerdict(reasons, removals, unreachable);
     }
 
@@ -138,7 +148,10 @@ internal sealed class MassRemovalGuard
             && Math.Abs(removals - accepted) <= Math.Max(1, (int)Math.Ceiling(accepted * 0.05))
             && (previous.AcceptedResultHash is not { } members || string.Equals(members, MembershipHash.Of(desired.Ids), StringComparison.Ordinal));
 
-    // The folders of the definition's libraries that don't exist (a drive or share gone, a folder renamed).
+    // The folders of the definition's libraries that don't exist (a drive or share gone, a folder renamed). An empty
+    // folder (an unmounted drive's mount point) counts as there: Jellyfin 12.4's scan skips a library folder that is empty
+    // or can't be read (Folder.IsLibraryFolderAccessible) and removes nothing under it, so no member goes. A drive mounted
+    // below a library folder does lose its items to the scan; the scope signal (CandidateDrop) is what holds that.
     private List<string> UnreachableLocations(IReadOnlyList<Guid> libraryIds)
     {
         if (libraryIds.Count == 0)

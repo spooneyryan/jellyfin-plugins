@@ -24,12 +24,12 @@ namespace Jellyfin.Plugin.AccessRoles.Sync;
 /// <see cref="AccessRolesPaths.RestoreHoldFile"/>, written at the first look after such a load, so a restart (whose store
 /// then loads <c>Ok</c>, the restored file having been saved) keeps it until the confirmation. Settings locks are not held
 /// by it; the admin API still writes the store, so the roles can be put right before the sync is confirmed.</para>
-/// <para><b>Each hold has an owner</b> (since 1.0.1): a nonce written in the file as
+/// <para><b>Each hold has an owner</b>: a nonce written in the file as
 /// <c>Owner</c> by whoever wrote it. A restore that fails removes the hold only while it is still its own (putting back the
 /// hold that was there before it), and a confirmation lifts only the hold it confirmed (<see cref="Current"/>, compared again
 /// under <see cref="AccessRolesStore.WithHoldLock{T}"/>), never one a later restore wrote, and nothing while a restore is in
-/// progress (<see cref="AccessRolesStore.RestoreInProgress"/>). A hold file of 1.0.0 has no owner: it is held as before,
-/// and confirmed as the hold it is.</para>
+/// progress (<see cref="AccessRolesStore.RestoreInProgress"/>). A hold file without an <c>Owner</c> holds the sync all
+/// the same, and a confirmation lifts it as the hold it is (its <c>SinceUtc</c> tells it apart from a later one).</para>
 /// </remarks>
 internal static class RestoreHold
 {
@@ -313,7 +313,7 @@ internal static class RestoreHold
 
         try
         {
-            // Under the hold lock, as every read and write of the file is (1.0.1): a read of its own would hold the file open
+            // Under the hold lock, as every read and write of the file is: a read of its own would hold the file open
             // while a restore's Begin writes it, a sharing violation on Windows that failed that restore with a 503.
             var text = store.WithHoldLock(() => File.Exists(paths.RestoreHoldFile) ? File.ReadAllText(paths.RestoreHoldFile) : null);
             return text is not null
@@ -328,8 +328,8 @@ internal static class RestoreHold
 
     /// <summary>
     /// Lifts the hold a confirmation confirmed (an admin's <c>POST Sync?confirmRestore=true</c>): confirmed in this process,
-    /// and the hold file deleted, only while it is that hold and no restore is in progress (since
-    /// 1.0.1): a hold a restore wrote since stays, and nothing is lifted.
+    /// and the hold file deleted, only while it is that hold and no restore is in progress: a hold a restore wrote since
+    /// stays, and nothing is lifted.
     /// </summary>
     /// <param name="paths">The data folder's paths.</param>
     /// <param name="store">The store.</param>
@@ -414,7 +414,7 @@ internal static class RestoreHold
     private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     /// <summary>One hold, as a confirmation confirms it.</summary>
-    /// <param name="Owner">The file's <c>Owner</c> (none in a 1.0.0 file).</param>
+    /// <param name="Owner">The file's <c>Owner</c>, or <c>null</c> for a file without one.</param>
     /// <param name="SinceUtc">The file's <c>SinceUtc</c>.</param>
     /// <param name="Kind">The kind.</param>
     internal sealed record HoldIdentity(string? Owner, string? SinceUtc, HoldKind Kind)

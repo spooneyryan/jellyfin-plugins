@@ -1,8 +1,8 @@
 // The basic search as a state, the hash parameters that hold it, the query it sends, and a saved query read back into it.
 //
 // The state lives in the page's hash (kit.pages.setParams), so a reload, a deep link and Back show the same search:
-//   tab         search (the default), saved, or collections (the Auto-collections tab, for managers): the tab shown
-//   edit        on the Auto-collections tab: the id of the auto-collection whose editor opens (the detail-page note's Edit)
+//   tab         search (the default), saved, or collections (the Dynamic collections tab, for managers): the tab shown
+//   edit        on the Dynamic collections tab: the id of the dynamic collection whose editor opens (the detail-page note's Edit)
 //   query       the id of the saved query open on the Search tab
 //   scope, find the Saved queries tab's filter (Mine or Shared; none: All) and the text it finds
 //   kinds       item kinds, comma-separated (Movie,Series)
@@ -26,11 +26,6 @@ const SS_DEFAULT_KINDS = Object.freeze(['Movie', 'Series']);
 const SS_DEFAULT_SORT = 'SortName';
 // The longest Where a link's hash may hold (16 KB): a longer one is left out before it is parsed.
 const SS_WHERE_MAX = 16 * 1024;
-
-// An id as the server writes it (N format, lower case).
-function ssId(value) {
-    return String(value || '').replace(/-/g, '').toLowerCase();
-}
 
 function ssSplit(value) {
     return String(value || '').split(',').map(function (part) {
@@ -78,10 +73,10 @@ function ssReadState(params, options) {
         kinds = [allowed[0]];
     }
 
-    const libraries = (options.libraryIds || []).map(ssId);
+    const libraries = (options.libraryIds || []).map(kit.id);
     // A hash that holds a search says its libraries (none: all of them); the last scope fills in only a bare page.
     const fromHash = params.kinds !== undefined || params.run !== undefined || params.q !== undefined || params.mode !== undefined;
-    const libParam = ssUnique(String(fromHash ? params.lib || '' : (typeof last.lib === 'string' ? last.lib : '')).split(',').map(ssId).filter(function (id) {
+    const libParam = ssUnique(String(fromHash ? params.lib || '' : (typeof last.lib === 'string' ? last.lib : '')).split(',').map(kit.id).filter(function (id) {
         return libraries.indexOf(id) >= 0;
     }));
     const year = function (value) {
@@ -91,6 +86,7 @@ function ssReadState(params, options) {
     const sortKeys = options.sortKeys || [SS_DEFAULT_SORT];
     const q = String(params.q || '').trim().substring(0, SS_TEXT_MAX);
     let where = null;
+    let whereDropped = false;
     if (params.mode === 'adv') {
         const text = String(params.where || '');
         try {
@@ -99,12 +95,14 @@ function ssReadState(params, options) {
             where = null;
         }
 
-        where = ssWhereShapeOk(where) ? where : { Match: 'All', Children: [] };
+        // Rules that couldn't be read (too long, or not a tree) are left out, and the search doesn't run without them.
+        whereDropped = text.length > 0 && !ssWhereShapeOk(where);
+        where = whereDropped || !ssWhereShapeOk(where) ? { Match: 'All', Children: [] } : where;
     }
 
     return {
         tab: params.tab === 'saved' || params.tab === 'search' || params.tab === 'collections' ? params.tab : null,
-        edit: params.tab === 'collections' && /^[0-9a-f]{32}$/i.test(String(params.edit || '')) ? ssId(params.edit) : null,
+        edit: params.tab === 'collections' && /^[0-9a-f]{32}$/i.test(String(params.edit || '')) ? kit.id(params.edit) : null,
         query: params.query || null,
         scope: params.scope === 'Mine' || params.scope === 'Shared' ? params.scope : '',
         find: String(params.find || '').substring(0, SS_TEXT_MAX),
@@ -121,7 +119,8 @@ function ssReadState(params, options) {
         desc: params.order === 'desc',
         mode: where ? 'adv' : '',
         where: where,
-        run: params.run === '1' || q.length > 0
+        whereDropped: whereDropped,
+        run: !whereDropped && (params.run === '1' || q.length > 0)
     };
 }
 
@@ -244,8 +243,8 @@ function ssHasRules(state) {
 // form shows one), and its Limit. lib: the form's visible libraries as saved.
 function ssKeptOfQuery(query, libraryIds) {
     const scope = query && query.Scope;
-    const known = (libraryIds || []).map(ssId);
-    const named = scope && Array.isArray(scope.LibraryIds) ? ssUnique(scope.LibraryIds.map(ssId).filter(Boolean)) : [];
+    const known = (libraryIds || []).map(kit.id);
+    const named = scope && Array.isArray(scope.LibraryIds) ? ssUnique(scope.LibraryIds.map(kit.id).filter(Boolean)) : [];
     const sort = query && Array.isArray(query.Sort) ? query.Sort : [];
     return {
         lib: named.filter(function (id) {
@@ -357,7 +356,7 @@ function ssNormalQuery(query) {
     const out = walk(ssPlain(query) ? query : {}, '');
     const scope = ssPlain(out.scope) ? out.scope : {};
     scope.itemkinds = ssUnique(Array.isArray(scope.itemkinds) ? scope.itemkinds.map(String) : []).sort();
-    scope.libraryids = ssUnique(Array.isArray(scope.libraryids) ? scope.libraryids.map(ssId) : []).sort();
+    scope.libraryids = ssUnique(Array.isArray(scope.libraryids) ? scope.libraryids.map(kit.id) : []).sort();
     if (scope.libraryids.length === 0) {
         delete scope.libraryids;
     }
@@ -408,8 +407,8 @@ function ssSameQuery(saved, built, dropped) {
 // How many of the libraries a query names the user can't open: they are never named or shown, only counted.
 function ssUnavailableLibraries(query, libraryIds) {
     const scope = query && query.Scope;
-    const known = (libraryIds || []).map(ssId);
-    const named = scope && Array.isArray(scope.LibraryIds) ? ssUnique(scope.LibraryIds.map(ssId).filter(Boolean)) : [];
+    const known = (libraryIds || []).map(kit.id);
+    const named = scope && Array.isArray(scope.LibraryIds) ? ssUnique(scope.LibraryIds.map(kit.id).filter(Boolean)) : [];
     return named.filter(function (id) {
         return known.indexOf(id) < 0;
     }).length;
@@ -449,7 +448,7 @@ function ssStateFromQuery(query, options) {
     });
     const libraries = scope.LibraryIds === undefined ? [] : scope.LibraryIds;
     if (!Array.isArray(libraries) || libraries.length > 1
-        || (libraries.length === 1 && (options.libraryIds || []).map(ssId).indexOf(ssId(libraries[0])) < 0)) {
+        || (libraries.length === 1 && (options.libraryIds || []).map(kit.id).indexOf(kit.id(libraries[0])) < 0)) {
         return null;
     }
 
@@ -464,7 +463,7 @@ function ssStateFromQuery(query, options) {
         return null;
     }
 
-    const state = { kinds: kinds, lib: libraries.length ? ssId(libraries[0]) : '', missing: missing, q: '', from: '', to: '', genres: [] };
+    const state = { kinds: kinds, lib: libraries.length ? kit.id(libraries[0]) : '', missing: missing, q: '', from: '', to: '', genres: [] };
     const seen = {};
     const fits = where.Children.every(function (rule) {
         if (!rule || typeof rule !== 'object' || (rule.Negate !== undefined && rule.Negate !== false) || seen[rule.Field]) {
@@ -512,13 +511,13 @@ function ssStateFromQuery(query, options) {
 // It always goes in as text, and in a <bdi> or between ssIsolate's marks, so a name never changes the markup or the
 // direction of the sentence around it.
 function ssDisplayText(value) {
-    return String(value === undefined || value === null ? '' : value).replace(/[\u0000-\u001f\u007f-\u009f]/g, '�');
+    return kit.text.clean(value);
 }
 
 // A name in a sentence of plain text (a toast, a confirmation): between first-strong isolate marks (U+2068, U+2069),
 // the text form of <bdi>, so a right-to-left name or an override inside it never reorders the sentence.
 function ssIsolate(value) {
-    return '⁨' + ssDisplayText(value) + '⁩';
+    return kit.text.isolate(value);
 }
 
 // The form field a server error's path points at ("Where.Children[1].From" → the rule's field), or null.
@@ -552,18 +551,18 @@ function ssItemFacts(item) {
         // jellyfin-web's own rounding (getDisplayDuration): whole minutes, at least 1.
         const minutes = Math.round(item.RunTimeTicks / 6e8) || 1;
         facts.push(minutes >= 60
-            ? ssText('runtimeHours', { h: Math.floor(minutes / 60), m: minutes % 60 })
-            : ssText('runtimeMinutes', { m: minutes }));
+            ? kit.t('runtimeHours', { h: Math.floor(minutes / 60), m: minutes % 60 })
+            : kit.t('runtimeMinutes', { m: minutes }));
     }
 
     if (typeof item.CommunityRating === 'number') {
-        facts.push(ssText('rating', { value: item.CommunityRating.toFixed(1) }));
+        facts.push(kit.t('rating', { value: item.CommunityRating.toFixed(1) }));
     }
 
     if (item.DateCreated) {
         const date = kit.format.date(item.DateCreated);
         if (date) {
-            facts.push(ssText('added', { date: date }));
+            facts.push(kit.t('added', { date: date }));
         }
     }
 

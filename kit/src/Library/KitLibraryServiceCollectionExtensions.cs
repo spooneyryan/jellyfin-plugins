@@ -46,11 +46,11 @@ internal static class KitLibraryServiceCollectionExtensions
 
         services.TryAddSingleton(static provider => new MoveJournalReader(
             provider.GetRequiredService<IApplicationPaths>(),
-            provider.GetRequiredService<KitOptions>().CreateLogger(provider.GetRequiredService<ILoggerFactory>(), "MoveJournal")));
+            provider.KitLogger(KitLogComponents.MoveJournal)));
         services.TryAddSingleton(static provider => new IdentityResolver(
             provider.GetRequiredService<ILibraryManager>(),
             provider.GetRequiredService<MoveJournalReader>(),
-            provider.GetRequiredService<KitOptions>().Clock(provider)));
+            provider.KitClock()));
         return services;
     }
 
@@ -143,7 +143,7 @@ internal static class KitLibraryServiceCollectionExtensions
             provider.GetRequiredService<ILibraryManager>(),
             provider.GetRequiredService<IUserDataManager>(),
             provider.GetService<IItemRepository>(),
-            provider.GetRequiredService<KitOptions>().CreateLogger(provider.GetRequiredService<ILoggerFactory>(), "UserData")));
+            provider.KitLogger(KitLogComponents.UserData)));
         return services;
     }
 
@@ -170,15 +170,14 @@ internal static class KitLibraryServiceCollectionExtensions
         services.AddKitIdentity();
         services.AddSingleton(static provider =>
         {
-            var options = provider.GetRequiredService<KitOptions>();
-            var logger = options.CreateLogger(provider.GetRequiredService<ILoggerFactory>(), AttachedRecordVerifier.LoggerComponent);
+            var logger = provider.KitLogger(AttachedRecordVerifier.LoggerComponent);
             return new AttachedRecordVerifier(
                 provider.GetRequiredService<IServerApplicationHost>(),
                 provider.GetRequiredService<ILibraryManager>(),
                 provider.GetRequiredService<MoveJournalReader>(),
                 () => KitComponents.CreateAll<IAttachedRecordOwner>(provider, logger),
                 logger,
-                options.Clock(provider),
+                provider.KitClock(),
                 cancellationToken => provider.GetService<DetachedRecords>()?.ReconcileAsync(cancellationToken) ?? Task.CompletedTask);
         });
         services.AddHostedService(static provider => provider.GetRequiredService<AttachedRecordVerifier>());
@@ -216,10 +215,9 @@ internal static class KitLibraryServiceCollectionExtensions
         services.AddKitIdentity();
         services.AddSingleton(static provider =>
         {
-            var options = provider.GetRequiredService<KitOptions>();
             var paths = provider.GetRequiredService<KitPaths>();
             var userManager = provider.GetRequiredService<IUserManager>();
-            var logger = options.CreateLogger(provider.GetRequiredService<ILoggerFactory>(), DetachedRecords.LoggerComponent);
+            var logger = provider.KitLogger(DetachedRecords.LoggerComponent);
             return new DetachedRecords(
                 paths.Archive,
                 paths.Snapshots,
@@ -229,7 +227,7 @@ internal static class KitLibraryServiceCollectionExtensions
                 provider.GetRequiredService<MoveJournalReader>(),
                 () => KitComponents.CreateAll<IDetachedRecordOwner>(provider, logger),
                 logger,
-                options.Clock(provider));
+                provider.KitClock());
         });
         services.AddKitDiagnosticsSource(DetachedDiagnosticsKey, static provider => provider.GetRequiredService<DetachedRecords>().Describe());
         services.AddKitMaintenanceStep("Archive", KitMaintenanceOrder.Archive, static (provider, ct) => EachOwnerAsync(provider, "Archive", static (d, o, token) => d.ArchiveDueAsync(o, token), ct));
@@ -286,7 +284,7 @@ internal static class KitLibraryServiceCollectionExtensions
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                provider.GetRequiredService<KitOptions>().CreateLogger(provider.GetRequiredService<ILoggerFactory>(), DetachedRecords.LoggerComponent)
+                provider.KitLogger(DetachedRecords.LoggerComponent)
                     .LogError(ex, "The maintenance step {Step} failed for {Owner}", name, owner.Name);
                 results.Add(new Dictionary<string, object?> { ["Step"] = name, ["Owner"] = owner.Name, ["Error"] = ex.Message });
             }

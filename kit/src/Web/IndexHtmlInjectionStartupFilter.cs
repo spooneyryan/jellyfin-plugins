@@ -24,13 +24,19 @@ namespace Jellyfin.Plugin.Kit.Web;
 /// therefore already in the body buffered here. Nothing here assumes the position: no other plugin's tag is
 /// read and no request header is assumed present.</para>
 /// <para>Only GET <c>…/web/</c> and <c>…/web/index.html</c> under the BaseUrl are touched, also behind
-/// Jellyfin's legacy <c>/emby</c> or <c>/mediabrowser</c> prefix, which its <c>UsePathTrim</c> removes: conditional,
-/// range and compression headers are stripped from the request (step 4), the response is buffered up to 1 MB (step 5),
-/// and a 200 <c>text/html</c> response without <c>Content-Encoding</c> gets the insert-only transform (step 6) and loses
+/// the legacy <c>/emby</c> or <c>/mediabrowser</c> prefix that Jellyfin 10.11's <c>UsePathTrim</c> removes (12 has no such
+/// prefix, and the check costs nothing there): conditional,
+/// range and compression headers are stripped from the request, the response is buffered up to 1 MB,
+/// and a 200 <c>text/html</c> response without <c>Content-Encoding</c> gets the insert-only transform and loses
 /// <c>ETag</c>, <c>Last-Modified</c> and <c>Accept-Ranges</c>, with <c>Cache-Control: no-cache</c> and the new
-/// <c>Content-Length</c> (step 7). Anything else, HEAD included, passes through unbuffered. Any failure of our own code
-/// serves the original bytes and logs one warning per process (step 8); exceptions from the rest of the pipeline
+/// <c>Content-Length</c>. Anything else, HEAD included, passes through unbuffered. Any failure of our own code
+/// serves the original bytes and logs one warning per process; exceptions from the rest of the pipeline
 /// propagate after the body stream is restored.</para>
+/// <para>Logging: when Jellyfin builds its pipeline, the plugin's start-up line (<see cref="KitStartupReport"/>) and one
+/// line that the injection is active; the first insert at Information; once per process each, a Warning for every way
+/// the tag can be left out (a body over 1 MB, a compressed body, no <c>&lt;/body&gt;</c>, no <c>&lt;/head&gt;</c> for the
+/// fragment, a fragment without its marker, a setting that can't be read, a transform that threw); a response that
+/// isn't a 200 HTML page at Debug.</para>
 /// </remarks>
 internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
 {
@@ -43,13 +49,15 @@ internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
     private const string WebDefault = "/web/";
     private const string WebIndex = "/web/index.html";
 
-    // Jellyfin's UsePathTrim (LegacyEmbyRouteRewriteMiddleware, inside Map(BaseUrl)) removes one of these from the start
-    // of the path, so the web client is also served at .../emby/web/ and .../mediabrowser/web/index.html.
+    // Jellyfin 10.11's UsePathTrim (LegacyEmbyRouteRewriteMiddleware, inside Map(BaseUrl)) removes one of these from the start
+    // of the path, so the web client is also served at .../emby/web/ and .../mediabrowser/web/index.html. Jellyfin 12
+    // removed that middleware, so there the paths never reach jellyfin-web and the trim matches nothing that is served.
     private const string EmbyPrefix = "/emby";
     private const string MediaBrowserPrefix = "/mediabrowser";
 
-    // If-None-Match and If-Modified-Since avoid a 304 that would keep a browser on an old copy (JE and JSI strip
-    // neither); If-Range and Range a partial body; Accept-Encoding the inner UseResponseCompression.
+    // If-None-Match and If-Modified-Since avoid a 304 that would keep a browser on an old copy (Jellyfin Enhanced and the
+    // JavaScript Injector plugin strip neither); If-Range and Range a partial body; Accept-Encoding the inner
+    // UseResponseCompression.
     private static readonly string[] _strippedRequestHeaders =
     [
         HeaderNames.IfNoneMatch,
@@ -62,6 +70,7 @@ internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
     private readonly KitOptions _options;
     private readonly IServerConfigurationManager _configuration;
     private readonly ILogger _logger;
+    private readonly ILogger _startupLogger;
     private readonly string? _scriptTag;
     private readonly string _bodyMarker;
     private readonly string _headMarker;
@@ -69,6 +78,11 @@ internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
     private int _overflowWarned;
     private int _settingsWarned;
     private int _fragmentWarned;
+    private int _compressedWarned;
+    private int _noBodyWarned;
+    private int _noHeadWarned;
+    private int _configured;
+    private int _insertedLogged;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="IndexHtmlInjectionStartupFilter"/> class. Never throws: the host
@@ -86,6 +100,7 @@ internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
         _options = options;
         _configuration = configuration;
         _logger = options.CreateLogger(loggerFactory, LoggerComponent);
+        _startupLogger = options.CreateLogger(loggerFactory, KitStartupReport.LoggerComponent);
         _bodyMarker = IndexHtmlMarkers.Plugin(options.Prefix);
         _headMarker = IndexHtmlMarkers.Head(options.Prefix);
         try
@@ -109,6 +124,19 @@ internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
         ArgumentNullException.ThrowIfNull(next);
         return app =>
         {
+            if (Interlocked.Exchange(ref _configured, 1) == 0)
+            {
+                if (app.ApplicationServices is { } services)
+                {
+                    KitStartupReport.Log(services, _options, _startupLogger);
+                }
+
+                if (_scriptTag is not null)
+                {
+                    _logger.LogInformation("The {Plugin} web UI is added to jellyfin-web's index.html when it is served", _options.PluginName);
+                }
+            }
+
             app.Use(InvokeAsync);
             next(app);
         };
@@ -120,7 +148,7 @@ internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
     private static bool EndsWithIndexSuffix(string path)
         => path.EndsWith(WebDefault, StringComparison.OrdinalIgnoreCase) || path.EndsWith(WebIndex, StringComparison.OrdinalIgnoreCase);
 
-    // As v10.11.5 LegacyEmbyRouteRewriteMiddleware does: at most one prefix, "/emby" first, any case.
+    // As Jellyfin 10.11's LegacyEmbyRouteRewriteMiddleware does: at most one prefix, "/emby" first, any case.
     private static string TrimLegacyPrefix(string path)
     {
         if (path.StartsWith(EmbyPrefix, StringComparison.OrdinalIgnoreCase))
@@ -181,6 +209,10 @@ internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
             response.Headers.CacheControl = "no-cache";
             response.ContentLength = bytes.Length;
         }
+        else
+        {
+            LogNotTransformed(response);
+        }
 
         if (bytes.Length > 0)
         {
@@ -219,7 +251,7 @@ internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
             value = value[baseUrl.Length..];
         }
 
-        // The web client is served behind the legacy prefixes too, and File Transformation's tags reach it there.
+        // On 10.11 the web client is served behind the legacy prefixes too, and File Transformation's tags reach it there.
         value = TrimLegacyPrefix(value);
 
         // "/web" without the slash is a redirect to "/web/", and stays untouched.
@@ -254,6 +286,25 @@ internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
                     _headMarker);
             }
 
+            if (result.Body == IndexHtmlBodyOutcome.NoBodyTag && Interlocked.Exchange(ref _noBodyWarned, 1) == 0)
+            {
+                _logger.LogWarning(
+                    "index.html has no </body> tag, so it was served without the {Plugin} script tag (logged once per process)",
+                    _options.PluginName);
+            }
+
+            if (result.Head == IndexHtmlHeadOutcome.NoHeadTag && Interlocked.Exchange(ref _noHeadWarned, 1) == 0)
+            {
+                _logger.LogWarning(
+                    "index.html has no </head> tag, so the {Plugin} head fragment wasn't inserted (logged once per process)",
+                    _options.PluginName);
+            }
+
+            if (result.Body == IndexHtmlBodyOutcome.Inserted && Interlocked.Exchange(ref _insertedLogged, 1) == 0)
+            {
+                _logger.LogInformation("Added the {Plugin} script tag to index.html (head fragment: {Head})", _options.PluginName, result.Head);
+            }
+
             return output;
         }
         catch (Exception ex)
@@ -268,6 +319,31 @@ internal sealed class IndexHtmlInjectionStartupFilter : IStartupFilter
 
             return bytes;
         }
+    }
+
+    // A response on the index path that isn't a 200 HTML page passes unchanged: that is routine (a redirect, an error
+    // page), so Debug; one that came back compressed although Accept-Encoding was removed means another component
+    // compressed it, so the web UI is missing from every page load: a Warning, once.
+    private void LogNotTransformed(HttpResponse response)
+    {
+        if (response.StatusCode == StatusCodes.Status200OK && IsHtml(response.ContentType)
+            && response.Headers.TryGetValue(HeaderNames.ContentEncoding, out var encoding))
+        {
+            if (Interlocked.Exchange(ref _compressedWarned, 1) == 0)
+            {
+                _logger.LogWarning(
+                    "index.html came back compressed ({Encoding}) although the request asked for no compression, so it was served without the {Plugin} web UI (logged once per process)",
+                    encoding.ToString(),
+                    _options.PluginName);
+            }
+
+            return;
+        }
+
+        _logger.LogDebug(
+            "index.html was served unchanged: status {Status}, content type {ContentType}",
+            response.StatusCode,
+            response.ContentType ?? "none");
     }
 
     private void WarnSettings(Exception exception, string what)

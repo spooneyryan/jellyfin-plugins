@@ -16,6 +16,14 @@ export const KNOWN_PAGE_NOISE = [
         // browser never grants it, so the promise rejects uncaught whenever a library scan adds an item while a page is
         // open (pages-fallback.json in the bare sandbox once, in an earlier run).
         pattern: /Failed to execute 'showNotification' on 'ServiceWorkerRegistration': No notification permission has been granted for this origin/
+    },
+    {
+        name: "jellyfin-web's scroll buttons called after they are taken off the page",
+        // jellyfin-web 12.4's emby-scrollbuttons element (the arrows of a row of cards) calls its scrollHandler in a
+        // requestAnimationFrame from attachedCallback; detachedCallback sets it to null, so a page with a row of cards (the
+        // home page after signing in) left before the next frame throws. A webcheck that signs in and goes straight on
+        // meets it on any page (librarymaintenance-admin-script.json and librarymaintenance-themes.json on 12.4).
+        pattern: /^(Uncaught )?TypeError: \w+\.scrollHandler is not a function/
     }
 ];
 

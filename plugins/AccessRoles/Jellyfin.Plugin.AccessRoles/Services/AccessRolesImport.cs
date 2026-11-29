@@ -35,6 +35,13 @@ namespace Jellyfin.Plugin.AccessRoles.Services;
 /// </remarks>
 internal static class AccessRolesImport
 {
+#if JELLYFIN_12
+    // Jellyfin 12 asks for an administrator for every Live TV settings write itself.
+    private const string LiveTvSettingsToo = "";
+#else
+    private const string LiveTvSettingsToo = ", and change Live TV server settings unless the AdminSurfaces lock applies";
+#endif
+
     /// <summary>The name of the role for users with every library.</summary>
     public const string AllLibrariesName = "All libraries";
 
@@ -207,7 +214,7 @@ internal static class AccessRolesImport
 
         if (liveTv.Count > 0)
         {
-            warnings.Add(Group(LiveTvManagement, liveTv, true, Count(liveTv) + " the import assigns may manage Live TV (they can change Live TV server settings and schedule and delete recordings): " + string.Join(", ", Sorted(liveTv).Select(u => u.Name)) + ". Older Jellyfin versions turned this on for every new user; clear it on the stock Dashboard page where it isn't meant."));
+            warnings.Add(Group(LiveTvManagement, liveTv, true, Count(liveTv) + " the import assigns may manage Live TV (they can schedule and delete recordings" + LiveTvSettingsToo + "): " + string.Join(", ", Sorted(liveTv).Select(u => u.Name)) + ". Older Jellyfin versions turned this on for every new user; clear it on the stock Dashboard page where it isn't meant."));
         }
 
         return new ImportPlan(kept, warnings, now);

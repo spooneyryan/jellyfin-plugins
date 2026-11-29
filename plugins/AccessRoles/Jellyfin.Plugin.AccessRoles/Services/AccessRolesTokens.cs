@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Jellyfin.Plugin.AccessRoles.Access;
 using Jellyfin.Plugin.AccessRoles.Storage;
+using Jellyfin.Plugin.Kit.Storage;
 
 namespace Jellyfin.Plugin.AccessRoles.Services;
 
@@ -36,12 +37,7 @@ internal static class AccessRolesTokens
     /// <param name="stored">The record's <c>UpdatedUtc</c>.</param>
     /// <param name="given">The client's token.</param>
     /// <returns><c>true</c> when the record is unchanged since the client read it.</returns>
-    public static bool Matches(DateTime stored, DateTime given)
-    {
-        var a = ToUtc(given).Ticks;
-        var b = ToUtc(stored).Ticks;
-        return a == b || (a % TimeSpan.TicksPerMillisecond == 0 && a == b - (b % TimeSpan.TicksPerMillisecond));
-    }
+    public static bool Matches(DateTime stored, DateTime given) => KitTime.MatchesToken(stored, given);
 
     /// <summary>
     /// Gets whether a client's token matches a record that may not exist: no token for no record, the record's time for one.
@@ -58,18 +54,7 @@ internal static class AccessRolesTokens
     /// <param name="previous">The record's current <c>UpdatedUtc</c>, or <c>null</c> for a new record.</param>
     /// <param name="now">The time of the change, UTC.</param>
     /// <returns>The new value, UTC.</returns>
-    public static DateTime Next(DateTime? previous, DateTime now)
-    {
-        var after = ToUtc(now).Ticks;
-        if (previous is not { } before)
-        {
-            return new DateTime(after, DateTimeKind.Utc);
-        }
-
-        var ticks = ToUtc(before).Ticks;
-        var earliest = ticks - (ticks % TimeSpan.TicksPerMillisecond) + TimeSpan.TicksPerMillisecond;
-        return new DateTime(Math.Max(after, earliest), DateTimeKind.Utc);
-    }
+    public static DateTime Next(DateTime? previous, DateTime now) => KitTime.NextToken(previous, now);
 
     /// <summary>
     /// Gets a role's members and their assignments as one token (<c>MembersToken</c>, <c>ifMembers</c>):
@@ -93,7 +78,7 @@ internal static class AccessRolesTokens
         var lines = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var assignment in document.Assignments.Where(a => a.RoleIds.Contains(roleId)))
         {
-            lines[Key(assignment.UserId)] = ToUtc(assignment.UpdatedUtc).Ticks.ToString(CultureInfo.InvariantCulture);
+            lines[Key(assignment.UserId)] = KitTime.ToUtc(assignment.UpdatedUtc).Ticks.ToString(CultureInfo.InvariantCulture);
         }
 
         return lines;
@@ -251,11 +236,4 @@ internal static class AccessRolesTokens
         ArgumentNullException.ThrowIfNull(text);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 16).ToLowerInvariant();
     }
-
-    private static DateTime ToUtc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-    };
 }

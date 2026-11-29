@@ -203,6 +203,8 @@ const errorsSince = (ms) => logSince(ms).filter(({ line }) => /\[(ERR|FTL)\]/.te
 
 // ------------------------------------------------------------------ the media (undoable)
 
+// Only inside the sandbox media folder. Drive Z: is also refused by name: a second guard against a mapped drive of
+// real media, should the media folder ever resolve there.
 function inMedia(p) {
     const full = path.resolve(p);
     const rel = path.relative(mediaRoot, full);

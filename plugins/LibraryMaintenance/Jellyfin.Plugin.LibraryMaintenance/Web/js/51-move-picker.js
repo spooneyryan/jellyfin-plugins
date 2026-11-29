@@ -104,7 +104,7 @@ function createMovePicker(session, host, onChange) {
         }
     });
     const newFolderInput = kit.input({ class: moveClass('new-folder'), maxlength: '255', autocomplete: 'off', spellcheck: 'false' });
-    const newFolderError = moveEl('p', { class: classesOf(kit.cls('error'), moveClass('field-error')), id: kit.cls('move-new-folder-error-' + (++moveDialogs.sections)) });
+    const newFolderError = moveEl('p', { class: kit.classes(kit.cls('error'), moveClass('field-error')), id: kit.cls('move-new-folder-error-' + (++moveDialogs.sections)) });
     newFolderInput.setAttribute('aria-describedby', newFolderError.id);
     const newFolderField = kit.field('New folder (optional)', newFolderInput);
     newFolderField.append(newFolderError);
@@ -114,7 +114,7 @@ function createMovePicker(session, host, onChange) {
     const wrapState = moveEl('span', { class: moveClass('wrap-state') });
     const wrapReset = kit.button('Use the default', { className: moveClass('wrap-reset') });
     const wrapNameInput = kit.input({ class: moveClass('wrap-name'), maxlength: '255', autocomplete: 'off', spellcheck: 'false' });
-    const wrapNameError = moveEl('p', { class: classesOf(kit.cls('error'), moveClass('field-error')), id: kit.cls('move-wrap-name-error-' + (++moveDialogs.sections)) });
+    const wrapNameError = moveEl('p', { class: kit.classes(kit.cls('error'), moveClass('field-error')), id: kit.cls('move-wrap-name-error-' + (++moveDialogs.sections)) });
     wrapNameInput.setAttribute('aria-describedby', wrapNameError.id);
     const wrapNameField = kit.field('Its folder\'s name', wrapNameInput);
     wrapNameField.append(wrapNameError);
@@ -183,7 +183,7 @@ function createMovePicker(session, host, onChange) {
 
     function fillLocations() {
         const lib = library();
-        moveClear(locationSelect);
+        kit.clear(locationSelect);
         (lib ? lib.Locations : []).forEach(function (loc, index) {
             const option = moveEl('option', { value: String(index), text: moveLocationText(loc) });
             option.disabled = !moveLocationUsable(loc);
@@ -196,7 +196,7 @@ function createMovePicker(session, host, onChange) {
     }
 
     function showLocation() {
-        moveClear(locationNote);
+        kit.clear(locationNote);
         const loc = location();
         const lib = library();
         if (!loc) {
@@ -216,7 +216,7 @@ function createMovePicker(session, host, onChange) {
         kit.setHidden(wrapGroup, !browse || !canWrap);
         if (!browse) {
             pager.update({ hasMore: false, busy: false });
-            moveClear(listError);
+            kit.clear(listError);
         }
     }
 
@@ -226,7 +226,7 @@ function createMovePicker(session, host, onChange) {
     }
 
     function renderCrumbs() {
-        moveClear(crumbs);
+        kit.clear(crumbs);
         const loc = location();
         const segments = state.relativePath ? state.relativePath.split('\\') : [];
         const names = [moveLeaf(loc ? loc.Path : '') || (library() || {}).Name].concat(segments);
@@ -329,11 +329,11 @@ function createMovePicker(session, host, onChange) {
         const start = more ? state.folders.length : 0;
         if (!more) {
             state.folders = [];
-            moveClear(list);
+            kit.clear(list);
             count.textContent = 'Loading folders…';
         }
 
-        moveClear(listError);
+        kit.clear(listError);
         pager.update({ busy: true });
         moveGetFolders({
             libraryId: lib.LibraryId,
@@ -358,8 +358,8 @@ function createMovePicker(session, host, onChange) {
             count.textContent = state.total === 0
                 ? (state.filter ? 'No folder here matches "' + state.filter + '".' : 'No folders here.')
                 : (state.total > state.folders.length
-                    ? 'Showing ' + state.folders.length + ' of ' + movePlural(state.total, 'folder', 'folders') + '.'
-                    : movePlural(state.total, 'folder', 'folders') + '.');
+                    ? 'Showing ' + state.folders.length + ' of ' + kit.format.count(state.total, 'folder', 'folders') + '.'
+                    : kit.format.count(state.total, 'folder', 'folders') + '.');
             pager.update({ hasMore: state.folders.length < state.total, busy: false });
         }, function (error) {
             if (seq !== state.seq || state.destroyed || (controller && controller.signal.aborted)) {

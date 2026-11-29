@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Kit.Api;
+using Jellyfin.Plugin.Kit.Diagnostics;
 using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.SmartSearch.Storage;
@@ -24,7 +25,7 @@ namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 /// last editor are mapped as the queries' owners are; a definition whose creator isn't found is skipped, one whose
 /// evaluation user isn't found is kept and stops as <c>EvaluationUserMissing</c> until someone picks another. A new
 /// definition has no collection (<c>CollectionId</c> cleared, status <c>NotCreated</c>) and nothing is created: a manager
-/// makes it with Create on the Auto-collections tab (a run that finds a collection already carrying its mark, as on the
+/// makes it with Create on the Dynamic collections tab (a run that finds a collection already carrying its mark, as on the
 /// server it came from, binds that one). A definition already here keeps this server's <c>CollectionId</c>. An imported
 /// (added or updated) definition whose name another definition has gets a number; the definitions the import doesn't
 /// touch keep theirs. New definitions past <c>MaxAutoCollections</c> are skipped. A real import checks each imported
@@ -41,7 +42,7 @@ internal sealed class AutoCollectionTransfer
     public const string DataKey = "AutoCollections";
 
     /// <summary>The name a definition without a usable one gets.</summary>
-    public const string ImportedName = "Imported auto-collection";
+    public const string ImportedName = "Imported dynamic collection";
 
     private static readonly IEqualityComparer<AutoCollectionDefinition> SameContent = ImportMerge.JsonContent<AutoCollectionDefinition>();
 
@@ -49,15 +50,17 @@ internal sealed class AutoCollectionTransfer
     private readonly Func<AutoCollectionSettings> _settings;
     private readonly ILogger _logger;
     private readonly SavedQueryStore? _savedQueries;
+    private readonly AutoCollectionStateStore? _state;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AutoCollectionTransfer"/> class.
     /// </summary>
     /// <param name="store">The definitions.</param>
-    /// <param name="settings">The settings (the most auto-collections), read on each import.</param>
+    /// <param name="settings">The settings (the most dynamic collections), read on each import.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="savedQueries">The saved queries the imported definitions are checked against; none by default.</param>
-    public AutoCollectionTransfer(AutoCollectionStore store, Func<AutoCollectionSettings> settings, ILogger logger, SavedQueryStore? savedQueries = null)
+    /// <param name="state">The run state, whose baselines a restore clears for the definitions it changes; none by default.</param>
+    public AutoCollectionTransfer(AutoCollectionStore store, Func<AutoCollectionSettings> settings, ILogger logger, SavedQueryStore? savedQueries = null, AutoCollectionStateStore? state = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
@@ -66,6 +69,7 @@ internal sealed class AutoCollectionTransfer
         _settings = settings;
         _logger = logger;
         _savedQueries = savedQueries;
+        _state = state;
     }
 
     /// <summary>
@@ -135,24 +139,24 @@ internal sealed class AutoCollectionTransfer
 
         if (node is not JsonObject data)
         {
-            throw PluginException.Invalid("The export's auto-collections aren't an object.");
+            throw PluginException.Invalid("The export's dynamic collections aren't an object.");
         }
 
         var version = data[JsonStoreFormat.VersionProperty] is JsonValue declared && declared.TryGetValue<int>(out var v) ? v : AutoCollectionsDocument.CurrentVersion;
         if (version < 1)
         {
-            throw PluginException.Invalid("The export's auto-collections have no schema version.");
+            throw PluginException.Invalid("The export's dynamic collections have no schema version.");
         }
 
-        var incoming = _store.Documents.ReadData(data, version, "The export's auto-collections");
+        var incoming = _store.Documents.ReadData(data, version, "The export's dynamic collections");
         if (incoming.Extra is { Count: > 0 })
         {
-            throw PluginException.Conflict("The export's auto-collections were written by a newer Smart Search; update Smart Search to import them.");
+            throw PluginException.Conflict("The export's dynamic collections were written by a newer Smart Search; update Smart Search to import them.");
         }
 
         if (!request.DryRun && _store.IsReadOnly && (incoming.Definitions ?? []).Count > 0)
         {
-            throw PluginException.Conflict("The auto-collections can't be changed now (a newer Smart Search's file, or one that couldn't be read); nothing was imported.");
+            throw PluginException.Conflict("The dynamic collections can't be changed now (a newer Smart Search's file, or one that couldn't be read); nothing was imported.");
         }
 
         var users = ImportUserMap.Build(AutoCollectionStore.CountRecordsByUser(incoming), envelope.Users, serverUsers, deletedUsers, request.MapUsersBy);
@@ -186,7 +190,7 @@ internal sealed class AutoCollectionTransfer
                 },
                 cancellationToken).ConfigureAwait(false);
             _logger.LogInformation(
-                "Imported auto-collections: {Added} added (without collections), {Updated} updated, {Unchanged} unchanged, {KeptNewer} kept newer, {Skipped} skipped; snapshot before: {Snapshot}",
+                "Imported dynamic collections: {Added} added (without collections), {Updated} updated, {Unchanged} unchanged, {KeptNewer} kept newer, {Skipped} skipped; snapshot before: {Snapshot}",
                 applied!.Counts.Added,
                 applied.Counts.Updated,
                 applied.Counts.Unchanged,
@@ -204,10 +208,94 @@ internal sealed class AutoCollectionTransfer
         };
     }
 
+    /// <summary>
+    /// Lists the definitions' snapshots, newest first: the daily ones (<c>SnapshotsToKeep</c>) and those taken before an
+    /// import, a restore or a remap by name, with the store's state.
+    /// </summary>
+    /// <returns><c>Store</c>, <c>KeepSnapshotsBeforeUtc</c> and <c>Snapshots</c>, as the saved queries' list.</returns>
+    public IDictionary<string, object?> GetSnapshots() => new Dictionary<string, object?>(StringComparer.Ordinal)
+    {
+        ["Store"] = KitDiagnostics.DescribeStore(_store.Documents),
+        ["KeepSnapshotsBeforeUtc"] = _store.Documents.KeepSnapshotsBeforeUtc,
+        ["Snapshots"] = _store.Documents.ListSnapshots().Select(s => s.ToDictionary()).ToList()
+    };
+
+    /// <summary>Whether a snapshot of this name is one of the definitions' (their names start with the store's).</summary>
+    /// <param name="name">The snapshot's name, as listed.</param>
+    /// <returns>Whether it is listed among the definitions' snapshots.</returns>
+    public bool HasSnapshot(string name)
+        => _store.Documents.ListSnapshots().Any(s => string.Equals(s.Name, name.Trim(), StringComparison.Ordinal));
+
+    /// <summary>
+    /// Restores a snapshot of the definitions, after a snapshot of what is there now (the kit's). A restored definition
+    /// keeps the collection id it had; a run binds it again. Every restored definition that differs from the one here
+    /// before (changed since the snapshot, or deleted since and so without a run state) holds its removals for a review at
+    /// its next run (<see cref="GuardReasons.NoBaseline"/>): the restore clears the baseline of those it changed. One the
+    /// restore leaves as it was runs as before. A definition the snapshot doesn't hold goes; its collection keeps its mark
+    /// and stays as it is.
+    /// </summary>
+    /// <param name="name">The snapshot's name, as listed.</param>
+    /// <param name="dryRun">Whether to only report.</param>
+    /// <param name="cancellationToken">Cancels waiting for the store.</param>
+    /// <returns><c>DryRun</c>, <c>RestoredFrom</c>, <c>AutoCollections</c> (how many definitions) and, after a real run,
+    /// the kit's <c>SafetySnapshot</c>, <c>SchemaVersion</c>, <c>MigratedFrom</c>, <c>KeepSnapshotsBeforeUtc</c>.</returns>
+    /// <exception cref="PluginException">404 for no such snapshot; 409 when the store or the snapshot can't be used.</exception>
+    public async Task<IDictionary<string, object?>> RestoreSnapshotAsync(string name, bool dryRun, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (dryRun)
+        {
+            var snapshot = await _store.Documents.ReadSnapshotAsync(name, cancellationToken).ConfigureAwait(false);
+            return new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["DryRun"] = true,
+                ["RestoredFrom"] = name.Trim(),
+                ["AutoCollections"] = (snapshot.Definitions ?? []).Count(d => d is not null)
+            };
+        }
+
+        _store.Documents.ThrowIfReadOnlyForAdmin();
+        if (_store.HasNewerFields)
+        {
+            throw AutoCollectionErrors.StoreReadOnly;
+        }
+
+        SnapshotRestoreResult restored;
+        List<Guid> changed;
+        using (await _store.AcquireAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var before = _store.Current.Definitions.Where(d => d is not null).GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First());
+            restored = await _store.Documents.RestoreSnapshotAsync(name, cancellationToken).ConfigureAwait(false);
+            changed = _store.Current.Definitions
+                .Where(d => d is not null && before.TryGetValue(d.Id, out var was) && !SameContent.Equals(was, d))
+                .Select(d => d.Id)
+                .Distinct()
+                .ToList();
+        }
+
+        // Outside the definitions' gate (the run state has its own lock). An accepted preview goes too: it was of other
+        // rules. A run that ends after this keeps the baseline cleared (DefinitionRunner.SaveStateAsync), so the restored
+        // rules' first run is the one that is held.
+        if (_state is not null && changed.Count > 0)
+        {
+            foreach (var id in changed)
+            {
+                await _state.UpdateAsync(id, s => s is null ? s! : s with { LastSuccessUtc = null, AcceptedRemovals = null, AcceptedResultHash = null }, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            _logger.LogInformation("The restore of {Snapshot} changed {Changed} dynamic collections; their next runs hold any removal for a review", name.Trim(), changed.Count);
+        }
+
+        var result = restored.ToDictionary();
+        result["DryRun"] = false;
+        result["AutoCollections"] = _store.Current.Definitions.Count;
+        return result;
+    }
+
     /// <summary>Works out the document after an import (pure).</summary>
     /// <param name="current">The definitions here.</param>
     /// <param name="plan">The import.</param>
-    /// <param name="maxAutoCollections">The most auto-collections.</param>
+    /// <param name="maxAutoCollections">The most dynamic collections.</param>
     /// <param name="savedQueries">The saved queries the imported definitions are checked against (a real import, after
     /// the queries' own import); <c>null</c> checks nothing (a dry run, whose queries aren't imported yet).</param>
     /// <returns>The document, counts and notes.</returns>
@@ -240,7 +328,7 @@ internal sealed class AutoCollectionTransfer
             if (definition.Id.Equals(Guid.Empty) || !seen.Add(definition.Id))
             {
                 skipped++;
-                notes.Add("Auto-collection " + position + (definition.Id.Equals(Guid.Empty) ? " has no id" : " has the id of an earlier one in the file") + " and was skipped.");
+                notes.Add("Dynamic collection " + position + (definition.Id.Equals(Guid.Empty) ? " has no id" : " has the id of an earlier one in the file") + " and was skipped.");
                 continue;
             }
 
@@ -278,7 +366,7 @@ internal sealed class AutoCollectionTransfer
             var over = newOnes.Skip(room).ToHashSet(ReferenceEqualityComparer.Instance);
             mapped = mapped.Where(d => !over.Contains(d)).ToList();
             skipped += over.Count;
-            notes.Add(over.Count.ToString(CultureInfo.InvariantCulture) + " auto-collections would go past the most there may be (" + maxAutoCollections.ToString(CultureInfo.InvariantCulture) + ") and were skipped.");
+            notes.Add(over.Count.ToString(CultureInfo.InvariantCulture) + " dynamic collections would go past the most there may be (" + maxAutoCollections.ToString(CultureInfo.InvariantCulture) + ") and were skipped.");
         }
 
         var merged = ImportMerge.Merge(current.Definitions.Where(d => d is not null), mapped, d => d.Id, d => d.UpdatedUtc, SameContent);
@@ -315,27 +403,27 @@ internal sealed class AutoCollectionTransfer
         var counts = merged.Counts with { Incoming = considered, Skipped = skipped, SkippedUnknownUser = unknownCreator, Removed = 0 };
         if (unknownCreator > 0)
         {
-            notes.Add(unknownCreator.ToString(CultureInfo.InvariantCulture) + " auto-collections whose creator isn't a user here were skipped.");
+            notes.Add(unknownCreator.ToString(CultureInfo.InvariantCulture) + " dynamic collections whose creator isn't a user here were skipped.");
         }
 
         if (evaluationMissing > 0)
         {
-            notes.Add(evaluationMissing.ToString(CultureInfo.InvariantCulture) + " auto-collections read the watch state of a user who isn't here: each stops (Evaluation user missing) until someone picks another.");
+            notes.Add(evaluationMissing.ToString(CultureInfo.InvariantCulture) + " dynamic collections read the watch state of a user who isn't here: each stops (Watch-state user deleted) until someone picks another.");
         }
 
         if (renamed > 0)
         {
-            notes.Add(renamed.ToString(CultureInfo.InvariantCulture) + " auto-collections were renamed with a number, as an auto-collection here already had the name.");
+            notes.Add(renamed.ToString(CultureInfo.InvariantCulture) + " dynamic collections were renamed with a number, as a dynamic collection here already had the name.");
         }
 
         if (counts.Added > 0)
         {
-            notes.Add(counts.Added.ToString(CultureInfo.InvariantCulture) + " auto-collections are new here and have no collection yet: make each with Create on the Auto-collections tab.");
+            notes.Add(counts.Added.ToString(CultureInfo.InvariantCulture) + " dynamic collections are new here and have no collection yet: make each with Create the collection on the Dynamic collections tab.");
         }
 
         if (counts.Updated > 0)
         {
-            notes.Add(counts.Updated.ToString(CultureInfo.InvariantCulture) + " auto-collections already here were updated: their collections change at their next run.");
+            notes.Add(counts.Updated.ToString(CultureInfo.InvariantCulture) + " dynamic collections already here were updated: their collections change at their next run.");
         }
 
         if (savedQueries is not null)
@@ -352,7 +440,7 @@ internal sealed class AutoCollectionTransfer
             {
                 notes.Add(
                     unfollowable.Count.ToString(CultureInfo.InvariantCulture)
-                    + " imported auto-collections follow a saved query that is missing here or isn't their creator's ("
+                    + " imported dynamic collections follow a saved query that is missing here or isn't their creator's ("
                     + string.Join(", ", unfollowable.Take(10))
                     + (unfollowable.Count > 10 ? ", ..." : string.Empty)
                     + "): they were kept, aren't created, and stop at their next run until each follows a query of its creator's.");
@@ -361,7 +449,7 @@ internal sealed class AutoCollectionTransfer
 
         if (plan.Request.Mode == ImportMode.Replace && stored.Keys.Any(id => !seen.Contains(id)))
         {
-            notes.Add("Replace doesn't remove auto-collections: the ones not in the file stay.");
+            notes.Add("Replace doesn't remove dynamic collections: the ones not in the file stay.");
         }
 
         var changed = counts.Added + counts.Updated + renamed > 0;

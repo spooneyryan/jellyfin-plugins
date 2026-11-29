@@ -19,7 +19,13 @@
     { "name": "viewer's seeded bookmark", "eval": "(await ApiClient.getJSON(ApiClient.getUrl('Bookmarks/Query', { searchTerm: 'page-probe unavailable', limit: 1 }))).Items[0]", "save": "seed", "full": true },
     { "name": "it is there, attached, and not available to viewer now (the Query's per-viewer field)", "assert": "!!__vars.seed && __vars.seed.Detached === false && __vars.seed.ItemAvailable === false" },
     { "name": "the video's id (webcheck substitutes top-level variables)", "eval": "__vars.seed.ItemId", "save": "itemId" },
-    { "name": "the clock before the page", "eval": "performance.now()", "save": "t0" },
+    { "name": "a fresh resource timing buffer for the quiet check below", "eval": "(performance.clearResourceTimings(), window.__jfbmQuiet = null, true)" },
+    {
+      "name": "viewer's home page has made its own requests (jellyfin-web's Resume, Next Up and Latest rows, later with File Transformation and Plugin Pages installed): no new request for 1.5 s, so none of them counts as the page's",
+      "waitFor": "(() => { const n = performance.getEntriesByType('resource').length; const now = performance.now(); const q = window.__jfbmQuiet || (window.__jfbmQuiet = { n: -1, since: now }); if (n !== q.n) { q.n = n; q.since = now; return false; } return now - q.since >= 1500; })()",
+      "timeout": 20000
+    },
+    { "name": "the clock before the page (the resource timings so far cleared: a full buffer, 250 entries by default, takes no new ones)", "eval": "(performance.clearResourceTimings(), performance.now())", "save": "t0" },
     { "name": "the page filtered to the video", "goto": "/web/index.html#/jfbm-bookmarks?item=${itemId}" },
     {
       "name": "the group: Unavailable with the placeholder, no poster request, the name unlinked, no Open title; the row: the badge, play disabled, no scissors, Rename and Edit and Delete",
@@ -57,7 +63,7 @@
     { "name": "on the login page", "waitFor": "location.hash.startsWith('#/login') && !!document.querySelector('#txtManualName')" },
     { "name": "sign in as viewer once more", "login": "viewer", "stay": true },
     { "name": "viewer signed in", "waitFor": "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!document.querySelector('.homePage:not(.hide)')", "timeout": 20000 },
-    { "name": "the clock before the page", "eval": "performance.now()", "save": "t1" },
+    { "name": "the clock before the page (the resource timings so far cleared: a full buffer, 250 entries by default, takes no new ones)", "eval": "(performance.clearResourceTimings(), performance.now())", "save": "t1" },
     { "name": "the page filtered to the video again", "goto": "/web/index.html#/jfbm-bookmarks?item=${itemId}" },
     {
       "name": "the group available again: no badge, the poster requested, Open title, the row playable",

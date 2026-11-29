@@ -49,9 +49,9 @@ public sealed class RecoveryApiTests
         Assert.True((bool)dry["DryRun"]!);
         Assert.True((bool)dry["FromEarlierStart"]!);
         Assert.Equal(["kid"], dry["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
-        Assert.Equal(("Changed", "Changed"), ((string?)refused!["Code"], (string?)refusedWithout!["Code"]));
+        Assert.Equal(("Changed", "Changed"), ((string?)refused!["code"], (string?)refusedWithout!["code"]));
         Assert.True((bool)ended!["Resolved"]!);
-        Assert.Equal("NotDegraded", (string?)notDegraded!["Code"]);
+        Assert.Equal("NotDegraded", (string?)notDegraded!["code"]);
         Assert.Null(api.Store.Degraded.Current);
         Assert.False(File.Exists(api.Store.Degraded.MarkerPath));
         var line = Assert.Single(api.Audit.Read(0, 10, null, AuditActions.DegradedModeEnded, null).Items);
@@ -69,7 +69,7 @@ public sealed class RecoveryApiTests
         var (status, refused) = await api.JsonAsync(HttpMethod.Post, ResolvePath + "?dryRun=true");
 
         Assert.Equal(409, status);
-        Assert.Equal("StoreReadOnly", (string?)refused!["Code"]);
+        Assert.Equal("StoreReadOnly", (string?)refused!["code"]);
         Assert.True(api.Store.Degraded.Current!.EveryNonAdmin);
     }
 
@@ -100,7 +100,7 @@ public sealed class RecoveryApiTests
         var row = Assert.Single(dry["Released"]!.AsArray())!;
         Assert.Equal(("kid", true, true, false), ((string?)row["Name"], (bool)row["PreferenceAccess"]!, (bool)row["Excluded"]!, (bool)dry["RestoreLibraries"]!));
         Assert.Null(row["Libraries"]);
-        Assert.Equal("Changed", (string?)refused!["Code"]);
+        Assert.Equal("Changed", (string?)refused!["code"]);
         Assert.Equal(["viewer"], refused["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
 
         // Both flags are back on, the records gone; kid (managed) is Excluded with the role and the ledger kept; viewer, never
@@ -138,7 +138,7 @@ public sealed class RecoveryApiTests
         kid.EnableUserPreferenceAccess = true;
         var (status, refused) = await api.JsonAsync(HttpMethod.Post, ReleasePath + "?ifPreview=" + (string?)dry!["PreviewToken"]);
 
-        Assert.Equal((409, "Changed"), (status, (string?)refused!["Code"]));
+        Assert.Equal((409, "Changed"), (status, (string?)refused!["code"]));
         Assert.Equal(["kid"], refused["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
         Assert.Equal([kid.Id], api.Store.Current.PreferenceMirror.Keys);
         Assert.Empty(api.Audit.Read(0, 10, null, AuditActions.LocksReleased, null).Items);
@@ -220,7 +220,7 @@ public sealed class RecoveryApiTests
         var (unknown, problem) = await api.JsonAsync(HttpMethod.Post, ReleasePath + "?dryRun=true", body: new { UserIds = new[] { Guid.Empty, unknownId } });
         var (dryStatus, dry) = await api.JsonAsync(HttpMethod.Post, ReleasePath + "?dryRun=true&restoreLibraries=true", body: new { UserIds = new[] { kid.Id } });
 
-        Assert.Equal((404, "UnknownUser"), (unknown, (string?)problem!["Code"]));
+        Assert.Equal((404, "UnknownUser"), (unknown, (string?)problem!["code"]));
         Assert.Contains(unknownId.ToString("N"), (string?)problem["detail"], StringComparison.Ordinal);
         Assert.Equal(200, dryStatus);
 
@@ -309,7 +309,7 @@ public sealed class RecoveryApiTests
             (status, problem) = await api.JsonAsync(HttpMethod.Post, ResolvePath + "?ifPreview=" + (string?)dry!["PreviewToken"]);
         }
 
-        Assert.Equal((503, "MarkerNotDeleted"), (status, (string?)problem!["Code"]));
+        Assert.Equal((503, "MarkerNotDeleted"), (status, (string?)problem!["code"]));
         Assert.NotNull(api.Store.Degraded.Current);
         Assert.Empty(api.Audit.Read(0, 10, null, AuditActions.DegradedModeEnded, null).Items);
     }

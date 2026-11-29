@@ -32,7 +32,7 @@ internal sealed class AdminJob
     /// <summary>The write phase's name.</summary>
     public const string WritePhase = "Write";
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly CancellationTokenSource _cancel;
     private string _state = Queued;
     private string? _phase;
@@ -124,8 +124,7 @@ internal sealed class AdminJob
         }
     }
 
-    /// <summary>Gets a value indicating whether the file was withdrawn but couldn't be deleted yet: the per-minute expiry tries again (found while
-    /// verifying 0.3.19).</summary>
+    /// <summary>Gets a value indicating whether the file was withdrawn but couldn't be deleted yet: the per-minute expiry tries again.</summary>
     public bool FileDeletePending
     {
         get
@@ -324,7 +323,7 @@ internal sealed class AdminJob
 
     /// <summary>
     /// Withdraws the export's file, if any, and deletes it: it is offered no more from here on. The job forgets the file only
-    /// once it is gone (found while verifying 0.3.19: it was forgotten first, and a delete that failed was reported done);
+    /// once it is gone, so a delete that failed is never reported done;
     /// one that can't be deleted now stays <see cref="FileDeletePending"/>, for the runner's per-minute expiry to try again.
     /// </summary>
     /// <param name="logger">Where a failure is logged.</param>

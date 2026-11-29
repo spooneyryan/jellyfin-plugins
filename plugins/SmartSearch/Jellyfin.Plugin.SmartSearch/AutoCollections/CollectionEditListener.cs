@@ -15,8 +15,8 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// Listens for edits made to auto-collections outside the plugin (the server's collection editor, the server's own adds
-/// after a scan, other plugins), for removed items that are pinned or excluded, for a removed auto-collection, and for
+/// Listens for edits made to dynamic collections outside the plugin (the server's collection editor, the server's own adds
+/// after a scan, other plugins), for removed items that are pinned or excluded, for a removed dynamic collection, and for
 /// Library Maintenance's move hook.
 /// </summary>
 /// <remarks>
@@ -27,7 +27,7 @@ namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 /// ignored (<see cref="CollectionWriteSuppression"/>). More edits than a state keeps stop the definition's runs (Guarded,
 /// <see cref="AutoCollectionReasons.TooManyManualEdits"/>) rather than dropping any.</para>
 /// <para>A removed item detaches the pins and excludes on it (a moved item's come back through the journal); a removed
-/// auto-collection gets a run, which shows it deleted. At start, and whenever Library Maintenance calls
+/// dynamic collection gets a run, which shows it deleted. At start, and whenever Library Maintenance calls
 /// <see cref="ItemMovedHookV1"/>, the pins and excludes catch up with the move journal and the definitions they moved
 /// in run again.</para>
 /// </remarks>
@@ -151,7 +151,7 @@ internal sealed class CollectionEditListener : KitBackgroundService
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
-                    Logger.LogError(ex, "Auto-collections: edits made outside the plugin couldn't be recorded; the next pass compares the collections again.");
+                    Logger.LogError(ex, "Edits made outside the plugin couldn't be recorded; the next pass compares the collections again");
                 }
                 finally
                 {
@@ -190,7 +190,7 @@ internal sealed class CollectionEditListener : KitBackgroundService
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Auto-collections: a collection edit couldn't be queued.");
+            Logger.LogError(ex, "A collection edit couldn't be queued");
         }
     }
 
@@ -230,14 +230,14 @@ internal sealed class CollectionEditListener : KitBackgroundService
                 },
                 cancellationToken).ConfigureAwait(false);
             Recorded += edits.Count;
-            Logger.LogDebug("Auto-collection {Id}: {Count} items were added or removed outside the plugin.", group.Key, edits.Count);
+            Logger.LogDebug("Dynamic collection {DefinitionId}: {Count} items were added or removed outside the plugin", group.Key, edits.Count);
             if (definition.Enabled)
             {
                 runs[group.Key] = SmartSearchAutoCollectionRunReason.ManualEdit;
             }
         }
 
-        // A removed auto-collection: its run shows it deleted.
+        // A removed dynamic collection: its run shows it deleted.
         foreach (var removed in batch.Where(w => w.Kind == WorkKind.CollectionRemoved))
         {
             if (_store.FindByCollection(removed.Id) is { Enabled: true } definition)
@@ -252,7 +252,7 @@ internal sealed class CollectionEditListener : KitBackgroundService
         {
             var now = TimeProvider.GetUtcNow().UtcDateTime;
             await _store.UpdateAsync(d => AutoCollectionStore.WithDefinitions(d, d.Definitions.Select(x => Detach(x, gone, now))), cancellationToken).ConfigureAwait(false);
-            Logger.LogInformation("Auto-collections: {Count} pinned or excluded items were removed from the library; their entries are detached.", gone.Count);
+            Logger.LogInformation("Dynamic collections: {Count} pinned or excluded items were removed from the library; their entries are detached", gone.Count);
         }
 
         // The move journal: entries follow their moved items, and their definitions run again.
@@ -315,7 +315,7 @@ internal sealed class CollectionEditListener : KitBackgroundService
 
     private void Observe(Task task)
         => task.ContinueWith(
-            t => Logger.LogDebug(t.Exception, "An auto-collection run was refused."),
+            t => Logger.LogDebug(t.Exception, "A run of a dynamic collection was refused"),
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);

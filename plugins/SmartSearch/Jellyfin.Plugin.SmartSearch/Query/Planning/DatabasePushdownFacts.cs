@@ -64,6 +64,7 @@ internal sealed class DatabasePushdownFacts : IPushdownFacts, IDisposable
     private readonly ConcurrentDictionary<Guid, long> _userVersions = new();
     private readonly ConcurrentDictionary<(Guid User, UserDataFlag Flag), (long Version, bool Agrees, DateTime AtUtc)> _agreement = new();
     private readonly Lock _refreshLock = new();
+    private readonly ConcurrentDictionary<string, bool> _failing = new(StringComparer.Ordinal);
     private CleanFormSnapshot? _snapshot;
     private long _itemsVersion;
 
@@ -140,7 +141,7 @@ internal sealed class DatabasePushdownFacts : IPushdownFacts, IDisposable
                 if (staleNames > MaxStaleRows || staleValues > MaxStaleRows)
                 {
                     _logger.LogWarning(
-                        "Smart Search's clean-form probe found {Names} item names and {Values} genre, studio and tag values stored with an older clean form (more than {Max}); title, genre, tag and studio rules are evaluated in memory until a refresh or a rescan rewrites them",
+                        "The clean-form probe found {Names} item names and {Values} genre, studio and tag values stored with an older clean form (more than {Max}); title, genre, tag and studio rules are evaluated in memory until a refresh or a rescan rewrites them",
                         staleNames,
                         staleValues,
                         MaxStaleRows);
@@ -148,12 +149,13 @@ internal sealed class DatabasePushdownFacts : IPushdownFacts, IDisposable
                     return null;
                 }
 
+                ReadSucceeded("CleanForms");
                 var snapshot = new CleanFormSnapshot(_time.GetUtcNow().UtcDateTime, itemsRead, valuesRead, names, values);
                 Volatile.Write(ref _snapshot, snapshot);
                 if (names.Count > 0 || values.Count > 0)
                 {
                     _logger.LogInformation(
-                        "Smart Search's clean-form probe read {Items} items and {ValuesRead} values in {Elapsed} ms: {Names} names and {Values} values have a stored clean form the evaluator doesn't compare (an older version's, or '|' in a value), so rules that could miss them aren't pushed down",
+                        "The clean-form probe read {Items} items and {ValuesRead} values in {ElapsedMs} ms: {Names} names and {Values} values have a stored clean form the evaluator doesn't compare (an older version's, or '|' in a value), so rules that could miss them aren't pushed down",
                         itemsRead,
                         valuesRead,
                         watch.ElapsedMilliseconds,
@@ -162,7 +164,7 @@ internal sealed class DatabasePushdownFacts : IPushdownFacts, IDisposable
                 }
                 else
                 {
-                    _logger.LogDebug("Smart Search's clean-form probe read {Items} items and {ValuesRead} values in {Elapsed} ms; none differs", itemsRead, valuesRead, watch.ElapsedMilliseconds);
+                    _logger.LogDebug("The clean-form probe read {Items} items and {ValuesRead} values in {ElapsedMs} ms; none differs", itemsRead, valuesRead, watch.ElapsedMilliseconds);
                 }
 
                 return snapshot;
@@ -173,7 +175,7 @@ internal sealed class DatabasePushdownFacts : IPushdownFacts, IDisposable
             }
             catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException or System.Data.Common.DbException)
             {
-                _logger.LogWarning(ex, "Smart Search's clean-form probe couldn't read the database; the last snapshot stays in use");
+                _logger.Log(ReadFailed("CleanForms"), ex, "The clean-form probe couldn't read the database; the last snapshot stays in use");
                 return CleanForms;
             }
         }
@@ -189,7 +191,7 @@ internal sealed class DatabasePushdownFacts : IPushdownFacts, IDisposable
             var types = CleanFormRisk.ValueTypes.ToArray();
             var rows = new List<ItemValueRow>();
             foreach (var row in context.ItemValues.AsNoTracking()
-                // string.Contains(char) has no SQLite translation in EF Core 9 (found by a live check against 10.11.5); LIKE has, and '|' isn't a wildcard.
+                // string.Contains(char) has no SQLite translation in EF Core 9; LIKE has, and '|' isn't a wildcard.
                 .Where(v => types.Contains(v.Type) && EF.Functions.Like(v.Value, "%|%"))
                 .Select(v => new ItemValueRow(v.Type, v.Value, v.CleanValue))
                 .Take(MaxPipeRows + 1)
@@ -199,11 +201,12 @@ internal sealed class DatabasePushdownFacts : IPushdownFacts, IDisposable
                 rows.Add(row);
             }
 
+            ReadSucceeded(nameof(PipeValues));
             return rows.Count > MaxPipeRows ? null : rows;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Data.Common.DbException)
         {
-            _logger.LogWarning(ex, "Smart Search couldn't read the values holding '|'; genre, tag and studio rules are evaluated in memory");
+            _logger.Log(ReadFailed(nameof(PipeValues)), ex, "Couldn't read the values holding '|'; genre, tag and studio rules are evaluated in memory");
             return null;
         }
     }
@@ -234,11 +237,12 @@ internal sealed class DatabasePushdownFacts : IPushdownFacts, IDisposable
                 _agreement[(userId, flag)] = (version, !disagrees, now);
             }
 
+            ReadSucceeded(nameof(UserDataAgrees));
             return !disagrees;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Data.Common.DbException)
         {
-            _logger.LogWarning(ex, "Smart Search couldn't read the user data rows; {Flag} rules are evaluated in memory", flag);
+            _logger.Log(ReadFailed(nameof(UserDataAgrees)), ex, "Couldn't read the user data rows; {Flag} rules are evaluated in memory", flag);
             return false;
         }
     }
@@ -269,14 +273,21 @@ internal sealed class DatabasePushdownFacts : IPushdownFacts, IDisposable
                 pairs.Add(new EpisodeSeries(pair.SeriesId ?? Guid.Empty, pair.SeriesName));
             }
 
+            ReadSucceeded(nameof(EpisodeSeries));
             return pairs.Count > MaxEpisodeSeries ? null : pairs;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Data.Common.DbException)
         {
-            _logger.LogWarning(ex, "Smart Search couldn't read the episodes' series names; series name rules are evaluated in memory");
+            _logger.Log(ReadFailed(nameof(EpisodeSeries)), ex, "Couldn't read the episodes' series names; series name rules are evaluated in memory");
             return null;
         }
     }
+
+    // A read on the search path fails for every search while the database does: the first failure of each read is a
+    // Warning, the repeats Debug, until it succeeds again (the probe's own read likewise).
+    private LogLevel ReadFailed(string read) => _failing.TryAdd(read, true) ? LogLevel.Warning : LogLevel.Debug;
+
+    private void ReadSucceeded(string read) => _failing.TryRemove(read, out _);
 
     /// <inheritdoc />
     public void Dispose()

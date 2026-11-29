@@ -8,13 +8,13 @@ using Jellyfin.Plugin.SmartSearch.Query.Planning;
 namespace Jellyfin.Plugin.SmartSearch.Query.Execution;
 
 /// <summary>
-/// The one query engine: the search endpoint and the auto-collections run queries through it, with
+/// The one query engine: the search endpoint and the dynamic collections run queries through it, with
 /// the same semantics. Internal: no endpoint reaches it yet. Queries are validated and migrated before they get
 /// here (the caller's <c>QueryValidator</c> decides which fields the caller may use).
 /// </summary>
 /// <remarks>
 /// <see cref="SearchAsync"/> takes no <c>SearchOptions</c> yet (the search endpoint adds what <c>/Search</c> needs:
-/// <c>Explain</c>, facts columns). The auto-collections evaluate with an <see cref="EvaluationContext"/>; the form with only
+/// <c>Explain</c>, facts columns). The dynamic collections evaluate with an <see cref="EvaluationContext"/>; the form with only
 /// the evaluation user and the purpose keeps a search's grouping by presentation key.
 /// </remarks>
 internal interface ISmartSearchEngine
@@ -34,7 +34,7 @@ internal interface ISmartSearchEngine
     Task<SmartSearchPage> SearchAsync(SmartSearchQueryDefinition query, User user, PageRequest page, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Evaluates a query whole, for the auto-collections: always the Residual path, every match collapsed to one representative
+    /// Evaluates a query whole, for the dynamic collections: always the Residual path, every match collapsed to one representative
     /// per version set, ordered deterministically and limited; ids only. With an evaluation user, their access applies
     /// (<c>SetUser</c>) and every item passes <c>IsVisible</c> (the hydration's <c>GetItemList</c> checks it); without one,
     /// every library is searched.
@@ -50,7 +50,7 @@ internal interface ISmartSearchEngine
     Task<EvaluationResult> EvaluateAllAsync(SmartSearchQueryDefinition query, User? evaluationUser, EvaluationPurpose purpose, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Evaluates a query whole in a server context (the auto-collections): the Residual path, the context's libraries
+    /// Evaluates a query whole in a server context (the dynamic collections): the Residual path, the context's libraries
     /// only, its evaluation user's access and watch state, ratings read as its ratings viewer, relative dates from its
     /// time, one representative per version set; ids only, ordered and limited.
     /// </summary>

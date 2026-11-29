@@ -8,7 +8,7 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// The Win32 calls of the free-space probe (<see cref="DriveSpaceProbe"/>). .NET's <see cref="System.IO.DriveInfo"/>
 /// takes only a drive letter's root, so through a junction, symbolic link or mount point it reports the wrong volume,
 /// and it refuses UNC and volume GUID paths; <c>GetDiskFreeSpaceExW</c> on the folder itself reports the volume the
-/// folder is on. Since 1.2.0 also those of a clip file's identity (its file id and volume,
+/// folder is on. Also those of a clip file's identity (its file id and volume,
 /// <see cref="ClipFileIdentity"/>) and of a rename made durable (<c>FlushFileBuffers</c> on a folder), for
 /// <see cref="PhysicalClipFileSystem"/> only.
 /// </summary>

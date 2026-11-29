@@ -1,5 +1,5 @@
 /*
- * Access Roles' web guard for jellyfin-web 10.11, on the shared kit's web part. The kit's
+ * Access Roles' web guard, on the shared kit's web part. The kit's
  * EmbeddedScript concatenates kit.js and the files of this folder in name order into one IIFE, served by
  * GET /AccessRoles/ClientScript and added to index.html by the kit's middleware; the head fragment (Web/head.js and the
  * CSS Web/AccessRolesHead builds from Web/anchors.json) has set <html>'s classes from the browser's cache before

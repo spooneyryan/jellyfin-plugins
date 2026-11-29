@@ -36,6 +36,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -71,7 +72,7 @@ const baseUrl = (state.BaseUrl || '').replace(/\/+$/, '');
 const credentials = readJson(path.join(sandboxRoot, 'credentials.json')).users || {};
 if (!credentials.admin || !credentials.admin.token) throw new Error('no admin in credentials.json; run Initialize-Sandbox.ps1');
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid'), version: scalar('version') };
 
@@ -130,7 +131,7 @@ function request(method, p, user = 'admin', body = null) {
 async function step(label, method, p, body = null, user = 'admin') {
     const r = await request(method, p, user, body);
     const shown = body === null ? '' : typeof body === 'string' ? ' --data-binary @export.json' : ` -d '${JSON.stringify(body).slice(0, 300)}'`;
-    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<${user === 'admin' ? 'admin' : 'user'}>"${shown}`, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<${user === 'admin' ? 'admin' : 'user'}>"${shown}`, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 
@@ -138,7 +139,7 @@ const idN = (x) => (x || '').replace(/-/g, '').toLowerCase();
 const enc = encodeURIComponent;
 const stable = (value) => JSON.stringify(value, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((key) => [key, v[key]])) : v));
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const code = (r) => (r.json && r.json.Code) || undefined;
+const code = (r) => (r.json && r.json.code) || undefined;
 
 // ---- the probe's own users ----------------------------------------------------------------------------------------
 const own = new Map();
@@ -406,7 +407,7 @@ async function main() {
     const lockDry = await importData('Import dry run (Merge): every administrator in the narrow role', lock, { mode: 'Merge', dryRun: true });
     const lockSave = lockDry.status === 409 ? await importData('Import Merge without confirmNoFullAdmin', lock, { mode: 'Merge', dryRun: false }) : { status: null };
     const adminsAfter = await othersPolicies();
-    evidence.lockout = { admins: admins.length, dry: { status: lockDry.status, code: code(lockDry), preview: !!(lockDry.json && lockDry.json.Preview) }, save: { status: lockSave.status, code: lockSave.json && lockSave.json.Code }, snapshots: (await snapshotNames()).length - snapsLock, adminsUnchanged: admins.every((u) => adminsAfter[idN(u.Id)] === othersBefore[idN(u.Id)]) };
+    evidence.lockout = { admins: admins.length, dry: { status: lockDry.status, code: code(lockDry), preview: !!(lockDry.json && lockDry.json.Preview) }, save: { status: lockSave.status, code: lockSave.json && lockSave.json.code }, snapshots: (await snapshotNames()).length - snapsLock, adminsUnchanged: admins.every((u) => adminsAfter[idN(u.Id)] === othersBefore[idN(u.Id)]) };
     check('an import putting every administrator in a one-library role: its dry run and its save 409 NoFullAdministrator (the dry run with its preview), nothing written (no snapshot, every administrator\'s policy as before)',
         admins.length >= 1 && lockDry.status === 409 && evidence.lockout.dry.code === 'NoFullAdministrator' && evidence.lockout.dry.preview && lockSave.status === 409 && evidence.lockout.save.code === 'NoFullAdministrator'
             && evidence.lockout.snapshots === 0 && evidence.lockout.adminsUnchanged, evidence.lockout);

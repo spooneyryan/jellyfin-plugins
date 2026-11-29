@@ -153,9 +153,9 @@ function change(changes) {
     return Object.assign({ DryRun: false, Changed: [], Preview: preview(), AuditSeq: [1] }, changes || {});
 }
 
-// A refusal's ProblemDetails (the kit's, with the roles API's Code, Users and a refused dry run's Preview).
+// A refusal's ProblemDetails (the kit's, with its code and the roles API's Users and a refused dry run's Preview).
 function problem(status, code, detail, extensions) {
-    return Object.assign({ type: 'about:blank', title: 'Refused', status, detail, Code: code, Users: [] }, extensions || {});
+    return Object.assign({ type: 'about:blank', title: 'Refused', status, detail, code: code, Users: [] }, extensions || {});
 }
 
 // An answer that depends on the request, its status included, and may wait (a Promise): fn(entry) → { status, body }.
@@ -483,6 +483,29 @@ test('a change that takes users out of management: the refused dry run shows who
     assert.equal(put[2].body.Libraries.Mode, 'NotManaged');
     assert.deepEqual(put[2].body, put[1].body);
     assert.equal(requests(env.page, 'POST', BASE + 'Preview').length, 0);
+});
+
+test('a refusal at Save the dry run didn\'t foresee (its lower-case code read): the dry run runs again, and its reason, the same as the save\'s, is shown once', { skip }, async () => {
+    const env = await start();
+    const taken = () => ({ status: 409, body: problem(409, 'DuplicateName', 'Another role is already called "Kid".') });
+    let saved = false;
+    serve(env.page, 'PUT', BASE + 'Roles/' + FAMILY, (entry) => {
+        if (entry.query.dryRun === 'true') {
+            return saved ? taken() : { body: change({ DryRun: true, Preview: preview() }) };
+        }
+
+        saved = true;
+        return taken();
+    });
+    const panel = await openTab(env, 'Roles');
+    await click(env.page, panel.querySelector('[data-role-id="' + FAMILY + '"] [data-action="edit"]'));
+    await click(env.page, byText(topDialog(env.page), 'button', 'Save'));
+    const review = topDialog(env.page);
+    await click(env.page, byText(review, 'button', 'Save'));
+    const puts = requests(env.page, 'PUT', BASE + 'Roles/' + FAMILY);
+    assert.deepEqual(puts.map((e) => e.query.dryRun || 'save'), ['true', 'save', 'true'], 'the dry run again after the refused save');
+    assert.equal(review.textContent.split('Another role is already called "Kid".').length - 1, 1, review.textContent);
+    assert.equal(byText(review, 'button', 'Save').disabled, true);
 });
 
 test('the blocking warnings: no enabled full administrator needs the box (a dry run of its own), a refused empty library set blocks Save', { skip }, async () => {
@@ -1421,6 +1444,9 @@ async function runStub(adminScriptUrl) {
     const unhandled = [];
     const listener = (reason) => unhandled.push(reason);
     process.on('unhandledRejection', listener);
+    const logged = [];
+    const consoleError = console.error;
+    console.error = (...args) => logged.push(args);
     try {
         const stub = await import('data:text/javascript;base64,' + Buffer.from(fs.readFileSync(STUB, 'utf8')).toString('base64'));
         const view = page.element('div', { id: 'AccessRolesConfigPage' });
@@ -1430,27 +1456,33 @@ async function runStub(adminScriptUrl) {
         new stub.default(view, {});
         await new Promise((resolve) => setTimeout(resolve, 50));
         await page.flush();
-        return { note, unhandled };
+        return { note, unhandled, logged };
     } finally {
+        console.error = consoleError;
         process.off('unhandledRejection', listener);
         delete globalThis.ApiClient;
     }
 }
 
-test('the stub says so on the page when the script doesn\'t load or its mount throws, with no unhandled rejection', { skip: false }, async () => {
+test('the stub says so on the page and in the console when the script doesn\'t load or its mount throws, with no unhandled rejection', { skip: false }, async () => {
     const throwing = await runStub('data:text/javascript,' + encodeURIComponent('export function mount() { throw new Error("broken"); }'));
-    assert.equal(throwing.note.textContent, 'The Access Roles page could not start. Reload the page; if it stays like this, the server log has the details.');
+    assert.equal(throwing.note.textContent, 'The Access Roles page could not start. Reload the page; if it stays like this, the browser\'s console has the details.');
     assert.equal(throwing.note.getAttribute('role'), 'alert');
     assert.equal(throwing.note.hasAttribute('hidden'), false);
     assert.deepEqual(throwing.unhandled, []);
+    assert.equal(throwing.logged.length, 1);
+    assert.equal(throwing.logged[0][0], '[Access Roles]');
+    assert.equal(throwing.logged[0][1].message, 'broken');
 
     const missing = await runStub(new URL('./no-such-admin-script.mjs', import.meta.url).href);
-    assert.equal(missing.note.textContent, 'The Access Roles page could not load its script. Reload the page; if it stays like this, the server log has the details.');
+    assert.equal(missing.note.textContent, 'The Access Roles page could not load its script. Reload the page; if it stays like this, the browser\'s console has the details.');
     assert.deepEqual(missing.unhandled, []);
+    assert.equal(missing.logged.length, 1);
 
     const mounted = await runStub('data:text/javascript,' + encodeURIComponent('export function mount(view) { view.setAttribute("data-mounted", "yes"); }'));
     assert.equal(mounted.note.textContent, 'Loading the page…');
     assert.deepEqual(mounted.unhandled, []);
+    assert.deepEqual(mounted.logged, []);
 });
 
 // ---------------------------------------------------------------------------------------------- the other tabs
@@ -1611,6 +1643,24 @@ test('another policy manager is found by a word of its assembly\'s name, not by 
     }
 
     assert.deepEqual(found, names.slice(0, 15));
+});
+
+test('the Diagnostics tab: a sync that couldn\'t finish for some users says so, with the writes not yet recorded and the last error', { skip }, async () => {
+    const env = await start({
+        diagnostics: diagnosticsSample({
+            LibrarySync: {
+                State: 'Active', DriftPolicy: 'ReportOnly', DriftCount: 0, ReconcileIntervalMinutes: 5,
+                LastRun: { Utc: UPDATED, Trigger: 'Retry', DurationMs: 12, Written: 2, ManagedUsers: 3, Skipped: 1, FailedUsers: 2, WrittenNotRecorded: 1 },
+                Totals: {}, LastError: 'The library sync couldn\'t finish for 2 users (the next run tries again): The disk is full.', LastErrorUtc: UPDATED
+            }
+        })
+    });
+    const panel = await openTab(env, 'Diagnostics');
+    const rows = all(panel, '#AccessRolesStatus tr').filter((tr) => tr.querySelector('th') && tr.querySelector('td'))
+        .map((tr) => tr.querySelector('th').textContent + '=' + tr.querySelector('td').textContent);
+    assert.ok(rows.includes('Last sync wrote=2 of 3 managed users (1 not yet recorded in the data file), 1 skipped'), rows.join(' | '));
+    assert.ok(rows.includes('Last sync couldn\'t finish=2 users; the next run tries again'), rows.join(' | '));
+    assert.ok(rows.some((row) => row.startsWith('Last error=') && row.endsWith('couldn\'t finish for 2 users (the next run tries again): The disk is full.')), rows.join(' | '));
 });
 
 test('the Diagnostics tab: the five tables, the filter\'s state, a rule name joined with + shown as its rules, and the search finds a rule or the name as it is', { skip }, async () => {
@@ -1801,6 +1851,114 @@ test('the Libraries tab: Remove references and Grant again are previewed as thei
     assert.equal(libraryCard(roPanel, ANIME).querySelector('[data-action="grant-again"]').disabled, true);
 });
 
+test('a data file whose Diagnostics entry failed counts as read-only: the banner, the Data and Diagnostics status say its state couldn\'t be read, and nothing can be changed', { skip }, async () => {
+    const env = await start({
+        libraries: librariesSample(),
+        roles: rolesSample(),
+        diagnostics: diagnostics({ Store: { FailedEntry: true, Error: 'The data file is locked.' } }),
+        responses: [['GET', BASE + 'Audit', { Items: [], TotalRecordCount: 0 }]]
+    });
+    const banners = env.root.textContent;
+    assert.ok(banners.includes('Access Roles couldn\'t read the state of its data (The data file is locked.), so roles and assignments can\'t be changed until it can.'), banners);
+
+    const libraries = await openTab(env, 'Libraries');
+    assert.equal(libraryCard(libraries, OLDKIDS).querySelector('[data-action="purge"]').disabled, true);
+    assert.equal(libraryCard(libraries, ANIME).querySelector('[data-action="grant-again"]').disabled, true);
+
+    for (const tab of ['Data', 'Diagnostics']) {
+        const panel = await openTab(env, tab);
+        const rows = all(panel, 'tr').filter((tr) => tr.querySelector('th') && tr.querySelector('td'))
+            .map((tr) => tr.querySelector('th').textContent + '=' + tr.querySelector('td').textContent);
+        assert.ok(rows.includes('Status=Couldn\'t be read (The data file is locked.). Roles and assignments can\'t be changed until it can.'), tab + ': ' + rows.join(' | '));
+        assert.ok(rows.includes('Schema=Not known'), tab + ': ' + rows.join(' | '));
+    }
+});
+
+test('the parts Diagnostics couldn\'t read other than the data file\'s: a banner names them, each table says "Couldn\'t be read", and nothing reads "undefined"', { skip }, async () => {
+    const failed = (what) => ({ FailedEntry: true, Error: 'The ' + what + ' threw.' });
+    const env = await start({
+        libraries: librariesSample(),
+        roles: rolesSample(),
+        diagnostics: diagnostics({ Records: failed('records'), Enforcement: failed('enforcement'), LibrarySync: failed('sync'), ActionManifest: failed('manifest'), ServerUsers: failed('users'), RuleTable: failed('rule table'), Audit: failed('audit') }),
+        responses: [['GET', BASE + 'Audit', { Items: [], TotalRecordCount: 0 }]]
+    });
+    const alerts = all(env.root, '[role="alert"]').map((b) => b.textContent);
+    assert.ok(alerts.includes('Access Roles couldn\'t read part of its status: the record counts (The records threw.), the enforcement state (The enforcement threw.), the library sync (The sync threw.), the server users (The users threw.), the Jellyfin API actions (The manifest threw.), the rule table (The rule table threw.), the audit log (The audit threw.). What the page shows of it isn\'t known. Reload the page; if it stays like this, the server log has the details.'), alerts.join(' | '));
+    assert.ok(!alerts.some((a) => a.includes('paused')), 'a sync that couldn\'t be read isn\'t a paused one: ' + alerts.join(' | '));
+
+    const overview = await openTab(env, 'Overview');
+    assert.ok(!/undefined|\[object Object\]|NaN/.test(overview.textContent), overview.textContent);
+    assert.ok(overview.textContent.includes('Library sync: not reported'), overview.textContent);
+
+    const panel = await openTab(env, 'Diagnostics');
+    assert.ok(!/undefined|\[object Object\]|NaN/.test(panel.querySelector('#AccessRolesStatus').textContent + panel.querySelector('#AccessRolesDiagnosticsMore').textContent));
+    const rows = all(panel, 'tr').filter((tr) => tr.querySelector('th') && tr.querySelector('td'))
+        .map((tr) => tr.querySelector('th').textContent + '=' + tr.querySelector('td').textContent);
+    for (const row of ['Enforcement=Couldn\'t be read (The enforcement threw.).', 'Records=Couldn\'t be read (The records threw.).', 'Problem=Couldn\'t be read (The sync threw.).',
+        'Problem=Couldn\'t be read (The manifest threw.).', 'Problem=Couldn\'t be read (The users threw.).', 'Problem=Couldn\'t be read (The rule table threw.).', 'Status=Loaded']) {
+        assert.ok(rows.includes(row), row + ' in ' + rows.join(' | '));
+    }
+
+    assert.ok(!rows.some((r) => r.startsWith('Settings locks=')), 'no "Off (unknown)" for enforcement that couldn\'t be read');
+    // The whole document still has what couldn't be read.
+    assert.ok(panel.querySelector('#AccessRolesDiagnosticsRaw').textContent.includes('"Error": "The sync threw."'));
+    // The data file was read and is writable: roles can still be changed.
+    const roles = await openTab(env, 'Roles');
+    assert.equal(byText(roles, 'button', 'New role').disabled, false);
+});
+
+test('a status that couldn\'t be loaded leaves the controls that change the data off, and they come back when it loads again', { skip }, async () => {
+    const env = await start({
+        libraries: librariesSample(),
+        roles: rolesSample(),
+        responses: [['GET', BASE + 'Diagnostics', problem(500, undefined, 'The status failed.'), 500], ['GET', BASE + 'Audit', { Items: [], TotalRecordCount: 0 }]]
+    });
+    assert.ok(all(env.root, '[role="alert"]').some((b) => b.textContent.includes('The status couldn\'t be loaded')));
+    let roles = await openTab(env, 'Roles');
+    assert.equal(byText(roles, 'button', 'New role').disabled, true);
+    let libraries = await openTab(env, 'Libraries');
+    assert.equal(libraryCard(libraries, OLDKIDS).querySelector('[data-action="purge"]').disabled, true);
+    const diagnosticsPanel = await openTab(env, 'Diagnostics');
+    assert.equal(diagnosticsPanel.querySelector('#AccessRolesRemap').disabled, true);
+    assert.equal(diagnosticsPanel.querySelector('#AccessRolesApplyPolicy').disabled, true);
+    // Run maintenance now and Export don't need the status; the import's check waits for it, and the Data tab says so.
+    assert.equal(diagnosticsPanel.querySelector('#AccessRolesRunMaintenance').disabled, false);
+    let data = await openTab(env, 'Data');
+    assert.equal(data.querySelector('#AccessRolesDataExport').disabled, false);
+    assert.equal(data.querySelector('#AccessRolesImportCheck').disabled, true);
+    assert.ok(data.querySelector('#AccessRolesDataLoading').textContent.includes('nothing can be imported until it is. Refresh on the Overview tab to try again'));
+    const overview = await openTab(env, 'Overview');
+    assert.ok(overview.querySelector('#AccessRolesLoading').textContent.includes('Refresh to try again'));
+    assert.equal(overview.querySelector('#AccessRolesRefresh').disabled, false);
+
+    env.page.respond('GET', BASE + 'Diagnostics', diagnostics());
+    await click(env.page, diagnosticsPanel.querySelector('#AccessRolesDiagnosticsRefresh'));
+    assert.ok(!all(env.root, '[role="alert"]').some((b) => b.textContent.includes('The status couldn\'t be loaded')));
+    roles = await openTab(env, 'Roles');
+    assert.equal(byText(roles, 'button', 'New role').disabled, false);
+    libraries = await openTab(env, 'Libraries');
+    assert.equal(libraryCard(libraries, OLDKIDS).querySelector('[data-action="purge"]').disabled, false);
+    data = await openTab(env, 'Data');
+    assert.equal(data.querySelector('#AccessRolesImportCheck').disabled, false);
+
+    // A status that fails again after one was read (the view shown again) with the focus on Check the file: the check
+    // is off again and the focus goes to the Data tab, not to the body.
+    env.page.respond('GET', BASE + 'Diagnostics', problem(500, undefined, 'The status failed.'), 500);
+    data.querySelector('#AccessRolesImportCheck').focus();
+    const realNow = Date.now;
+    Date.now = () => realNow() + 5000;
+    try {
+        env.page.dispatch(env.view, 'viewshow');
+        await env.page.flush();
+    } finally {
+        Date.now = realNow;
+    }
+
+    assert.equal(data.querySelector('#AccessRolesImportCheck').disabled, true);
+    assert.equal(data.querySelector('#AccessRolesDataExport').disabled, false);
+    assert.equal(env.page.document.activeElement, tab(env, 'Data'), 'the focus is on ' + focusName(env.page));
+});
+
 test('1.0.1, the purge finding: Remove references names the All except… roles and the Remove lists that keep leaving the library out, and with only those left there is nothing to remove', { skip }, async () => {
     const NOKIDS = 'b0000000000000000000000000000003';
     const list = librariesSample();
@@ -1904,6 +2062,14 @@ test('the Audit tab: the first page when shown, Load more, the blocked requests 
     await openTab(env, 'Overview');
     await openTab(env, 'Audit');
     assert.equal(requests(env.page, 'GET', BASE + 'Audit').length, 2);
+});
+
+test('the Audit tab: an empty detail reads "none", and a detail with parts reads as its parts', { skip }, async () => {
+    const env = await start();
+    auditServer(env.page, [auditLine(3, 'LibraryPurged', { TargetName: 'Films', Details: { LibraryId: MOVIES, RolesChanged: [], UsersChanged: null, LedgerEntriesChanged: 0, ExclusionsKept: { Roles: [], Users: ['Anna'] } } })]);
+    const panel = await openTab(env, 'Audit');
+    const details = all(panel.querySelector('.jfar-page-audit-entry[data-seq="3"]'), 'li').map((li) => li.textContent);
+    assert.deepEqual(details, ['LibraryId: ' + MOVIES, 'RolesChanged: none', 'UsersChanged: none', 'LedgerEntriesChanged: 0', 'ExclusionsKept: Roles: none; Users: Anna']);
 });
 
 test('the Audit tab: the filters as the query (a joined rule as its name), a range that ends before it starts, and a late answer dropped', { skip }, async () => {
@@ -2042,7 +2208,7 @@ test('the Settings tab: only what changed goes to the dry run, the changes and w
     assert.equal(requests(env.page, 'GET', BASE + 'Settings').length, 1);
     const hardening = setting(panel, 'LibraryHardening');
     assert.equal(hardening.value, 'Strict', 'a stored Strict is shown as it is');
-    assert.ok(all(hardening, 'option').some((o) => o.textContent.startsWith('Strict (stored; arrives in 1.1')));
+    assert.ok(all(hardening, 'option').some((o) => o.textContent.startsWith('Strict (stored; not available')));
     // 1.0.2: the restart box claims only the restart; Jellyfin itself keeps the shutdown for administrators.
     const restart = setting(panel, 'BlockNonAdminRestart').parentNode.textContent;
     assert.ok(restart.startsWith('Only administrators can restart the server'), restart);
@@ -2429,13 +2595,18 @@ test('the emergency stop at the start: a 503 naming it shows only the inert view
     const both = await start({ responses: [['GET', BASE + 'Diagnostics', stop(true, true), 503]] });
     const view = both.root.querySelector('#AccessRolesInert');
     assert.ok(view, 'the inert view');
-    // What stays as last written, that an inert uninstall puts nothing back, and the README's
-    // headings that exist.
+    // What stays as last written, that an inert uninstall puts nothing back, and the README's headings, which exist there.
     const leftBehind = both.root.querySelector('#AccessRolesInertLeftBehind').textContent;
     assert.ok(leftBehind.includes('native preference access its optional mirror turned off and the library access'), leftBehind);
     assert.ok(leftBehind.includes('Uninstalling it while it is inert puts nothing back'), leftBehind);
-    assert.ok(view.textContent.includes('"Lockout and recovery": "The emergency stop"'), view.textContent);
-    assert.ok(view.textContent.includes('"Recovery after the plugin folder was deleted with the mirror on"'));
+    assert.ok(leftBehind.includes('the Access Roles README says ("Lockout and recovery")'), leftBehind);
+    assert.ok(view.textContent.includes('the Access Roles README, "Lockout and recovery": "Stopping Access Roles in an emergency"'), view.textContent);
+    assert.ok(view.textContent.includes('"If Access Roles was deleted with preference access still off"'));
+    assert.ok(!view.textContent.includes('DEVELOPMENT.md'), view.textContent);
+    const readme = fs.readFileSync(new URL('../../../README.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    for (const heading of ['## Lockout and recovery', '### Stopping Access Roles in an emergency', '### If Access Roles was deleted with preference access still off']) {
+        assert.ok(readme.includes('\n' + heading + '\n'), heading);
+    }
     assert.ok(!view.textContent.includes('"Emergency stop"'));
     assert.ok(both.root.querySelector('#AccessRolesInertSafeMode').textContent.includes('/srv/jellyfin/data/accessroles/SAFE-MODE'));
     assert.ok(both.root.querySelector('#AccessRolesInertDisabled').textContent.includes('Jellyfin.Plugin.AccessRoles.xml'));
@@ -2613,7 +2784,7 @@ test('the Data tab: the snapshots listed when shown, Restore previews its dry ru
     const panel = await openTab(env, 'Data');
     const items = all(panel, '#AccessRolesSnapshots li').map((li) => li.textContent);
     assert.equal(items.length, 2);
-    assert.ok(items[1].includes('before import'), items[1]);
+    assert.ok(items[1].includes('before an import'), items[1]);
 
     await click(env.page, panel.querySelector('button[data-snapshot="accessroles-20261031-020000.json"]'));
     const dialog = topDialog(env.page);

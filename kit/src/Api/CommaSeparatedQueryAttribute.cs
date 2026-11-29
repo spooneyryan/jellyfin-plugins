@@ -19,7 +19,7 @@ namespace Jellyfin.Plugin.Kit.Api;
 /// Put it on a property of a <c>[FromQuery]</c> model, or on a parameter, typed as an array or a generic list of an enum or
 /// of <see cref="Guid"/> (<c>IReadOnlyList&lt;T&gt;</c> gets an array). The binding source stays the query, so ASP.NET Core's
 /// API explorer, and so Jellyfin's OpenAPI document, list it as a query parameter of the element's array type. Left out,
-/// the list is unbound (<c>null</c>). GUID lists since Bookmarks' clips (<c>GET /Bookmarks/Clips/Status?ids=</c>).
+/// the list is unbound (<c>null</c>). Bookmarks' clips use it for a list of GUIDs (<c>GET /Bookmarks/Clips/Status?ids=</c>).
 /// </remarks>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false)]
 internal sealed class CommaSeparatedQueryAttribute : Attribute, IBinderTypeProviderMetadata

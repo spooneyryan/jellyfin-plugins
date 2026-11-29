@@ -13,11 +13,11 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// auto-collections share it, so a broken set neither vanishes nor counts twice.
 /// </summary>
 /// <remarks>
-/// <para>Jellyfin 10.11.5 stores a set as a <c>PrimaryVersionId</c> on each secondary (the primary's id, "N" format) and the
-/// primary's <c>LinkedAlternateVersions</c> (<c>LinkedChild { Path, ItemId }</c>, <c>Video.cs:43-49</c>). Nothing keeps the
-/// two sides in step: deleting a primary leaves orphaned secondaries, and native "Group versions" folds a secondary's own
+/// <para>Jellyfin stores a set as a <c>PrimaryVersionId</c> on each secondary (the primary's id: "N"-format text on 10.11, a GUID on 12) and the
+/// primary's <c>LinkedAlternateVersions</c> (<c>LinkedChild</c> entries with an <c>ItemId</c> or a path). Nothing keeps the
+/// two sides fully in step: on 10.11 deleting a primary leaves orphaned secondaries (12 promotes one of them in <c>LibraryManager.DeleteItem</c>), and on both lines native "Group versions" folds a secondary's own
 /// linked items into the new primary's list but leaves their pointer on the old primary, a chain
-/// (<c>VideosController.cs:220-247</c>).</para>
+/// (<c>VideosController.MergeVersions</c>).</para>
 /// <para>Pure: the library is reached only through the delegates, so an index can pass its own lookup
 /// and fall back to <see cref="LibraryLookup"/> for items outside it.</para>
 /// </remarks>
@@ -79,7 +79,7 @@ internal static class VersionSets
     /// <param name="eligible">Tells which of the given roots are eligible: inside the caller's allowed libraries and, with a
     /// user, visible to that user. Called once, with every root that isn't a match, never with an empty list;
     /// <see cref="LibraryAccess.EligibleIds"/> answers it with one scoped <c>ItemIds</c> + <c>TopParentIds</c> query. Never
-    /// <c>GetItemById&lt;T&gt;(id, null)</c>, which checks nothing without a user (<c>LibraryManager.cs:3361-3372</c>).</param>
+    /// <c>GetItemById&lt;T&gt;(id, null)</c>, which checks nothing without a user (<c>LibraryManager.GetItemById</c>, on 10.11 and 12).</param>
     /// <param name="lookup">Finds items outside the matches, as for <see cref="Group"/>.</param>
     /// <param name="findByPath">Finds the item at a link's path, as for <see cref="Group"/>.</param>
     /// <returns>One representative per set, in the order of each set's first match.</returns>
@@ -123,7 +123,7 @@ internal static class VersionSets
 
     /// <summary>
     /// A lookup for <see cref="Group"/> over the library: <c>GetItemById</c> (the cache-backed lookup without a user; the
-    /// empty GUID is never passed, since 10.11.5 throws for it), projected with <see cref="VersionMember.From"/>.
+    /// empty GUID is never passed, since core throws for it), projected with <see cref="VersionMember.From"/>.
     /// </summary>
     /// <param name="library">The library manager.</param>
     /// <returns>The lookup.</returns>
@@ -135,8 +135,8 @@ internal static class VersionSets
 
     /// <summary>
     /// A path lookup for <see cref="Group"/> over the library, as <c>BaseItem.FindLinkedChild</c> does it: a relative path
-    /// is made absolute against the root's folder, then <c>FindByPath</c>; a blank path finds nothing (10.11.5's
-    /// <c>FindByPath</c> has no path filter for one, <c>BaseItemRepository.cs:1788</c>).
+    /// is made absolute against the root's folder, then <c>FindByPath</c>; a blank path finds nothing (core's
+    /// <c>FindByPath</c> has no path filter for one, on 10.11 and 12).
     /// </summary>
     /// <param name="library">The library manager.</param>
     /// <returns>The path lookup.</returns>

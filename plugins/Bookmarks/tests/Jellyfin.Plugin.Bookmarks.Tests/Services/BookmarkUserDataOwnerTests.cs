@@ -354,7 +354,6 @@ public sealed partial class BookmarkUserDataOwnerTests : IDisposable
             new BackgroundWriteGate(_store, NullLogger<BackgroundWriteGate>.Instance),
             ClipFileSupport.Ops(_store),
             () => _clips.Object,
-            Snapshots,
             _logger,
             _clock);
         var marks = new KitUserMarks(_directory.Combine("bookmarks", KitUsersDocument.FileName), _logger, _clock);

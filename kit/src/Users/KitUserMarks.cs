@@ -199,7 +199,7 @@ internal sealed class KitUserMarks : IDisposable
     /// failed.</exception>
     public async Task<(StoreRecoveryResult Recovery, int MarksKept)> StartEmptyAsync(CancellationToken cancellationToken)
     {
-        var recovery = await _store.RecoverAsync(_store.SnapshotDirectory, null, startEmpty: true, cancellationToken).ConfigureAwait(false);
+        var recovery = await _store.RecoverAsync(null, startEmpty: true, cancellationToken).ConfigureAwait(false);
         var fallback = Interlocked.Exchange(ref _fallback, null);
         Interlocked.Exchange(ref _troubleLogged, 0);
         var kept = 0;
@@ -225,8 +225,8 @@ internal sealed class KitUserMarks : IDisposable
     /// marks of other ids are removed (the id is known again, or has no records left) where <paramref name="canUnmark"/>
     /// allows it. Marks of users Jellyfin reported deleted (<see cref="OrphanMarkSource.Deleted"/>,
     /// <see cref="OrphanMarkSource.PolicyApplied"/>) are kept while the server doesn't know their id: their records may come
-    /// back with a restored snapshot or an import, and must never be remapped to a new user of the same name. Since User
-    /// Ratings 1.0.1 every mark of an id <paramref name="isServerUser"/> knows goes, whatever made it, a pending policy
+    /// back with a restored snapshot or an import, and must never be remapped to a new user of the same name. Every
+    /// mark of an id <paramref name="isServerUser"/> knows goes, whatever made it, a pending policy
     /// among it: the user is back (Jellyfin's database restored with them in it), so the mark is done.
     /// </summary>
     /// <param name="ids">The unknown ids that own records now.</param>

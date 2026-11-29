@@ -312,8 +312,8 @@ public abstract class StoreConformanceTests : IDisposable
     public async Task CorruptFile_WithoutABackupOrSnapshots_IsReadOnly_AndLeftInPlace_UntilAnAdminStartsEmpty()
     {
         // The store never starts empty on its own where data may be
-        // lost, the SQLite database's rule. Until Bookmarks 1.2 this was the old RecoveredEmpty: the file moved aside,
-        // and an empty store that the next write made the data.
+        // lost, the SQLite database's rule: the file is not moved aside, and no empty store becomes the data at the next
+        // write.
         var content = "\0\0\0"u8.ToArray();
         WriteFile(content);
         var logger = new ListLogger();
@@ -372,7 +372,7 @@ public abstract class StoreConformanceTests : IDisposable
     [Fact]
     public void CorruptFile_WithACorruptBackup_AndNoSnapshots_IsReadOnly_AndLeavesBoth()
     {
-        // Until Bookmarks 1.2: the old RecoveredEmpty, the .bak left in place for the second write to overwrite.
+        // Both stay where they are; the store is read-only, so no write overwrites the .bak.
         WriteFile("[]"u8.ToArray());
         File.WriteAllText(BackupFile, "garbage");
 
@@ -937,7 +937,7 @@ public abstract class StoreConformanceTests : IDisposable
     [Fact]
     public async Task RestoringASnapshotTakenAfterTheDataWasLost_KeepsTheEarlierOnesProtected()
     {
-        // Only a snapshot taken before the store started empty (since Bookmarks 1.2: was restored at load from an
+        // Only a snapshot taken before the store started empty (or was restored at load from an
         // unreadable file) brings the data back. Restoring a later one (a daily one, or a pre-operation one) must leave the
         // last good copies protected from rotation.
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 9, 29, 3, 10, 0, TimeSpan.Zero));
@@ -1444,7 +1444,7 @@ public abstract class StoreConformanceTests : IDisposable
         AssertKept(store, earlier);
         Assert.Single(logger.At(LogLevel.Warning), e => e.Message.Contains("are kept until one of them is restored or " + Subject.StoreFileName + ".keep-snapshots is deleted", StringComparison.Ordinal) && e.Message.Contains("started empty", StringComparison.Ordinal));
 
-        // An admin's restore of a kept one ends the protection: the pre-operation snapshots rotate as before.
+        // An admin's restore of a kept one ends the protection: the pre-operation snapshots rotate as usual.
         await store.RestoreSnapshotAsync(SnapshotDirectory, Path.GetFileName(earlier[^1].Path), Ct);
         Assert.Null(store.KeepSnapshotsBeforeUtc);
         await store.PreOpSnapshotAsync(SnapshotDirectory, SnapshotOperations.Other, Ct);
@@ -1744,8 +1744,8 @@ public abstract class StoreConformanceTests : IDisposable
     [Fact]
     public async Task CorruptFile_WithoutABackup_IsMovedAside_AndRestoredFromTheNewestSnapshot_AndNoSnapshotRotatesOut()
     {
-        // An unreadable file is restored from its snapshots as a missing one is (until Bookmarks 1.2:
-        // the old RecoveredEmpty with the snapshots kept), the SQLite database's way with a damaged file.
+        // An unreadable file is restored from its snapshots as a missing one is,
+        // the SQLite database's way with a damaged file.
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 10, 1, 3, 10, 0, TimeSpan.Zero));
         var earlier = await TakeDailySnapshotsAsync(clock);
         WriteFile("{ \"Version\": 1, not json"u8.ToArray());
@@ -2001,7 +2001,7 @@ public abstract class StoreConformanceTests : IDisposable
         Assert.Equal(newerFile, await File.ReadAllBytesAsync(StoreFile, Ct));
     }
 
-    // ---- The hardening: the kept snapshots recorded by name, a file put back while the server runs, a move that
+    // ---- Kept snapshots recorded by name, a file put back while the server runs, a move that
     // fails, a stale .bak
 
     [Fact]
@@ -2099,8 +2099,8 @@ public abstract class StoreConformanceTests : IDisposable
         using var store = Open(new StoreOpenOptions(Time: clock));
         Assert.Equal(StoreStatus.RestoredFromSnapshot, store.Status);
 
-        // Bookmarks 1.2.1: the marker's time, which only an earlier version reads, is at most a week ahead (it was 2099,
-        // which made an earlier version keep every snapshot after a downgrade); the 2099 one is kept by name all the same.
+        // The marker's time, which only an earlier plugin version reads, is at most a week ahead (not 2099,
+        // which would make an earlier version keep every snapshot after a downgrade); the 2099 one is kept by name all the same.
         Assert.Equal(clock.GetUtcNow().UtcDateTime + TimeSpan.FromDays(7), store.KeepSnapshotsBeforeUtc);
         for (var day = 0; day < 60; day++)
         {
@@ -2120,7 +2120,7 @@ public abstract class StoreConformanceTests : IDisposable
     [InlineData(true)]
     public async Task AMarkerOfAnEarlierVersion_KeepsTheSnapshotsDatedBeforeItsTime_RecordedByName_AndOnlyOneFromBeforeTheIncidentReleasesThem(bool withSince)
     {
-        // Bookmarks 1.1's marker is {KeepSnapshotsBeforeUtc, Reason}, the incident's time; an early 1.2 build's adds SinceUtc,
+        // The oldest marker shape is {KeepSnapshotsBeforeUtc, Reason}, the incident's time; the next adds SinceUtc,
         // the incident's time, and makes KeepSnapshotsBeforeUtc the newest snapshot's plus a second when that is later (a
         // clock behind then). Both kept every snapshot dated before KeepSnapshotsBeforeUtc. Read now: the ones there are
         // dated before it are recorded by name, once (its fields kept, for a downgrade), so the snapshots taken since rotate
@@ -2330,7 +2330,7 @@ public abstract class StoreConformanceTests : IDisposable
             Assert.Null(store.KeepSnapshotsBeforeUtc);
         }
 
-        // A .bak written after the newest snapshot, or one holding its data: as before, nothing kept.
+        // A .bak written after the newest snapshot, or one holding its data: again nothing kept.
         foreach (var sameData in new[] { false, true })
         {
             ResetDataDirectory();

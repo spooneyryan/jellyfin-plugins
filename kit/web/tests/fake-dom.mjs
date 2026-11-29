@@ -1,8 +1,8 @@
 // A small fake browser page for the kit's JavaScript tests (Node 22, node:test; no dependencies). It implements just the
 // DOM, events, timers and globals kit.js and plugin scripts use, inside a vm context:
-//   - nodes, elements, text, append/insertBefore/remove/replaceChildren, attributes, classList, textContent, focus,
-//     matches/closest, getClientRects (empty when detached or hidden by the class "hide") and scrollIntoView (recorded
-//     in page.scrolled);
+//   - nodes, elements, text, append/insertBefore/remove/replaceChildren (missing with the option noReplaceChildren),
+//     attributes, classList, textContent, focus, matches/closest, getClientRects (empty when detached or hidden by the
+//     class "hide") and scrollIntoView (recorded in page.scrolled);
 //   - querySelector(All) for compound selectors (tag, #id, .class, [attr], [attr="v"], :not(simple)) with descendant
 //     and child combinators and selector lists;
 //   - events with capture and bubble phases, CustomEvent, MutationObserver (childList, and attributes with an optional
@@ -243,7 +243,13 @@ class FakeNode extends FakeEventTarget {
         }
     }
 
-    replaceChildren(...nodes) {
+    // Missing (undefined) on a page made with createPage({ noReplaceChildren: true }): a browser before Chrome 86, as on
+    // many smart TVs.
+    get replaceChildren() {
+        return this.ownerDocument && this.ownerDocument._noReplaceChildren ? undefined : this._replaceChildren;
+    }
+
+    _replaceChildren(...nodes) {
         this.childNodes.slice().forEach((n) => this.removeChild(n));
         this.append(...nodes);
     }
@@ -700,6 +706,7 @@ export function createPage(options) {
     context.window = context;
     context.self = context;
     const document = new FakeDocument(context);
+    document._noReplaceChildren = !!options.noReplaceChildren;
     const windowTarget = new FakeEventTarget();
     document._windowTarget = windowTarget;
     context.document = document;
@@ -945,6 +952,52 @@ async function flushMicrotasks() {
     for (let i = 0; i < 20; i++) {
         await new Promise((resolve) => setImmediate(resolve));
     }
+}
+
+// A page of markup as fake DOM, for a plugin's Configuration/configPage.html: the element whose opening tag is
+// `<div id="<rootId>"`, with its elements, attributes and text, and without its style and script elements (a test runs
+// the inline script itself, with page.run) and comments. Entities in attributes and text are decoded; runs of white
+// space in text collapse to one space.
+const VOID_ELEMENTS = new Set(['input', 'br', 'img', 'meta', 'link', 'hr']);
+
+function decodeEntities(text) {
+    return text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' })[e]);
+}
+
+export function buildFromHtml(page, html, rootId) {
+    const start = html.indexOf('<div id="' + rootId + '"');
+    if (start < 0) {
+        throw new Error('fake-dom: no <div id="' + rootId + '"> in the markup');
+    }
+
+    const markup = html.substring(start, html.lastIndexOf('</body>'));
+    const root = page.element('div');
+    const stack = [root];
+    const tag = /<!--[\s\S]*?-->|<(style|script)\b[^>]*>[\s\S]*?<\/\1>|<\/([a-zA-Z0-9]+)\s*>|<([a-zA-Z0-9]+)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
+    let m;
+    while ((m = tag.exec(markup)) !== null) {
+        const parent = stack[stack.length - 1];
+        if (m[2]) {
+            if (stack.length > 1) {
+                stack.pop();
+            }
+        } else if (m[3]) {
+            const name = m[3].toLowerCase();
+            const node = page.document.createElement(name);
+            for (const a of (m[4] || '').matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+                node.setAttribute(a[1], decodeEntities(a[2] ?? a[3] ?? a[4] ?? ''));
+            }
+
+            parent.appendChild(node);
+            if (!VOID_ELEMENTS.has(name) && !m[5]) {
+                stack.push(node);
+            }
+        } else if (m[6] && m[6].trim()) {
+            parent.appendChild(page.document.createTextNode(decodeEntities(m[6].replace(/\s+/g, ' '))));
+        }
+    }
+
+    return root.firstElementChild;
 }
 
 // Plain JSON copy of a value from the page's realm, for deepStrictEqual.

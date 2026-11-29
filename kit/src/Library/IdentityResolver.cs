@@ -27,7 +27,7 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// same numbers under a series that shares one of the series' ids; (5) only when nothing Strong was found, the same
 /// kind, name and year (for episodes and seasons, the series name and the numbers), as Weak suggestions. Steps 1–3 are
 /// Exact and end the search.</para>
-/// <para><b>Paths.</b> A blank path is never looked up: 10.11.5's <c>FindByPath</c> puts no path filter on its query for
+/// <para><b>Paths.</b> A blank path is never looked up: <c>FindByPath</c> (10.11.5 and 12.4) puts no path filter on its query for
 /// one and answers with the newest item of the whole library. The item <c>FindByPath</c> returns (the newest at that path)
 /// counts only when it has the expected kind: the snapshot's, or for the journal's <c>NewPath</c> the line's <c>Kind</c>
 /// when given. A folder or an item of another kind at that path is ignored, and without an expected kind the step finds
@@ -42,14 +42,14 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// the search goes on, so a single Strong candidate elsewhere (the film itself, moved) still relinks, and when nothing
 /// Strong is found the result is <see cref="ResolveOutcome.Ambiguous"/> (<see cref="AmbiguousReason.ConflictingProviderIds"/>)
 /// with that item listed as a Weak candidate. An item without strong ids yet (just added, not scraped) contradicts
-/// nothing. Without the flag (Bookmarks, the policies of 1.1) Exact always relinks, as before.</para>
+/// nothing. Without the flag (Bookmarks' policies) Exact always relinks.</para>
 /// <para><b>Whose record.</b> Candidates are searched server-wide, without a user. A consumer whose records belong to a
 /// user (Bookmarks, User Ratings' own ratings) passes <c>isVisible</c> (<see cref="VisibleTo"/> for the owner): an item
 /// it rejects is treated as not found at every step, so the result never relinks to, lists or counts an item the owner
 /// can't see (the kit's privacy rule: a user's record holds only ids they stored while they had access). A pending
 /// relink has no item to check yet; see <see cref="ResolveResult.IsPending"/>.</para>
 /// <para>Virtual items (missing episodes) are never candidates. Nothing here writes; the consumer applies the result.
-/// <c>GetItemById(Guid.Empty)</c> throws in 10.11.5, so an empty id skips steps 1 and 2.</para>
+/// <c>GetItemById(Guid.Empty)</c> throws (10.11.5 and 12.4), so an empty id skips steps 1 and 2.</para>
 /// </remarks>
 internal sealed class IdentityResolver
 {

@@ -137,7 +137,7 @@ function drawTimeline(container, entry) {
     }
 
     layer.setAttribute('data-key', key);
-    layer.replaceChildren.apply(layer, key ? timelineMarks(entry) : []);
+    kit.clear(layer).append(...(key ? timelineMarks(entry) : []));
 }
 
 // A scanner (90-main.js): the marks on the position slider of every shown player view (the web client may keep several,

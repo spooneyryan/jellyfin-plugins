@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Smart Search's differential check against a running sandbox: generated queries over every field and operator that
 // GET /SmartSearch/Fields lists, run through POST /SmartSearch/Search for each user and compared with core's own
-// /Items for the same user, evaluated here in memory with the plugin's documented semantics (folded text, ratings as
+// /Items for the same user, evaluated here in memory with the plugin's documented semantics (text folded as the
+// server's Jellyfin version folds it: 10.11 and 12 differ, see fold below; ratings as
 // stored floats, whole days in the server's zone, runtime as the web client rounds it, no play record as unplayed, a
 // rule false on kinds its field doesn't apply to). For the administrator each query also runs with ForceResidual
 // (the scope alone pushed down, every rule checked in memory), so the pushdown is compared with the database it runs
@@ -22,12 +23,14 @@
 //
 // The queries: one for each field, operator and value form (Bool fields both ways, Title with and without the original
 // title, three values for each text operator and two for each number and date operator), then --queries random ones
-// (one to three rules, nested Any and negated groups, a library scope, a sort).
+// (one to three rules, nested Any and negated groups, a library scope, a sort). A field whose values are references the
+// oracle doesn't model gets no rule at all: People (a person and a role, which the server resolves to the items they are
+// credited on) is not covered by this probe. The result's "leftOut" and the line printed after it name such fields.
 // Values come from the users' items (exact values, their boundaries, case and accent variants) and from values no item
 // has. Each query runs as admin, viewer and viewer2; an administrator-only field must be 403 for the others. A result
 // must equal what /Items shows that user (by id); the count must be no less than the results; the forced Residual run
-// must find the same. It prints one JSON result (pass, counts, paths, coverage, every difference with the query) and
-// exits 0 when there is no difference, no refusal and no invalid query.
+// must find the same. It prints one JSON result (pass, counts, paths, coverage, every difference with the query), then
+// one line naming the fields left out, and exits 0 when there is no difference, no refusal and no invalid query.
 
 import { argValue, finish, guid, openSandbox, USERS } from './smartsearch-probe-common.mjs';
 
@@ -73,11 +76,28 @@ const some = (list, max) => {
 
 // ------------------------------------------------------------------------------------------------ the oracle
 
-// Text folded as Jellyfin's CleanName folds it: accents removed (including the letters Unicode doesn't decompose) and
-// lower case. Lone surrogates and U+FFFD are dropped first, as core does.
-const LETTERS = { 'ł': 'l', 'Ł': 'L', 'ø': 'o', 'Ø': 'O', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe', 'Œ': 'OE', 'ß': 'ss', 'đ': 'd', 'Đ': 'D', 'ð': 'd', 'Ð': 'D', 'þ': 'th', 'Þ': 'TH', 'ı': 'i' };
-const fold = (s) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|�/g, '')
-    .normalize('NFD').replace(/\p{Mn}/gu, '').replace(/[łŁøØæÆœŒßđĐðÐþÞı]/g, (c) => LETTERS[c]).normalize('NFC').toLowerCase();
+// Text folded as core folds CleanName and CleanValue, and the plugin with it (RuleValues.Fold). First, on both lines,
+// core's RemoveDiacritics then lower case: lone surrogates and U+FFFD dropped, accents removed, and of the letters
+// Unicode doesn't decompose only those the Diacritics library maps, in the case it maps them. Æ, Œ, ß, Ð, ð, Þ and þ
+// stay as they are, so "Ærø" folds to "æro" while "ærø" folds to "aero" (neither finds the other, in core's /Items as in
+// the plugin); Ø becomes O in Diacritics 4.1.8 (Jellyfin 12) and stays Ø in 4.0.17 (10.11). Then, on Jellyfin 12 only,
+// core's GetCleanValue: every UTF-16 unit that isn't a letter, digit or white space (.NET's \s) becomes a space, white
+// space collapses to one space, and the ends are trimmed ("Sci-Fi" is "sci fi", "[Rec]" is "rec"); text left with
+// nothing keeps the first fold, as the plugin does, so "[" is still "[". The server's major version is read first.
+let jellyfinMajor = 12;
+const LETTERS = { 'ł': 'l', 'Ł': 'L', 'ø': 'o', 'Ø': 'O', 'æ': 'ae', 'œ': 'oe', 'đ': 'd', 'Đ': 'D', 'ı': 'i' };
+const removeDiacritics = (s) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|�/g, '')
+    .normalize('NFD').replace(/\p{Mn}/gu, '').replace(/[łŁøØæœđĐı]/g, (c) => (c === 'Ø' && jellyfinMajor < 12 ? c : LETTERS[c])).normalize('NFC');
+const NET_SPACE = '\\f\\n\\r\\t\\v\\u0085\\p{Z}';
+const NOT_CLEAN = new RegExp(`[\\u{10000}-\\u{10FFFF}]|[^\\p{L}\\p{N}${NET_SPACE}]`, 'gu');
+const SPACES = new RegExp(`[${NET_SPACE}]+`, 'gu');
+const fold = (s) => {
+    const folded = removeDiacritics(s).toLowerCase();
+    if (jellyfinMajor < 12) return folded;
+    // A character outside the BMP is two UTF-16 units to .NET's regex, neither a letter: one space after collapsing.
+    const clean = folded.replace(NOT_CLEAN, ' ').replace(SPACES, ' ').replace(new RegExp(`^[${NET_SPACE}]+|[${NET_SPACE}]+$`, 'gu'), '');
+    return clean === '' ? folded : clean;
+};
 const blank = (s) => s === null || s === undefined || /^\s*$/.test(s);
 const upper = (s) => s.toUpperCase();
 
@@ -524,9 +544,15 @@ function scopeFor(kinds, allowed, voc) {
 const SORTS = ['SortName', 'ProductionYear', 'DateCreated', 'CommunityRating', 'DatePlayed', 'PlayCount', 'Random'];
 const sortFor = (sortKeys) => (chance(0.3) ? [{ Key: pick(SORTS.filter((s) => sortKeys.includes(s))), Order: pick(['Ascending', 'Descending']) }] : []);
 
+// Fields whose values are references the oracle models; every other reference field (People: a person and a role,
+// resolved by the server to the items they are credited on) gets no rule, and the output names it.
+const MODELLED_REFERENCES = new Set(['Series']);
+const leftOut = (catalog) => catalog.Fields.filter((f) => f.ElementKind === 'Reference' && !MODELLED_REFERENCES.has(f.Id)).map((f) => f.Id);
+
 function generate(catalog, voc) {
     const allowed = catalog.ItemKinds;
-    const fields = catalog.Fields.filter((f) => f.Available !== false);
+    const skipped = new Set(leftOut(catalog));
+    const fields = catalog.Fields.filter((f) => f.Available !== false && !skipped.has(f.Id));
     const queries = [];
     // Every field, operator and value form.
     for (const field of fields) {
@@ -573,12 +599,17 @@ const rulesOf = (node) => (node.Children ? node.Children.flatMap(rulesOf) : [nod
 // ------------------------------------------------------------------------------------------------ main
 
 async function main() {
-    const result = { pass: false, sandbox: sb.name, seed: opts.seed, users: USERS, setup: {}, queries: 0, runs: 0, forcedRuns: 0, paths: {}, expected: { none: 0, some: 0 }, coverage: {}, differences: [], refusals: [], invalid: [], unmodelled: [], notes: [] };
+    const result = { pass: false, sandbox: sb.name, seed: opts.seed, users: USERS, setup: {}, queries: 0, runs: 0, forcedRuns: 0, paths: {}, expected: { none: 0, some: 0 }, coverage: {}, differences: [], refusals: [], invalid: [], unmodelled: [], leftOut: [], notes: [] };
     let failure = null;
     try {
         if (await sb.restoreRestricted()) result.notes.push('a killed run had left viewer2 restricted: its policy was put back first');
+        const version = String((await sb.ok('admin', 'GET', '/System/Info/Public')).Version || '');
+        jellyfinMajor = Number.parseInt(version, 10);
+        if (!(jellyfinMajor >= 10)) throw new Error(`the server's version "${version}" can't be read`);
+        result.jellyfin = version;
         const fieldsAdmin = await sb.ok('admin', 'GET', '/SmartSearch/Fields');
         const catalog = fieldsAdmin;
+        result.leftOut = leftOut(catalog);
         const fields = new Map(catalog.Fields.map((f) => [f.Id, f]));
         const adminOnly = new Set(catalog.Fields.filter((f) => f.AdminOnly).map((f) => f.Id));
         ratingScores = new Map((await sb.ok('admin', 'GET', '/Localization/ParentalRatings')).filter((r) => r.RatingScore).map((r) => [r.Name.toUpperCase(), { score: r.RatingScore.score, sub: r.RatingScore.subScore ?? 0 }]));
@@ -644,7 +675,7 @@ async function main() {
             }
         }
         result.coverage = Object.fromEntries([...coverage].sort().map(([k, v]) => [k, [...v].sort()]));
-        const notCovered = catalog.Fields.flatMap((f) => f.Operators.filter((op) => !(coverage.get(f.Id) || new Set()).has(op)).map((op) => `${f.Id} ${op}`));
+        const notCovered = catalog.Fields.filter((f) => !result.leftOut.includes(f.Id)).flatMap((f) => f.Operators.filter((op) => !(coverage.get(f.Id) || new Set()).has(op)).map((op) => `${f.Id} ${op}`));
         if (notCovered.length) result.notes.push({ notCovered });
     } catch (error) {
         failure = String(error && error.stack ? error.stack : error);
@@ -657,8 +688,8 @@ async function main() {
     }
     if (failure) result.error = failure;
     result.pass = !failure && result.differences.length === 0 && result.refusals.length === 0 && result.invalid.length === 0 && result.unmodelled.length === 0;
-    result.summary = { queries: result.queries, runs: result.runs, forcedRuns: result.forcedRuns, expectedEmpty: result.expected.none, expectedSome: result.expected.some, differences: result.differences.length, refusals: result.refusals.length, invalid: result.invalid.length, unmodelled: result.unmodelled.length };
-    finish(result, opts.out);
+    result.summary = { queries: result.queries, runs: result.runs, forcedRuns: result.forcedRuns, expectedEmpty: result.expected.none, expectedSome: result.expected.some, differences: result.differences.length, refusals: result.refusals.length, invalid: result.invalid.length, unmodelled: result.unmodelled.length, leftOut: result.leftOut };
+    finish(result, opts.out, `Fields left out (no rule generated, not covered): ${result.leftOut.length ? result.leftOut.join(', ') : 'none'}`);
 }
 
 await main();

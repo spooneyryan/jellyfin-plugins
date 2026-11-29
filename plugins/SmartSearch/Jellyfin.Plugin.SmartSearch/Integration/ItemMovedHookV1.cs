@@ -5,7 +5,7 @@ namespace Jellyfin.Plugin.SmartSearch.Integration;
 
 /// <summary>
 /// The hook Library Maintenance calls right after it appends Committed lines to its move journal: Smart Search catches
-/// up with the journal at once instead of at its next start, so the items pinned to or excluded from auto-collections
+/// up with the journal at once instead of at its next start, so the items pinned to or excluded from dynamic collections
 /// follow their moved items, and the collections affected run again.
 /// </summary>
 /// <remarks>

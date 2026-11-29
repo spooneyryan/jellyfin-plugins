@@ -41,7 +41,7 @@ internal sealed record RelinkPolicy(bool AllowStrongRelink = true, Func<Identity
     /// contradict the snapshot's is refused: another film put at a removed film's path gets the same id
     /// back, and a record that names a title must not move onto it. The resolver goes on searching, and leaves the record
     /// <see cref="ResolveOutcome.Ambiguous"/> (<see cref="AmbiguousReason.ConflictingProviderIds"/>) when nothing Strong
-    /// is found. False by default, so the policies of 1.1 (Bookmarks) behave as before; User Ratings sets it.
+    /// is found. False by default (Bookmarks' policies); User Ratings sets it.
     /// </summary>
     public bool RefuseConflictingExact { get; init; }
 
@@ -55,8 +55,8 @@ internal sealed record RelinkPolicy(bool AllowStrongRelink = true, Func<Identity
     /// <param name="requireStoredRuntime">Whether a record without a stored runtime fails the check (its Strong
     /// candidate is then only suggested: <see cref="AmbiguousReason.FailedValidation"/>) instead of passing it. False
     /// by default, for records that never had a file of their own (a JE import that never attached); true for records
-    /// made on one file whose runtime isn't known (a Bookmarks 1.0 bookmark whose video was gone before 1.1 looked it
-    /// up).</param>
+    /// made on one file whose runtime isn't known (a bookmark whose video was gone before its runtime was
+    /// recorded).</param>
     /// <returns>The policy.</returns>
     public static RelinkPolicy RuntimeWithin(double tolerance = DefaultRuntimeTolerance, TimeSpan? cap = null, bool requireStoredRuntime = false)
     {

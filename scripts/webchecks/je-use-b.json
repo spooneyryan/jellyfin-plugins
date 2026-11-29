@@ -7,7 +7,7 @@
     { "name": "the Bookmarks script ran", "waitFor": "!!window.__jfkit && !!window.__jfkit.jfbm && !!window.ApiClient && !!ApiClient.getCurrentUserId()" },
     { "name": "the server: the checklist complete, Use B offered", "eval": "(e => ({ complete: e.Overlap.Complete, canUseB: e.Overlap.CanUseB, note: e.Overlap.UseBNote, jeKey: e.Shortcuts.BookmarkCurrentTime }))((await ApiClient.getJSON(ApiClient.getUrl('Bookmarks/Admin/Diagnostics'))).JellyfinEnhanced)", "save": "server", "full": true },
     { "name": "complete, B durably free", "assert": "__vars.server.complete === true && __vars.server.canUseB === true && __vars.server.note === null && ['B', 'b', ''].indexOf(__vars.server.jeKey) < 0" },
-    { "name": "open Bookmarks' settings page", "goto": "/web/index.html#/configurationpage?name=Bookmarks" },
+    { "name": "open Bookmarks' settings page", "goto": "/web/index.html#/configurationpage?name=Bookmarks%20And%20Clips" },
     { "name": "the page and its Diagnostics loaded", "waitFor": "(() => { const p = document.querySelector('#BookmarksConfigPage:not(.hide)'); return !!p && p.querySelectorAll('#BookmarksJellyfinEnhancedChecklist li').length === 8; })()", "timeout": 20000 },
     { "name": "the Data tab", "click": "#BookmarksConfigPage:not(.hide) #BookmarksTabData" },
     { "name": "Use B for bookmarks shown and enabled", "waitFor": "(() => { const b = document.querySelector('#BookmarksConfigPage:not(.hide) #BookmarksUseB'); return !!b && b.getClientRects().length > 0 && !b.disabled && !document.querySelector('#BookmarksConfigPage:not(.hide) #BookmarksUseBRow').classList.contains('hide'); })()", "timeout": 10000 },

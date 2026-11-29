@@ -72,7 +72,7 @@ public sealed class AccessRolesLibraryDto
 
     /// <summary>
     /// Gets or sets a value indicating whether <c>POST Libraries/{id}/Purge</c> has something to remove, for a library the
-    /// server no longer lists (1.0.1): a grant of it (an <i>Only…</i> role, a user's <c>Add</c>, original access) or a
+    /// server no longer lists: a grant of it (an <i>Only…</i> role, a user's <c>Add</c>, original access) or a
     /// known library no exclusion names. One only exclusions name (an <i>All except…</i> role, a user's <c>Remove</c>) has
     /// nothing: they keep leaving it out. <c>false</c> for a library the server lists.
     /// </summary>

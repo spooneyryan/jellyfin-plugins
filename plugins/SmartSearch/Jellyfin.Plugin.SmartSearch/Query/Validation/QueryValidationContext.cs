@@ -7,7 +7,7 @@ namespace Jellyfin.Plugin.SmartSearch.Query.Validation;
 /// Who validates and under which settings.
 /// </summary>
 /// <param name="IsAdmin">Whether the caller is an administrator (decided with <c>CurrentUser.IsElevatedAsync</c>).</param>
-/// <param name="EnableRegex">The setting <c>EnableRegex</c>; off for now (<c>Matches</c> needs a query-level cancellation first).</param>
+/// <param name="EnableRegex">Whether <c>Matches</c> is allowed: <c>false</c> in every production caller, as no setting exists yet (see <c>QueryOperators.Dormant</c>); the tests set it.</param>
 /// <param name="AllowedItemKinds">The setting <c>AllowedItemKinds</c>; only the kinds of <see cref="QueryLimits"/> count.</param>
 internal sealed record QueryValidationContext(bool IsAdmin, bool EnableRegex, IReadOnlyCollection<BaseItemKind> AllowedItemKinds)
 {

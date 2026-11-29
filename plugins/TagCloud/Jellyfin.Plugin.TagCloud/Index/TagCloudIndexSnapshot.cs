@@ -34,7 +34,8 @@ internal sealed class TagCloudIndexSnapshot
         Words = words;
     }
 
-    /// <summary>Gets the generation.</summary>
+    /// <summary>Gets the generation. A viewer's kept list of visible titles is used only with the snapshot of its own
+    /// generation (Services/VisibilityMasks).</summary>
     public long Generation { get; }
 
     /// <summary>Gets when the index was last built in full.</summary>

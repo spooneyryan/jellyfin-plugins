@@ -1,4 +1,4 @@
-// The details page's Bookmarks and Clips rows (52-detail-rows.js, since 1.6.0 / 2.4.0) in the kit's fake page with the
+// The details page's Bookmarks and Clips rows (52-detail-rows.js) in the kit's fake page with the
 // built ClientScript. PageHostingTests runs it:
 //   KIT_CLIENT_SCRIPT=<file> KIT_PREFIX=jfbm node --test plugins/Bookmarks/tests/Jellyfin.Plugin.Bookmarks.Tests/Web/detail-rows.test.mjs
 // The cards' images (the trickplay tile as jellyfin-web's scrubber finds it, else the chapter image, else the artwork; a
@@ -169,7 +169,7 @@ test('a bookmark card shows the trickplay tile of its moment, cropped as jellyfi
     assert.equal(page.errors.length, 0, page.errors.join('\n'));
 });
 
-// Where the rows go: Bookmarks right after Cast & Crew (since 1.6.1 / 2.4.1), after Guest Stars when that comes right
+// Where the rows go: Bookmarks right after Cast & Crew, after Guest Stars when that comes right
 // under it; Clips right after Scenes; without Cast & Crew both after Scenes, as in 1.6.0 / 2.4.0, else at the end.
 const ROWS = { list: [bookmark('a', 5)], clips: [clip('c', 1, 3)], media: [{ Id: 'c', LibraryItemId: null, Artwork: [] }] };
 

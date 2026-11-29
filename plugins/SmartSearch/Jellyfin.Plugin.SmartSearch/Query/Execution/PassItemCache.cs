@@ -8,7 +8,7 @@ using MediaBrowser.Controller.Entities;
 namespace Jellyfin.Plugin.SmartSearch.Query.Execution;
 
 /// <summary>
-/// The candidates loaded during one pass over the auto-collections, shared by the definitions that read the same items
+/// The candidates loaded during one pass over the dynamic collections, shared by the definitions that read the same items
 /// the same way: the same user (or none), the same libraries and the same fields. An item the server didn't return for
 /// such a load is remembered as absent too. At most <see cref="MaxItems"/> entries are kept; past that, loads still work
 /// but nothing more is kept. It lives only as long as the pass, so a change in the library shows in the next one.

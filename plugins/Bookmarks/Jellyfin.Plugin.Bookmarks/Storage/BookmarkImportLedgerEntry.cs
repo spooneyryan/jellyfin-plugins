@@ -31,7 +31,7 @@ internal sealed record BookmarkImportLedgerEntry
     /// <summary>
     /// Gets the <c>UpdatedAt</c> the import gave the bookmark (UTC; the source's own time). While the bookmark still has it,
     /// nobody changed it here since, so a source entry changed later may replace it; once a user edits it, the local edit
-    /// wins. Since 1.1.0.
+    /// wins.
     /// </summary>
     public DateTime? RecordUpdatedAt { get; init; }
 

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Frozen;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace Jellyfin.Plugin.Bookmarks.Clips;
@@ -19,6 +21,9 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// error saying the path or its volume is gone (<see cref="GoneErrors"/>: a junction or mount point whose target volume is
 /// offline, which <see cref="Directory.Exists"/> still reports as there). Any other failure (access denied,
 /// …) is <see cref="DriveSpaceStatus.Unknown"/>: the guard is off for the folder.</para>
+/// <para><b>Linux and Docker.</b> <c>/</c> always exists, so a folder whose mount is gone is found by its error
+/// (<see cref="UnixGoneErrors"/>); an unmounted folder that is still there as an empty mount point reads as the file system
+/// under it, which can't be told apart. The volume a message names is the mount point the folder is on.</para>
 /// </remarks>
 internal sealed class DriveSpaceProbe : IDriveSpaceProbe
 {
@@ -29,6 +34,14 @@ internal sealed class DriveSpaceProbe : IDriveSpaceProbe
     /// <c>ERROR_NETWORK_UNREACHABLE</c> (1231), <c>ERROR_CANT_ACCESS_FILE</c> (1920) and <c>ERROR_NOT_CONNECTED</c> (2250).
     /// </summary>
     public static readonly FrozenSet<int> GoneErrors = FrozenSet.ToFrozenSet([2, 3, 15, 21, 53, 55, 67, 1231, 1920, 2250]);
+
+    /// <summary>
+    /// The Linux <c>errno</c> values that say a path or its volume is gone: <c>ENOENT</c> (2), <c>ENXIO</c> (6),
+    /// <c>ENODEV</c> (19), <c>ENOTCONN</c> (107), <c>EHOSTDOWN</c> (112) and <c>ESTALE</c> (116, a network share whose
+    /// server no longer knows it). Read only away from Windows, where .NET puts the <c>errno</c> in the exception's
+    /// <c>HResult</c>; on Windows several of these numbers mean something else.
+    /// </summary>
+    public static readonly FrozenSet<int> UnixGoneErrors = FrozenSet.ToFrozenSet([2, 6, 19, 107, 112, 116]);
 
     private readonly IDriveSpaceCalls _calls;
 
@@ -101,6 +114,37 @@ internal sealed class DriveSpaceProbe : IDriveSpaceProbe
     /// <returns>The folder ending in a separator.</returns>
     internal static string WithTrailingSeparator(string folder)
         => Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+
+    /// <summary>
+    /// The error a failed call reports away from Windows: a gone path or volume (<see cref="UnixGoneErrors"/>) as
+    /// <c>ERROR_PATH_NOT_FOUND</c> (3), which <see cref="GoneErrors"/> holds, anything else as it came.
+    /// </summary>
+    /// <param name="errno">The exception's <c>HResult</c>.</param>
+    /// <returns>The error for <see cref="DriveSpaceCall.Failed"/>.</returns>
+    internal static int FromErrno(int errno) => UnixGoneErrors.Contains(errno) ? 3 : errno;
+
+    /// <summary>
+    /// The mount point a folder is on, away from Windows: the longest mount point that is the folder or above it, so a
+    /// message names <c>/media/clips</c> or <c>/</c> and never the per-user folder under it.
+    /// </summary>
+    /// <param name="folder">The full path of the folder.</param>
+    /// <param name="mountPoints">The mounted file systems' roots.</param>
+    /// <returns>The mount point; the path's root when none matches.</returns>
+    internal static string? MountPointOf(string folder, IEnumerable<string> mountPoints)
+    {
+        string? best = null;
+        foreach (var mount in mountPoints)
+        {
+            var prefix = mount.EndsWith('/') ? mount : mount + "/";
+            var within = (folder + "/").StartsWith(prefix, StringComparison.Ordinal);
+            if (within && (best is null || prefix.Length > best.Length))
+            {
+                best = prefix;
+            }
+        }
+
+        return best is null ? Path.GetPathRoot(folder) : best.Length == 1 ? best : best[..^1];
+    }
 
     private static long ToBytes(ulong value) => value > long.MaxValue ? long.MaxValue : (long)value;
 
@@ -184,19 +228,20 @@ internal sealed class DriveSpaceProbe : IDriveSpaceProbe
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
-                return DriveSpaceCall.Failed(ex.HResult);
+                return DriveSpaceCall.Failed(FromErrno(ex.HResult));
             }
         }
 
+        // DriveInfo's root here is the folder it was given, so the volume is the mount point the folder is on.
         public string? GetVolume(string folder)
         {
             try
             {
-                return new DriveInfo(folder).RootDirectory.FullName;
+                return MountPointOf(Path.TrimEndingDirectorySeparator(folder), DriveInfo.GetDrives().Select(d => d.Name));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
-                return null;
+                return Path.GetPathRoot(folder);
             }
         }
     }

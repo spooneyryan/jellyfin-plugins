@@ -1,5 +1,5 @@
 {
-  "name": "Smart Search's header button on a desktop at 1366x900: as viewer, one 'Advanced search' button right before jellyfin-web's search button, the same size and colour, which opens the page by mouse and by keyboard (Shift+Tab from the search button, then Enter); still one, shown, after client navigation (home, a library, the page, the dashboard and back); hidden with the search button after signing out (the login page); none shown in the experimental layout (jellyfin-web keeps the legacy header there, hidden). Then as admin: ShowHeaderButton off and the page off each take the button away on the next load, and both are put back; and with jellyfin-web's search button made unfindable, no button, one console warning and one health report the server lists, never a throw. Screenshots smartsearch-header-*.png.",
+  "name": "Smart Search's header button on a desktop at 1366x900: as viewer, one 'Advanced search' button right before jellyfin-web's search button, the same size and colour, which opens the page by mouse and by keyboard (Shift+Tab from the search button, then Enter); still one, shown, after client navigation (home, a library, the page, the dashboard and back); hidden with the search button after signing out (the login page); in the experimental layout one, in the app bar right before its search button. Then as admin: ShowHeaderButton off and the page off each take the button away on the next load, and both are put back; and with jellyfin-web's search button made unfindable, no button, one console warning and one health report the server lists, never a throw. Screenshots smartsearch-header-*.png.",
   "failOnException": false,
   "timeout": 30000,
   "steps": [
@@ -9,7 +9,7 @@
     },
     {
       "name": "header helpers",
-      "initScript": "\nwindow.__warns = [];\n(function () { const w = console.warn; console.warn = function () { try { window.__warns.push([].slice.call(arguments).map(String).join(' ')); } catch (e) {} return w.apply(this, arguments); }; })();\nwindow.__hb = {\n  ours: () => [...document.querySelectorAll('button[data-jfss-header]')],\n  shown: () => window.__hb.ours().filter(b => b.getClientRects().length > 0),\n  native: () => document.querySelector('.skinHeader .headerRight .headerSearchButton'),\n  visible: (e) => !!e && e.getClientRects().length > 0,\n  box: (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; },\n  state: () => { const o = window.__hb.ours(); const n = window.__hb.native(); const b = o[0]; return { count: o.length, shown: window.__hb.shown().length, nativeShown: window.__hb.visible(n), before: !!b && b.nextElementSibling === n, label: b ? b.getAttribute('aria-label') : null, icon: b ? (b.querySelector('.material-icons') || {}).className : null, hidden: b ? b.classList.contains('hide') : null, same: !!b && !!n && b.classList.contains('hide') === n.classList.contains('hide') }; },\n  anchorWarnings: () => window.__warns.filter(w => w.indexOf('web anchor') >= 0),\n  pageShown: () => { const r = [...document.querySelectorAll('#fallbackPage > [data-jfss-page=\"search\"][data-jfss-mounted]')].find(x => x.getClientRects().length > 0); return !!r && !!r.querySelector('.jfss-search .jfss-scope') && location.hash.indexOf('#/jfss-search') === 0; },\n  noHScroll: () => document.documentElement.scrollWidth <= innerWidth\n};\n"
+      "initScript": "\nwindow.__warns = [];\n(function () { const w = console.warn; console.warn = function () { try { window.__warns.push([].slice.call(arguments).map(String).join(' ')); } catch (e) {} return w.apply(this, arguments); }; })();\nwindow.__hb = {\n  ours: () => [...document.querySelectorAll('button[data-jfss-header]')],\n  shown: () => window.__hb.ours().filter(b => b.getClientRects().length > 0),\n  native: () => { const all = [...document.querySelectorAll('.skinHeader .headerRight .headerSearchButton, header .MuiToolbar-root a.MuiIconButton-root[href^=\"#/search\"]')]; return all.find(e => e.getClientRects().length > 0) || all[0] || null; },\n  visible: (e) => !!e && e.getClientRects().length > 0,\n  box: (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; },\n  state: () => { const o = window.__hb.ours(); const n = window.__hb.native(); const b = o[0]; return { count: o.length, shown: window.__hb.shown().length, nativeShown: window.__hb.visible(n), before: !!b && b.nextElementSibling === n, label: b ? b.getAttribute('aria-label') : null, icon: b ? (b.querySelector('.material-icons') || {}).className : null, hidden: b ? b.classList.contains('hide') : null, same: !!b && !!n && b.classList.contains('hide') === n.classList.contains('hide') }; },\n  anchorWarnings: () => window.__warns.filter(w => w.indexOf('web anchor') >= 0),\n  pageShown: () => { const r = [...document.querySelectorAll('#fallbackPage > [data-jfss-page=\"search\"][data-jfss-mounted]')].find(x => x.getClientRects().length > 0); return !!r && !!r.querySelector('.jfss-search .jfss-scope') && location.hash.indexOf('#/jfss-search') === 0; },\n  noHScroll: () => document.documentElement.scrollWidth <= innerWidth\n};\n"
     },
     {
       "name": "sign in as viewer",
@@ -194,14 +194,14 @@
       "sleep": 6000
     },
     {
-      "name": "no button shown: jellyfin-web keeps the legacy header, hidden, under its app bar, so the anchor is there and ours stays hidden in it",
-      "eval": "({ shown: __hb.shown().length, inHiddenHeader: __hb.ours().length, legacyHeaderShown: __hb.visible(document.querySelector('.skinHeader')), missing: __jfkit.jfss.instance.health.missing().length, warnings: __hb.anchorWarnings().length })",
+      "name": "one button, in the app bar right before its search button: the modern layout keeps the legacy header hidden, and no anchor is missing",
+      "eval": "(() => { const b = __hb.shown()[0]; return { count: __hb.ours().length, shown: __hb.shown().length, before: !!b && b.nextElementSibling === __hb.native(), inAppBar: !!b && !!b.closest('header .MuiToolbar-root'), legacyHeaderShown: __hb.visible(document.querySelector('.skinHeader')), missing: __jfkit.jfss.instance.health.missing().length, warnings: __hb.anchorWarnings().length }; })()",
       "save": "experimental",
       "full": true
     },
     {
       "name": "as expected",
-      "assert": "__vars.experimental.shown === 0 && !__vars.experimental.legacyHeaderShown && __vars.experimental.missing === 0 && __vars.experimental.warnings === 0"
+      "assert": "__vars.experimental.count === 1 && __vars.experimental.shown === 1 && __vars.experimental.before && __vars.experimental.inAppBar && !__vars.experimental.legacyHeaderShown && __vars.experimental.missing === 0 && __vars.experimental.warnings === 0"
     },
     {
       "goto": "/web/index.html#/jfss-search"
@@ -215,8 +215,8 @@
       "screenshot": "smartsearch-header-experimental.png"
     },
     {
-      "name": "the legacy layout again",
-      "eval": "(localStorage.removeItem('layout'), true)"
+      "name": "the legacy layout again (Jellyfin 12 saves it as desktop-legacy; 10.11 starts there)",
+      "eval": "(/^(1[2-9]|[2-9]\\d)\\./.test(ApiClient.serverVersion() || '') ? localStorage.setItem('layout', 'desktop-legacy') : localStorage.removeItem('layout'), true)"
     },
     {
       "name": "reload (legacy)",
@@ -363,7 +363,7 @@
     },
     {
       "name": "as expected",
-      "assert": "__vars.missing.ours === 0 && __vars.missing.missing.length === 1 && __vars.missing.missing[0].anchor === 'headerSearch' && __vars.missing.missing[0].view === 'header' && __vars.missing.warnings.length === 1 && /web anchor \"headerSearch\" missing on header \\(web 10\\.11\\.5\\)/.test(__vars.missing.warnings[0])"
+      "assert": "__vars.missing.ours === 0 && __vars.missing.missing.length === 1 && __vars.missing.missing[0].anchor === 'headerSearch' && __vars.missing.missing[0].view === 'header' && __vars.missing.warnings.length === 1 && /web anchor \"headerSearch\" missing on header \\(web \\d+(\\.\\d+)+\\)/.test(__vars.missing.warnings[0])"
     },
     {
       "goto": "/web/index.html#/jfss-search"

@@ -9,7 +9,7 @@
 //                                      viewer2 gets 403 and the read-only note on the details page, still sees viewer's
 //                                      review and deletes their own older row; every user again: viewer2 rates, viewer's
 //                                      row unchanged; Movies taken out of what can be rated: viewer's next details view
-//                                      has no section, Movies back: it has; the Top Rated page's restart notice; a save
+//                                      has no section, Movies back: it has; a save
 //                                      over settings saved meanwhile is the 409 with Reload; item 15: every setting
 //                                      changed through the tab at once, saved, the page reloaded, every value kept
 //                                      (and in PluginConfiguration), then every one put back through the tab
@@ -27,7 +27,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { VERSION } from './userratings-version.mjs';
+import { EXPECTED_VERSION_JS } from './userratings-version.mjs';
 
 const outIndex = process.argv.indexOf('--out');
 const folder = outIndex > 0 ? path.resolve(process.argv[outIndex + 1]) : path.dirname(fileURLToPath(import.meta.url));
@@ -43,8 +43,9 @@ const MOUNTED = (id) => `(() => { const s = ${P}.section(); return !!s && s.getA
 const DIALOG = `document.querySelector('.jfur-panel[role="dialog"][aria-modal="true"]')`;
 const NOT_BODY = `!!document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected`;
 const ROW = (field) => `${ROOT} [data-jfur-field="${field}"]`;
-// Every setting in the tab's order (Configuration/RatingsSettingsFields.cs).
-const ORDER = ['EnableRatings', 'EnableReviews', 'WhoCanRate', 'RaterUserIds', 'RateableItemTypes', 'RequirePlayedToRate', 'MaxReviewLength', 'AllowSpoilerFlag', 'HideReviewsFromHiddenUsers', 'HideReviewsFromDisabledUsers', 'ShowReviewerAvatars', 'ShowAverageChip', 'ShowHistogram', 'MinRatingsForAverage', 'SectionExpandedByDefault', 'ShowDetailButton', 'ReviewsPageSize', 'EnableWebUi', 'ReportWebAnchorProblems', 'SnapshotsToKeep', 'DetachedRetentionDays', 'ModerationLogDays', 'DeletedUserPolicy', 'ShowJellyfinEnhancedBanner', 'ShowOnPosters', 'PosterBadgeContent', 'PosterBadgePosition', 'EnableTopRatedPage', 'RegisterPluginPages', 'PageHostMode', 'ShowFallbackNav', 'MirrorToUserData'];
+// Every setting the tab shows, in its order (RatingsSettingsFields.Shown). The API also carries the reserved settings
+// (SettingField.Reserved), which the tab neither shows nor sends.
+const ORDER = ['EnableRatings', 'EnableReviews', 'WhoCanRate', 'RaterUserIds', 'RateableItemTypes', 'RequirePlayedToRate', 'MaxReviewLength', 'AllowSpoilerFlag', 'HideReviewsFromHiddenUsers', 'HideReviewsFromDisabledUsers', 'ShowReviewerAvatars', 'ShowAverageChip', 'ShowHistogram', 'MinRatingsForAverage', 'SectionExpandedByDefault', 'ShowDetailButton', 'ReviewsPageSize', 'EnableWebUi', 'ReportWebAnchorProblems', 'SnapshotsToKeep', 'DetachedRetentionDays', 'ModerationLogDays', 'DeletedUserPolicy', 'ShowJellyfinEnhancedBanner'];
 const TEXT_V = 'conf webcheck review: the harbour lights <b>stay plain</b> & steady.';
 
 function write(name, title, steps) {
@@ -71,8 +72,8 @@ const readSettings = (label, save) => ({
 // The settings this run changes start at their defaults, so what each step expects holds.
 const fromDefaults = {
     name: 'the settings this run changes are at their defaults',
-    assert: "(() => { const s = __vars.before.Settings; return s.EnableRatings === true && s.EnableReviews === true && s.WhoCanRate === 'AllUsers' && s.RaterUserIds.length === 0 && s.RateableItemTypes.indexOf('Movie') >= 0 && s.RateableItemTypes.indexOf('Trailer') < 0 && s.EnableTopRatedPage === true && s.MirrorToUserData === false && s.ReviewsPageSize < 50 && s.MaxReviewLength < 20000 && s.MinRatingsForAverage < 10 && s.SnapshotsToKeep < 365 && s.DetachedRetentionDays < 36500 && s.ModerationLogDays < 3650; })()",
-    message: 'start with the defaults for EnableRatings, EnableReviews, WhoCanRate (AllUsers, nobody chosen), RateableItemTypes (Movie in, Trailer out), EnableTopRatedPage and MirrorToUserData, and every number under its largest'
+    assert: "(() => { const s = __vars.before.Settings; return s.EnableRatings === true && s.EnableReviews === true && s.WhoCanRate === 'AllUsers' && s.RaterUserIds.length === 0 && s.RateableItemTypes.indexOf('Movie') >= 0 && s.RateableItemTypes.indexOf('Trailer') < 0 && s.ReviewsPageSize < 50 && s.MaxReviewLength < 20000 && s.MinRatingsForAverage < 10 && s.SnapshotsToKeep < 365 && s.DetachedRetentionDays < 36500 && s.ModerationLogDays < 3650; })()",
+    message: 'start with the defaults for EnableRatings, EnableReviews, WhoCanRate (AllUsers, nobody chosen), RateableItemTypes (Movie in, Trailer out), and every number under its largest'
 };
 
 // Every setting as it was before the run: what differs sent back through the Settings API, then compared.
@@ -94,8 +95,8 @@ function signIn(user, layout, emulate) {
         { name: 'sign in as ' + user, login: user },
         { name: (layout || 'desktop') + ' layout', eval: !layout || layout === 'desktop' ? "(localStorage.removeItem('layout'), true)" : `(localStorage.setItem('layout', '${layout}'), true)` },
         { name: 'reload', reload: true },
-        { name: `${user}: User Ratings ${VERSION} started`, waitFor: "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)", timeout: 40000 },
-        { name: 'the served script is ' + VERSION, assert: `window.__jfkit.jfur.version === '${VERSION}'`, message: 'User Ratings ' + VERSION + ' is not the script the page loaded' }
+        { name: `${user}: User Ratings started`, waitFor: "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)", timeout: 40000 },
+        { name: "the served script is this checkout's build for the sandbox's Jellyfin line", assert: `window.__jfkit.jfur.version === ${EXPECTED_VERSION_JS}`, message: "the page loaded another build of User Ratings And Reviews than this checkout's" }
     );
     return steps;
 }
@@ -207,8 +208,8 @@ const desktop = [
     { name: 'the number fields as drawn', eval: `Array.from(document.querySelectorAll('${ROOT} .jfur-set-row-number')).map(r => { const i = r.querySelector('input'); return { field: r.getAttribute('data-jfur-field'), width: Math.round(i.getBoundingClientRect().width), cut: i.scrollWidth > i.clientWidth + 1, help: Math.round(r.querySelector('.jfur-set-help').getBoundingClientRect().width), row: Math.round(r.getBoundingClientRect().width) }; })`, save: 'numbers', full: true },
     { name: 'six number fields, each 80 to 200 px wide (8em, not grown to the row by the kit\'s .jfur-input) with its value whole; their help as wide as the row', assert: '__vars.numbers.length === 6 && __vars.numbers.every(n => n.width >= 80 && n.width <= 200 && !n.cut && n.help >= n.row - 2 && n.row >= 400)' },
     { name: 'the groups', eval: `Array.from(document.querySelectorAll('${ROOT} .jfur-set-group-title')).map(h => h.textContent)`, save: 'groups', full: true },
-    { name: 'the settings\' groups, in order', assert: `JSON.stringify(__vars.groups) === ${json(JSON.stringify(['Ratings and reviews', 'Reviewers', 'Details page', 'Web client', 'Data and retention', 'Jellyfin Enhanced', 'Coming with version 1.1']))}` },
-    { name: 'the restart settings say so; Mirror can\'t be turned on; no select', assert: `['EnableTopRatedPage', 'RegisterPluginPages', 'PageHostMode'].every(k => document.querySelector('${ROOT} [data-jfur-field="' + k + '"] .jfur-set-help').textContent.endsWith(' Takes effect after a restart.')) && document.querySelector('${ROW('MirrorToUserData')} [role=switch]').disabled === true && document.querySelectorAll('${ROOT} select').length === 0` },
+    { name: 'the settings\' groups, in order', assert: `JSON.stringify(__vars.groups) === ${json(JSON.stringify(['Ratings and reviews', 'Reviewers', 'Details page', 'Web client', 'Data and retention', 'Jellyfin Enhanced']))}` },
+    { name: 'no setting shown needs a restart; no select', assert: `Array.from(document.querySelectorAll('${ROOT} .jfur-set-help')).every(h => !h.textContent.endsWith(' Takes effect after a restart.')) && document.querySelectorAll('${ROOT} select').length === 0` },
     { name: 'screenshot: the Settings tab', screenshot: 'userratings-settings-desktop.png' },
 
     // The inline checks: nothing sent.
@@ -313,14 +314,6 @@ const desktop = [
     { name: 'kinds back: 200, two ratings', assert: '__vars.moviesBack.status === 200 && __vars.moviesBack.count === 2' },
     { context: 'main' },
 
-    // A restart setting.
-    { name: 'restart: the Top Rated page off', click: `${ROW('EnableTopRatedPage')} [role=switch]` },
-    ...saveThroughDialog('restart', 'topRated'),
-    { name: 'restart: the dialog says it takes effect after a restart', assert: "__vars.topRated.means.indexOf('Takes effect after the server restarts: Top Rated page.') >= 0" },
-    { name: 'restart: the notice names it', waitFor: `(() => { const n = document.querySelector('${ROOT} .jfur-set-message .jfur-notice-text'); return !!n && n.textContent === 'Restart the server for these to take effect: Top Rated page.'; })()`, timeout: 10000 },
-    { name: 'restart: the Top Rated page on again', click: `${ROW('EnableTopRatedPage')} [role=switch]` },
-    ...saveThroughDialog('restart back', 'topRatedBack'),
-
     // Settings saved meanwhile: the 409 with Reload.
     mark('409'),
     { name: '409: reviews per page changed in the tab', script: "const i = document.querySelector('" + ROW('ReviewsPageSize') + " input'); i.value = String(__vars.before.Settings.ReviewsPageSize + 1); i.dispatchEvent(new Event('input', { bubbles: true })); return i.value;" },
@@ -338,18 +331,18 @@ const desktop = [
     savedNow('all', 'preAll'),
     { name: 'all: every step before put back what it changed: the settings as before the run', assert: `(() => { ${CANON} return Object.keys(__vars.before.Settings).every(k => canon(__vars.preAll.Settings[k]) === canon(__vars.before.Settings[k])); })()` },
     {
-        name: 'all: every setting but Mirror changed through its control (each switch flipped, each number one more, each choice the next, only viewer chosen, Trailers added)',
-        script: `const s = __vars.before.Settings; const want = {}; for (const k of Object.keys(s)) { const v = s[k]; if (k === 'MirrorToUserData') { continue; } if (typeof v === 'boolean') { want[k] = !v; } else if (typeof v === 'number') { want[k] = v + 1; } else if (typeof v === 'string') { const names = Array.from(document.querySelectorAll('${ROOT} [data-jfur-field="' + k + '"] [role=radio]')).map(b => b.getAttribute('data-jfur-value')); const at = names.findIndex(n => n.toLowerCase() === v.toLowerCase()); want[k] = names[(at + 1) % names.length]; } } want.WhoCanRate = 'SelectedUsers'; want.RaterUserIds = [__vars.viewerId]; want.RateableItemTypes = s.RateableItemTypes.concat(['Trailer']); ${SET_CONTROLS} return want;`,
+        name: 'all: every setting the tab shows changed through its control (each switch flipped, each number one more, each choice the next, only viewer chosen, Trailers added)',
+        script: `const s = __vars.before.Settings; const want = {}; for (const k of ${json(ORDER)}) { const v = s[k]; if (typeof v === 'boolean') { want[k] = !v; } else if (typeof v === 'number') { want[k] = v + 1; } else if (typeof v === 'string') { const names = Array.from(document.querySelectorAll('${ROOT} [data-jfur-field="' + k + '"] [role=radio]')).map(b => b.getAttribute('data-jfur-value')); const at = names.findIndex(n => n.toLowerCase() === v.toLowerCase()); want[k] = names[(at + 1) % names.length]; } } want.WhoCanRate = 'SelectedUsers'; want.RaterUserIds = [__vars.viewerId]; want.RateableItemTypes = s.RateableItemTypes.concat(['Trailer']); ${SET_CONTROLS} return want;`,
         save: 'want',
         full: true
     },
-    { name: 'all: 31 settings changed', assert: 'Object.keys(__vars.want).length === 31' },
+    { name: `all: ${ORDER.length} settings changed`, assert: `Object.keys(__vars.want).length === ${ORDER.length}` },
     { name: 'all: no message', assert: `!document.querySelector('${ROOT} .jfur-set-invalid')` },
     { name: 'all: screenshot', screenshot: 'userratings-settings-all.png' },
     ...saveThroughDialog('all', 'allDialog'),
-    { name: 'all: the dialog lists 31 changes; the restart settings named', assert: "__vars.allDialog.changes.length === 31 && __vars.allDialog.means.some(m => m.indexOf('Takes effect after the server restarts: ') === 0)" },
+    { name: `all: the dialog lists ${ORDER.length} changes, none that needs a restart`, assert: `__vars.allDialog.changes.length === ${ORDER.length} && !__vars.allDialog.means.some(m => m.indexOf('Takes effect after the server restarts: ') === 0)` },
     savedNow('all', 'allSaved'),
-    { name: 'all: the server holds each as sent, Mirror as it was', assert: `(() => { ${CANON} return Object.keys(__vars.want).every(k => canon(__vars.allSaved.Settings[k]) === canon(__vars.want[k])) && __vars.allSaved.Settings.MirrorToUserData === __vars.before.Settings.MirrorToUserData && __vars.allSaved.Version !== __vars.before.Version; })()` },
+    { name: "all: the server holds each as sent, the settings the tab doesn't show as they were", assert: `(() => { ${CANON} return Object.keys(__vars.want).every(k => canon(__vars.allSaved.Settings[k]) === canon(__vars.want[k])) && Object.keys(__vars.before.Settings).filter(k => !Object.prototype.hasOwnProperty.call(__vars.want, k)).every(k => canon(__vars.allSaved.Settings[k]) === canon(__vars.before.Settings[k])) && __vars.allSaved.Version !== __vars.before.Version; })()` },
     { name: 'all: PluginConfiguration holds them too', script: `${CANON} const c = await ApiClient.getPluginConfiguration('${PLUGIN_ID}'); return Object.keys(__vars.want).filter(k => canon(c[k]) !== canon(__vars.want[k]));`, save: 'configDiffers', full: true },
     { name: 'all: none differs', assert: '__vars.configDiffers.length === 0' },
     ...reloadTab('all'),
@@ -371,7 +364,7 @@ const desktop = [
     noneLeft
 ];
 
-write('userratings-settings-desktop.json', `User Ratings ${VERSION}, the Settings tab: in the default sandbox as admin, with viewer and viewer2 in their own windows, the desktop layout: the settings page's Settings tab read with GETs only; every setting in its group and order, shown as the server holds it, with its help and default, the restart settings marked, Mirror locked, no select; the inline checks (nobody chosen for "Only the users chosen below", a review length under 2000, no kind) send nothing and put the focus on the first setting to fix, Undo puts every value back; another tab and back keeps a change not saved (nothing read), and with nothing changed reads again, a click made while that read is held kept; item 2b through the tab: only viewer chosen, the dry run's dialog first (in the tab's words, the users who can no longer rate), one dry run and one save with the version and only the two settings; viewer2 gets 403 "Rating is limited to selected members." and the read-only note on the details page, still sees viewer's review, deletes their own older row; every user again: viewer2 rates, viewer's row unchanged; Movies out of what can be rated: viewer's read 404 and no section on the next details view, Movies back: the section again; the Top Rated page's restart notice; a save over settings saved meanwhile: the 409, nothing saved, Reload; item 15: every setting but Mirror changed through its control at once, saved after the dialog, held by the server and by PluginConfiguration, kept after the page is reloaded, then every one put back through the tab. Every setting as it began and every rating on Long Test Movie removed at the end.`, desktop);
+write('userratings-settings-desktop.json', `User Ratings, the Settings tab: in the default sandbox as admin, with viewer and viewer2 in their own windows, the desktop layout: the settings page's Settings tab read with GETs only; every setting in its group and order, shown as the server holds it, with its help and default, none marked as needing a restart, no select; the inline checks (nobody chosen for "Only the users chosen below", a review length under 2000, no kind) send nothing and put the focus on the first setting to fix, Undo puts every value back; another tab and back keeps a change not saved (nothing read), and with nothing changed reads again, a click made while that read is held kept; item 2b through the tab: only viewer chosen, the dry run's dialog first (in the tab's words, the users who can no longer rate), one dry run and one save with the version and only the two settings; viewer2 gets 403 "Rating is limited to selected members." and the read-only note on the details page, still sees viewer's review, deletes their own older row; every user again: viewer2 rates, viewer's row unchanged; Movies out of what can be rated: viewer's read 404 and no section on the next details view, Movies back: the section again; a save over settings saved meanwhile: the 409, nothing saved, Reload; item 15: every setting the tab shows changed through its control at once, saved after the dialog, held by the server and by PluginConfiguration (the settings it doesn't show as they were), kept after the page is reloaded, then every one put back through the tab. Every setting as it began and every rating on Long Test Movie removed at the end.`, desktop);
 
 // ---------------------------------------------------------------------------------------------------------- TV
 
@@ -424,7 +417,7 @@ const tv = [
     restored
 ];
 
-write('userratings-settings-tv.json', `User Ratings ${VERSION}, the Settings tab in the TV layout: in the default sandbox as admin in jellyfin-web 10.11.5's TV layout: the Settings tab has no select; the D-pad moves the focus between its controls; OK flips a switch and flips it back; OK on Save opens the dry run's dialog with the focus on Cancel; Down past the last control and Up past the first keep the focus inside it (no wrap, no way out); Back (keyCode 461) closes it with the focus back on Save, the page where it was and nothing saved; OK on Save, Down and OK on the dialog's Save save it, the focus back on Save. Every setting as it began at the end.`, tv);
+write('userratings-settings-tv.json', `User Ratings, the Settings tab in the TV layout: in the default sandbox as admin in jellyfin-web 10.11.5's TV layout: the Settings tab has no select; the D-pad moves the focus between its controls; OK flips a switch and flips it back; OK on Save opens the dry run's dialog with the focus on Cancel; Down past the last control and Up past the first keep the focus inside it (no wrap, no way out); Back (keyCode 461) closes it with the focus back on Save, the page where it was and nothing saved; OK on Save, Down and OK on the dialog's Save save it, the focus back on Save. Every setting as it began at the end.`, tv);
 
 // ---------------------------------------------------------------------------------------------------------- phone
 
@@ -457,4 +450,4 @@ const phone = [
     restored
 ];
 
-write('userratings-settings-phone.json', `User Ratings ${VERSION}, the Settings tab under touch: in the default sandbox as admin on a 375x812 phone with touch: the Settings tab with the users picker shown: no sideways scroll; every control, help text and user name inside the screen, the names isolated (dir="auto", unicode-bidi: isolate); every button and field of the tab at least 44 px high; Save's dialog inside the screen with every control at least 44 px; Cancel saves nothing and puts the focus back on Save. Every setting as it began at the end.`, phone);
+write('userratings-settings-phone.json', `User Ratings, the Settings tab under touch: in the default sandbox as admin on a 375x812 phone with touch: the Settings tab with the users picker shown: no sideways scroll; every control, help text and user name inside the screen, the names isolated (dir="auto", unicode-bidi: isolate); every button and field of the tab at least 44 px high; Save's dialog inside the screen with every control at least 44 px; Cancel saves nothing and puts the focus back on Save. Every setting as it began at the end.`, phone);

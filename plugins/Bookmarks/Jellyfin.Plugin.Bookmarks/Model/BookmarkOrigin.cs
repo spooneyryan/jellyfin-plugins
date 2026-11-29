@@ -21,7 +21,7 @@ public enum BookmarkOrigin
     JellyfinEnhanced,
 
     /// <summary>
-    /// A clip file found in a clip folder without a record and adopted by an admin (from 1.3.0). It has no library
+    /// A clip file found in a clip folder without a record and adopted by an admin. It has no library
     /// item: its <c>ItemId</c> is empty and no code looks it up.
     /// </summary>
     Adopted

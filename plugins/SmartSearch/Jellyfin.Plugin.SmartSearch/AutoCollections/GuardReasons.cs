@@ -17,4 +17,10 @@ internal static class GuardReasons
 
     /// <summary>The pass after the server started.</summary>
     public const string StartupPass = "StartupPass";
+
+    /// <summary>
+    /// No run got through before: the run state was lost, or the collection was bound by its mark. With nothing to
+    /// compare with, edits made by hand can't be told from what the rules dropped.
+    /// </summary>
+    public const string NoBaseline = "NoBaseline";
 }

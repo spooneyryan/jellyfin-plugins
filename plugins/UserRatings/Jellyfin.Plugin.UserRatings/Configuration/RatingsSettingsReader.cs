@@ -38,7 +38,7 @@ internal sealed class RatingsSettingsReader
         {
             if (_logged.TryAdd(problem, 0))
             {
-                _logger.LogWarning("User Ratings setting: {Problem}", problem);
+                _logger.LogWarning("A saved setting can't be used as it is: {Problem}", problem);
             }
         }
 

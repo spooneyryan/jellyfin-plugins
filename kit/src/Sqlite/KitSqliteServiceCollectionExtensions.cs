@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Kit.Diagnostics;
 using Jellyfin.Plugin.Kit.Hosting;
+using Jellyfin.Plugin.Kit.Storage;
 using MediaBrowser.Controller;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -45,7 +46,9 @@ internal static class KitSqliteServiceCollectionExtensions
     /// <param name="services">The server's service collection.</param>
     /// <param name="fileName">The database's file name, for example <c>userratings.db</c>.</param>
     /// <param name="migrations">The schema steps.</param>
-    /// <param name="snapshotsToKeep">How many daily snapshots to keep, read at each run (<c>SnapshotsToKeep</c>).</param>
+    /// <param name="snapshotsToKeep">How many daily snapshots to keep, read at each run (<c>SnapshotsToKeep</c>) and held
+    /// to 0 to <see cref="SnapshotRotation.MaxDailySnapshots"/>; a value outside that range is logged as a Warning once per
+    /// maintenance run (<see cref="SnapshotsToKeepSetting"/>) and named as <c>Configured</c> in the step's result.</param>
     /// <param name="diagnosticsKey">The Diagnostics key; <see cref="DiagnosticsKey"/> by default.</param>
     /// <param name="preOpKeepWithin">Keeps the pre-operation snapshots by age instead: those taken within this time,
     /// none older, also at each daily snapshot (<see cref="SqliteDatabase.PreOpKeepWithin"/>); null, the default, keeps
@@ -84,14 +87,13 @@ internal static class KitSqliteServiceCollectionExtensions
 
         services.AddSingleton(provider =>
         {
-            var options = provider.GetRequiredService<KitOptions>();
             var paths = provider.GetRequiredService<KitPaths>();
             return new SqliteDatabase(
                 Path.Combine(paths.Root, fileName),
                 migrations,
-                options.CreateLogger(provider.GetRequiredService<ILoggerFactory>(), "Storage"),
+                provider.KitLogger(KitLogComponents.Storage),
                 paths.Snapshots,
-                options.Clock(provider))
+                provider.KitClock())
             {
                 PreOpKeepWithin = preOpKeepWithin,
                 SecureDelete = secureDelete,
@@ -100,12 +102,11 @@ internal static class KitSqliteServiceCollectionExtensions
         });
         services.AddHostedService(provider =>
         {
-            var options = provider.GetRequiredService<KitOptions>();
             return new SqliteDatabaseService(
                 provider.GetRequiredService<IServerApplicationHost>(),
                 provider.GetRequiredService<SqliteDatabase>(),
-                options.CreateLogger(provider.GetRequiredService<ILoggerFactory>(), "Storage"),
-                options.Clock(provider));
+                provider.KitLogger(KitLogComponents.Storage),
+                provider.KitClock());
         });
         services.AddKitDiagnosticsSource(diagnosticsKey, static provider => provider.GetRequiredService<SqliteDatabase>().Describe());
         services.AddKitMaintenanceStep(IntegrityCheckStep, KitMaintenanceOrder.IntegrityCheck, static (provider, _) =>
@@ -120,12 +121,20 @@ internal static class KitSqliteServiceCollectionExtensions
         services.AddKitMaintenanceStep(SnapshotsStep, KitMaintenanceOrder.Snapshots, async (provider, cancellationToken) =>
         {
             var database = provider.GetRequiredService<SqliteDatabase>();
-            var path = await database.SnapshotAsync(Math.Max(0, snapshotsToKeep(provider)), cancellationToken).ConfigureAwait(false);
-            return new Dictionary<string, object?>(StringComparer.Ordinal)
+            var configured = snapshotsToKeep(provider);
+            var keep = SnapshotsToKeepSetting.Hold(configured, SnapshotRotation.MaxDailySnapshots, database.FilePath, provider.KitLogger(KitLogComponents.Storage));
+            var path = await database.SnapshotAsync(keep, cancellationToken).ConfigureAwait(false);
+            var result = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["Snapshot"] = path is null ? null : Path.GetFileName(path),
                 ["Status"] = database.Status.ToString()
             };
+            if (keep != configured)
+            {
+                result["Configured"] = configured;
+            }
+
+            return result;
         });
         services.AddKitMaintenanceStep(CheckpointStep, KitMaintenanceOrder.Checkpoint, static async (provider, cancellationToken) =>
         {

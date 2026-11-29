@@ -153,7 +153,7 @@ public sealed class SyncApiTests
         Assert.Equal(["kid"], dry["Users"]!.AsArray().Where(u => (string?)u!["Action"] == "Write").Select(u => (string?)u!["Name"]));
         Assert.Equal((string?)dry["PlanToken"], (string?)again!["PlanToken"]);
         Assert.Equal(409, stale);
-        Assert.Equal("Changed", (string?)problem!["Code"]);
+        Assert.Equal("Changed", (string?)problem!["code"]);
         // Only whom the run would write otherwise than the dry run said: viewer, not kid.
         Assert.Equal(["viewer"], problem["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
         Assert.True(kidAfterStale, "nothing was written");
@@ -203,7 +203,7 @@ public sealed class SyncApiTests
 
         // The run for everyone's token is another plan: 409, naming only the user the run is for, and nothing written.
         Assert.Equal(409, stale);
-        Assert.Equal("Changed", (string?)problem!["Code"]);
+        Assert.Equal("Changed", (string?)problem!["code"]);
         Assert.Equal(["kid"], problem["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
         Assert.True(kidAfterStale, "nothing was written");
 
@@ -312,7 +312,7 @@ public sealed class SyncApiTests
         Assert.Empty(shown["Added"]!.AsArray());
         Assert.Equal(["Shows"], shown["Removed"]!.AsArray().Select(r => (string?)r!["Name"]));
         Assert.Equal((409, 409), (staleUser, staleAll));
-        Assert.Equal(("Changed", "Changed"), ((string?)problemUser!["Code"], (string?)problemAll!["Code"]));
+        Assert.Equal(("Changed", "Changed"), ((string?)problemUser!["code"], (string?)problemAll!["code"]));
         Assert.Equal(["kid"], problemUser["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
         Assert.Equal(["kid"], problemAll["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
         Assert.Equal(new[] { Kids.Id, Shows.Id }.Order(), afterStale);

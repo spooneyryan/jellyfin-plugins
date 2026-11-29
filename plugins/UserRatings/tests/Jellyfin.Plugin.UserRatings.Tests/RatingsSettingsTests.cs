@@ -109,9 +109,38 @@ public sealed class RatingsSettingsTests
         Assert.Equal(PosterBadgeContent.Average, settings.PosterBadgeContent);
         Assert.Equal(PosterBadgePosition.TopStart, settings.PosterBadgePosition);
         Assert.Equal([BaseItemKind.Movie], settings.RateableItemTypes);
-        Assert.Equal(7, settings.Problems.Count);
+        Assert.Equal(5, settings.Problems.Count);
         Assert.Contains(settings.Problems, p => p.Contains("WhoCanRate 'Moderators'", StringComparison.Ordinal) && p.Contains("SelectedUsers is used", StringComparison.Ordinal));
         Assert.Contains(settings.Problems, p => p.Contains("'Hologram'", StringComparison.Ordinal));
+        Assert.DoesNotContain(settings.Problems, p => p.StartsWith("PosterBadge", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ReservedSettings_UseTheirFallbacks_ButAreNeverNamedAsProblems()
+    {
+        // The Settings tab doesn't show them and they change nothing, so a value there is nothing an admin must fix.
+        var settings = RatingsSettings.From(new PluginConfiguration
+        {
+            PosterBadgeContent = "Stars",
+            PosterBadgePosition = "middle",
+            PageHostMode = "Sideways"
+        });
+
+        Assert.Equal(PosterBadgeContent.Average, settings.PosterBadgeContent);
+        Assert.Equal(PosterBadgePosition.TopStart, settings.PosterBadgePosition);
+        Assert.Empty(settings.Problems);
+    }
+
+    [Fact]
+    public void TheReader_LogsNoWarning_ForAReservedSettingsValue()
+    {
+        var provider = new Mock<IPluginConfigurationProvider>();
+        provider.Setup(p => p.GetConfiguration()).Returns(new PluginConfiguration { PosterBadgePosition = "middle", PageHostMode = "Sideways" });
+        var logger = new ListLogger<RatingsSettingsReader>();
+
+        new RatingsSettingsReader(provider.Object, logger).Read();
+
+        Assert.Empty(logger.At(LogLevel.Warning));
     }
 
     [Fact]
@@ -138,8 +167,8 @@ public sealed class RatingsSettingsTests
     [Fact]
     public void EveryNumberAndNameOfTheTab_ReadFromTheConfiguration_IsHeldToTheTabsRange_AndNamedInProblems()
     {
-        // A bypass: POST /Plugins/{id}/Configuration saves any value. SnapshotsToKeep
-        // was taken above 365, and it and DetachedRetentionDays were held with no problem named; PageHostMode wasn't read.
+        // A bypass: POST /Plugins/{id}/Configuration saves any value, so every number and name the tab shows is held to
+        // its range here and named. A reserved setting's value is never named (see the test above).
         var numbers = RatingsSettingsFields.Fields.Where(f => f.Max > 0).ToList();
         Assert.Equal(
             ["MaxReviewLength", "MinRatingsForAverage", "ReviewsPageSize", "SnapshotsToKeep", "DetachedRetentionDays", "ModerationLogDays"],
@@ -160,7 +189,15 @@ public sealed class RatingsSettingsTests
         {
             var configuration = new PluginConfiguration();
             typeof(PluginConfiguration).GetProperty(field.Name)!.SetValue(configuration, "Bogus");
-            Assert.StartsWith(field.Name + " 'Bogus' isn't a value this version knows", Assert.Single(RatingsSettings.From(configuration).Problems), StringComparison.Ordinal);
+            var problems = RatingsSettings.From(configuration).Problems;
+            if (field.Reserved)
+            {
+                Assert.Empty(problems);
+            }
+            else
+            {
+                Assert.StartsWith(field.Name + " 'Bogus' isn't a value this version knows", Assert.Single(problems), StringComparison.Ordinal);
+            }
         }
 
         Assert.Equal(365, RatingsSettings.From(new PluginConfiguration { SnapshotsToKeep = 100000 }).SnapshotsToKeep);

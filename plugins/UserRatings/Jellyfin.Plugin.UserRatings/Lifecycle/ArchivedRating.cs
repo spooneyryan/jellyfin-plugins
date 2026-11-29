@@ -142,5 +142,7 @@ internal sealed class ArchivedRating
         };
     }
 
-    private static DateTime Utc(DateTime value) => value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value.ToUniversalTime(), DateTimeKind.Utc);
+    // The archive's times are written as UTC (with Z); one without a zone, from a file edited by hand, is read as UTC
+    // like every other stored time, never as the server's local time.
+    private static DateTime Utc(DateTime value) => KitTime.ToUtc(value);
 }

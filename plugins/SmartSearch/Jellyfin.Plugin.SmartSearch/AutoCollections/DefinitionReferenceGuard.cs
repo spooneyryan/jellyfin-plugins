@@ -15,8 +15,8 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// The saved queries' reference guard backed by the auto-collection definitions: every write of a saved query that an
-/// auto-collection follows is checked against the definitions that follow it (<see cref="AutoCollectionChecks"/>, the
+/// The saved queries' reference guard backed by the dynamic collection definitions: every write of a saved query that an
+/// dynamic collection follows is checked against the definitions that follow it (<see cref="AutoCollectionChecks"/>, the
 /// same rules a run applies), and refused when it would break one.
 /// </summary>
 /// <remarks>
@@ -197,7 +197,7 @@ internal sealed class DefinitionReferenceGuard : ISavedQueryReferenceGuard
 
         if (!edit.CallerIsAdmin && !CurrentUser.HasAny(edit.Caller, PermissionKind.EnableCollectionManagement))
         {
-            return new SavedQueryGuardOutcome(SavedQueryGuardStatus.ManagerRequired, references.Select(d => Ref(d, ["Only a collection manager can change what this auto-collection contains."])).ToList());
+            return new SavedQueryGuardOutcome(SavedQueryGuardStatus.ManagerRequired, references.Select(d => Ref(d, ["Only a collection manager can change what this dynamic collection contains."])).ToList());
         }
 
         var document = _savedQueries.Current;
@@ -214,7 +214,7 @@ internal sealed class DefinitionReferenceGuard : ISavedQueryReferenceGuard
             {
                 if (now.Status == SmartSearchAutoCollectionStatus.EvaluationUserMissing && now.Reason == AutoCollectionReasons.EvaluationUserRequired)
                 {
-                    attention.Add(Ref(definition, ["This adds a watch-state rule: the auto-collection pauses until a manager picks whose watch state it follows."]));
+                    attention.Add(Ref(definition, ["This adds a watch-state rule: the dynamic collection pauses until a manager picks whose watch state it follows."]));
                 }
                 else
                 {
@@ -223,7 +223,7 @@ internal sealed class DefinitionReferenceGuard : ISavedQueryReferenceGuard
             }
             else if (now.Ok && now.ClearEvaluationUser && !was.ClearEvaluationUser)
             {
-                attention.Add(Ref(definition, ["The query no longer reads watch state: the auto-collection stops following its evaluation user's."]));
+                attention.Add(Ref(definition, ["The query no longer reads watch state: the dynamic collection stops following its evaluation user's."]));
             }
             else
             {
@@ -355,6 +355,6 @@ internal sealed class DefinitionReferenceGuard : ISavedQueryReferenceGuard
                 return count == 0 ? document : AutoCollectionStore.WithDefinitions(document, definitions);
             },
             cancellationToken).ConfigureAwait(false);
-        _logger.LogInformation("{Count} auto-collection(s) detached from saved query {QueryId}", count, savedQueryId);
+        _logger.LogInformation("{Count} dynamic collections detached from saved query {QueryId}", count, savedQueryId);
     }
 }

@@ -75,9 +75,9 @@ public sealed class SmartSearchSavedQueryDto
     /// </summary>
     public DateTime? LastRunUtc { get; set; }
 
-    /// <summary>Gets or sets how many auto-collections use it: for its owner and administrators; 0 for others.</summary>
+    /// <summary>Gets or sets how many dynamic collections use it: for its owner and administrators; 0 for others.</summary>
     public int AutoCollectionCount { get; set; }
 
-    /// <summary>Gets or sets, after a change, the auto-collections it affects (each with its messages); empty otherwise.</summary>
+    /// <summary>Gets or sets, after a change, the dynamic collections it affects (each with its messages); empty otherwise.</summary>
     public IReadOnlyList<SmartSearchAutoCollectionRefDto> AffectedAutoCollections { get; set; } = [];
 }

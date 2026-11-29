@@ -203,21 +203,6 @@ public sealed class LibraryChangeDemoTests
         Assert.Empty(Assert.IsType<List<Dictionary<string, object?>>>(batches[1]["Added"]));
     }
 
-    [Fact]
-    public async Task BookmarksPostScanTask_OnTheOtherLine_ReturnsAtOnce()
-    {
-        var host = new Mock<IServerApplicationHost>();
-        host.SetupGet(h => h.ApplicationVersion).Returns(Version.Parse(JellyfinLine.OtherLineVersion));
-        var services = new ServiceCollection();
-        new PluginServiceRegistrator().RegisterServices(services, host.Object);
-        using var provider = services.BuildServiceProvider();
-
-        await new BookmarksPostScanTask(provider).Run(new Progress<double>(), Ct);
-
-        Assert.False(KitAbiGuard.IsActive(provider));
-        Assert.Null(provider.GetService<LibraryChangeMonitor>());
-    }
-
     private static LibraryChangeBatch Batch(bool fullPass) => new([], [], [], [], [], fullPass, fullPass);
 
     private BookmarkLibraryChangeDemo CreateDemo() => new(TestData.ConfigurationProvider(_configuration), _library.Object);

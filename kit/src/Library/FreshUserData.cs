@@ -14,22 +14,23 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Jellyfin.Plugin.Kit.Library;
 
 /// <summary>
-/// The only way a plugin reads <c>UserItemData</c> before a read-modify-write or for a read that decides something (on
-/// 10.11.5 core drops the cached item's user data after a change to a child, and <c>GetUserData</c> then answers with a
+/// The only way a plugin reads <c>UserItemData</c> before a read-modify-write or for a read that decides something (core
+/// drops the cached item's user data after a change to a child, and <c>GetUserData</c> then answers with a
 /// blank record): it reloads the item's user-data rows from the database and puts them on core's cached instance first.
 /// </summary>
 /// <remarks>
-/// <para>On 10.11.5 <c>IUserDataManager.GetUserData(user, item)</c> reads only the item's in-memory snapshot
-/// (<c>item.UserData</c>, <c>UserDataManager.cs:239-245</c>) and answers with a blank record when it is null. Core sets it to
-/// null on the cached parent whenever a child is created, updated or deleted (<c>LibraryManager.cs:463, 2006, 2169</c>; the
-/// parent is the cached instance, <c>BaseItem.cs:1008-1017, 2053-2054</c>), so after a scan or a refresh the cached Season,
+/// <para>On both lines <c>IUserDataManager.GetUserData(user, item)</c> reads only the item's in-memory snapshot
+/// (<c>item.UserData</c>; <c>v10.11.5:UserDataManager.cs:239-245</c>, <c>v12.4:UserDataManager.cs:369-377</c>) and
+/// answers with a blank record when it is null. Core sets it to null on the cached parent whenever a child is created,
+/// updated or deleted (<c>v10.11.5:LibraryManager.cs:463, 2006, 2169</c>, <c>v12.4:LibraryManager.cs:615, 2501, 2729</c>;
+/// the parent is the cached instance), so after a scan or a refresh the cached Season,
 /// Series or MusicAlbum reads as unplayed, not a favourite, play count 0, no position. Saving that record writes every
-/// column (<c>UserDataManager.cs:58-72</c>) and would reset them. Upstream fixed it in 10.11.10 (<c>d2df6adc16</c>); there
-/// and on 12 the extra read is harmless.</para>
+/// column and would reset them. 10.11.10 and 10.11.11 put a cache in front of the read (<c>d2df6adc16</c>, not in 12.4); there
+/// the extra read is harmless.</para>
 /// <para>The read has no user: it isn't an access filter. Check access first (<c>LibraryAccess.GetItem</c>, or
 /// <c>GetItemById&lt;T&gt;(id, user)</c>). When the item can't be loaded the answer is null ("UserDataUnavailable"), and
 /// nothing may be written from an unknown state. A core write between the read and a save (a playback-progress save) can
-/// still be lost; core's own DTO update does the same read-modify-write (<c>UserDataManager.cs:96-137</c>).</para>
+/// still be lost; core's own DTO update does the same read-modify-write (<c>UserDataManager.SaveUserData</c> with a DTO).</para>
 /// </remarks>
 internal sealed class FreshUserData
 {
@@ -118,7 +119,7 @@ internal sealed class FreshUserData
             Interlocked.Increment(ref _blankSnapshots);
         }
 
-        // The rows of every user, as core's own rehydration after a save sets them (UserDataManager.cs:83).
+        // The rows of every user, as core's own rehydration after a save sets them (UserDataManager.SaveUserData).
         cached.UserData = rows;
         return (cached, path, hadSnapshot, rows.Count);
     }

@@ -535,6 +535,15 @@ public sealed class AutoCollectionRunTests : IDisposable
     }
 
     [Fact]
+    public void ABodyThatIsNotJson_IsNamedAsTheRequestItWasMeantToBe()
+    {
+        var broken = Encoding.UTF8.GetBytes("{ not json");
+        Assert.StartsWith("The request isn't a valid dynamic collection request:", Assert.Throws<PluginException>(() => Jellyfin.Plugin.SmartSearch.Api.SmartSearchRequestBinder.ReadAutoCollection(broken, true)).Message, StringComparison.Ordinal);
+        Assert.StartsWith("The request isn't a valid save request:", Assert.Throws<PluginException>(() => Jellyfin.Plugin.SmartSearch.Api.SmartSearchRequestBinder.ReadSave(broken, false)).Message, StringComparison.Ordinal);
+        Assert.StartsWith("The request isn't a valid validation request:", Assert.Throws<PluginException>(() => Jellyfin.Plugin.SmartSearch.Api.SmartSearchRequestBinder.ReadValidate("[]"u8)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AGoodBody_IsRead()
     {
         var create = Jellyfin.Plugin.SmartSearch.Api.SmartSearchRequestBinder.ReadAutoCollection(

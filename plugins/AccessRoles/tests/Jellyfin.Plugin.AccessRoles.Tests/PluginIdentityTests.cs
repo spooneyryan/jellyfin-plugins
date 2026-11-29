@@ -29,7 +29,7 @@ public sealed class PluginIdentityTests : IDisposable
         Assert.Equal(PluginIdentityChecks.AssignedGuids["Access Roles"], Guid.Parse(Yaml.Guid));
 
         // Development builds were 0.9.<n>.0 (0.9.1.0 to 0.9.16.0); 1.0.0.0 was the first release, 1.0.1.0 its fixes, 1.0.2.0 corrected texts, 1.0.3.0 the owner name, and 1.0.4.0 (2.0.1.0 for Jellyfin 12) corrected texts.
-        Assert.Equal(JellyfinLine.Is12 ? "2.0.1.0" : "1.0.4.0", Yaml.Version);
+        Assert.Equal(JellyfinLine.Is12 ? "2.1.0.0" : "1.1.0.0", Yaml.Version);
         Assert.Empty(PluginIdentityChecks.CheckVersionFormat(Yaml.Version));
         Assert.Empty(PluginIdentityChecks.CheckTargetAbi(Yaml));
         Assert.Equal(["Jellyfin.Plugin.AccessRoles.dll"], Yaml.Artifacts);

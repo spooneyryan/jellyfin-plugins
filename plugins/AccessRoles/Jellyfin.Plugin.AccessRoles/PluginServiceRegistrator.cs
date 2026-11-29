@@ -20,6 +20,7 @@ using Jellyfin.Plugin.AccessRoles.Sync;
 using Jellyfin.Plugin.Kit.Diagnostics;
 using Jellyfin.Plugin.Kit.Hosting;
 using Jellyfin.Plugin.Kit.Library;
+using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.Kit.Web;
 using MediaBrowser.Controller;
@@ -43,22 +44,21 @@ namespace Jellyfin.Plugin.AccessRoles;
 /// it only adds descriptors; every service is built when first used.
 /// </summary>
 /// <remarks>
-/// Development builds 0.9.1 to 0.9.5 register the kit, the store, the action
-/// manifest, Diagnostics, the roles API (catalog, server users, audit log, the service behind the admin controllers), the
-/// user-data owner, the daily maintenance and, since 0.9.3, the library sync: the policy writer, the sync and its background
-/// service and the library structure hook; since 0.9.4 the user policy hooks (the pre-merge, the per-user lock and the
-/// sign-in hook) and the user-created and user-updated event consumers; since 0.9.5 the settings enforcement: Access Roles'
-/// one global MVC filter, <c>AccessRulesActionFilter</c> (<c>services.Configure&lt;MvcOptions&gt;(o =&gt;
-/// o.Filters.AddService&lt;AccessRulesActionFilter&gt;(-10000))</c>, the order verified on a 10.11.5 sandbox), which applies the
-/// settings rules and runs both hooks, its rule table, lock snapshots, blocked-request counter, the rule table's
-/// self-check and <c>/Me</c>; since 0.9.6 the head fragment; since 0.9.7 the admin-surface, server-wide and hardening rules
-/// (<c>ServerHardening</c>, inside the same filter) with the kit's <c>LibraryAccess</c>, the People-search query over the
-/// server's database, the configuration copies and the rules' times.
+/// It registers the kit, the store, the action manifest, Diagnostics, the roles API (catalog, server users, audit log, the
+/// service behind the admin controllers), the library sync (the policy writer, the sync, its background service and the
+/// library structure hook), the user policy hooks (the pre-merge, the per-user lock and the sign-in hook) with the
+/// user-created and user-updated event consumers, the settings enforcement, the user-data owner and the daily
+/// maintenance. Enforcement is Access Roles' one global MVC filter, <c>AccessRulesActionFilter</c>
+/// (<c>services.Configure&lt;MvcOptions&gt;(o =&gt; o.Filters.AddService&lt;AccessRulesActionFilter&gt;(-10000))</c>): it
+/// applies the settings rules, runs both hooks and holds the admin-surface, server-wide and hardening rules
+/// (<c>ServerHardening</c>), with its rule table, lock snapshots, blocked-request counter, the rule table's self-check
+/// and <c>/Me</c>. A plugin class built here logs under its own type name (<c>services.PluginLogger&lt;T&gt;()</c>); the
+/// store logs under the kit's <c>Storage</c> component.
 /// </remarks>
 public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     /// <summary>The snapshot step's name in the daily maintenance.</summary>
-    internal const string SnapshotsStep = "Snapshots";
+    internal const string SnapshotsStep = KitStorageServiceCollectionExtensions.SnapshotsStep;
 
     /// <summary>The audit retention step's name in the daily maintenance.</summary>
     internal const string AuditStep = "Audit";
@@ -84,8 +84,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddKit(AccessRolesKit.Options);
         serviceCollection.AddSingleton<IPluginConfigurationProvider, PluginConfigurationProvider>();
 
-        // The web client: the kit's index.html middleware adds the ClientScript's tag, and the kit builds
-        // the script. 0.9.2 has no Web/js files of its own: the head fragment, the CSS and the route guard came with 0.9.6.
+        // The web client: the kit's index.html middleware adds the ClientScript's tag, and the kit builds the script
+        // from kit.js and the plugin's Web/js and Web/css files.
         serviceCollection.AddIndexHtmlInjection();
         serviceCollection.AddEmbeddedScript();
 
@@ -94,14 +94,15 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<AccessRolesPaths>();
         serviceCollection.AddSingleton(services => AccessRolesStore.Create(
             services.GetRequiredService<AccessRolesPaths>().StoreFile,
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Storage"),
-            AccessRolesKit.Options.Clock(services)));
+            services.KitLogger(KitLogComponents.Storage),
+            services.KitClock()));
         serviceCollection.AddHostedService(services => new AccessRolesStartup(
             applicationHost,
             services.GetRequiredService<AccessRolesStore>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Startup"),
+            services.PluginLogger<AccessRolesStartup>(),
             services.GetRequiredService<AccessRolesPaths>(),
-            services.GetRequiredService<AccessRolesAuditLog>()));
+            services.GetRequiredService<AccessRolesAuditLog>(),
+            services.GetRequiredService<AccessRolesSettingsWatch>()));
 
         // The reviewed list of every Jellyfin.Api action of this build's Jellyfin line, read once.
         serviceCollection.AddSingleton(_ => ActionManifest.ForBuild());
@@ -123,13 +124,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ILibraryCatalogSource>(services => new VirtualFolderCatalogSource(
             services.GetRequiredService<ILibraryManager>(),
             services.GetRequiredService<IServerApplicationPaths>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Catalog")));
+            services.PluginLogger<VirtualFolderCatalogSource>()));
         serviceCollection.AddSingleton<IServerUsers>(services => new JellyfinServerUsers(services.GetRequiredService<IUserManager>()));
         serviceCollection.AddSingleton(services => new AccessRolesAuditLog(
             services.GetRequiredService<AccessRolesPaths>().AuditDirectory,
             () => services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration().AuditRetentionMonths,
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Audit"),
-            AccessRolesKit.Options.Clock(services)));
+            services.PluginLogger<AccessRolesAuditLog>(),
+            services.KitClock()));
         serviceCollection.AddSingleton(services => new AccessRolesAdminService(
             services.GetRequiredService<AccessRolesStore>(),
             services.GetRequiredService<ILibraryCatalogSource>(),
@@ -137,8 +138,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<AccessRolesAuditLog>(),
             services.GetRequiredService<UserReconciler>,
             services.GetRequiredService<LibrarySync>,
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Api"),
-            AccessRolesKit.Options.Clock(services),
+            services.PluginLogger<AccessRolesAdminService>(),
+            services.KitClock(),
             new AccessRolesDataSupport(
                 services.GetRequiredService<AccessRolesPaths>(),
                 () => services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration(),
@@ -147,11 +148,20 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IAccessRolesAdmin>(services => services.GetRequiredService<AccessRolesAdminService>());
         serviceCollection.AddSingleton<IAccessRolesAudit>(services => services.GetRequiredService<AccessRolesAdminService>());
 
-        // The Settings tab's API: the plugin configuration through a dry run and its token, audited.
+        // The Settings tab's API: the plugin configuration through a dry run and its token, audited. The watch, started
+        // by AccessRolesStartup, audits a change made through Jellyfin's own plugin configuration endpoint.
+        serviceCollection.AddSingleton(services => new AccessRolesSettingsWatch(
+            services.GetRequiredService<IPluginConfigurationProvider>(),
+            services.GetRequiredService<AccessRolesAuditLog>(),
+            services.GetRequiredService<IServerUsers>(),
+            services.PluginLogger<AccessRolesSettingsWatch>(),
+            services.GetService<Microsoft.AspNetCore.Http.IHttpContextAccessor>()));
         serviceCollection.AddSingleton(services => new AccessRolesSettingsService(
             services.GetRequiredService<IPluginConfigurationProvider>(),
             services.GetRequiredService<IServerUsers>(),
-            services.GetRequiredService<AccessRolesAuditLog>()));
+            services.GetRequiredService<AccessRolesAuditLog>(),
+            services.PluginLogger<AccessRolesSettingsService>(),
+            services.GetRequiredService<AccessRolesSettingsWatch>()));
         serviceCollection.AddSingleton<IAccessRolesSettings>(services => services.GetRequiredService<AccessRolesSettingsService>());
 
         // Lockout and recovery: ending Degraded mode, and releasing the plugin's native locks.
@@ -159,11 +169,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<AccessRolesStore>(),
             services.GetRequiredService<IServerUsers>(),
             services.GetRequiredService<AccessRolesAuditLog>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Api"),
+            services.PluginLogger<AccessRolesRecoveryService>(),
             services.GetRequiredService<ILibraryCatalogSource>(),
             services.GetRequiredService<PolicyWriter>(),
             services.GetRequiredService<PreferenceMirrorSync>(),
-            AccessRolesKit.Options.Clock(services)));
+            services.KitClock()));
         serviceCollection.AddSingleton<IAccessRolesRecovery>(services => services.GetRequiredService<AccessRolesRecoveryService>());
         serviceCollection.AddKitDiagnosticsSource("Audit", services => services.GetRequiredService<AccessRolesAuditLog>().Describe());
 
@@ -176,10 +186,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton(services => new PolicyWriter(
             services.GetRequiredService<IUserManager>(),
             services.GetRequiredService<UserPolicyLocks>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Policy"),
-            AccessRolesKit.Options.Clock(services),
+            services.PluginLogger<PolicyWriter>(),
+            services.KitClock(),
             committed: services.GetService<IDbContextFactory<JellyfinDbContext>>() is { } database
-                ? new DatabaseCommittedUsers(database, AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Policy"))
+                ? new DatabaseCommittedUsers(database, services.PluginLogger<DatabaseCommittedUsers>())
                 : null));
         serviceCollection.AddSingleton<LibrarySyncStatus>();
         serviceCollection.AddSingleton(services => new LibrarySync(
@@ -191,8 +201,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<IPluginConfigurationProvider>(),
             services.GetRequiredService<AccessRolesPaths>(),
             services.GetRequiredService<LibrarySyncStatus>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Sync"),
-            AccessRolesKit.Options.Clock(services),
+            services.PluginLogger<LibrarySync>(),
+            services.KitClock(),
             services.GetRequiredService<PreferenceMirrorSync>()));
 
         // The optional native mirror (MirrorPreferenceLockToPolicy, off by default), run after each library sync run.
@@ -204,8 +214,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<AccessRolesAuditLog>(),
             services.GetRequiredService<IPluginConfigurationProvider>(),
             services.GetRequiredService<AccessRolesPaths>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Mirror"),
-            AccessRolesKit.Options.Clock(services)));
+            services.PluginLogger<PreferenceMirrorSync>(),
+            services.KitClock()));
         serviceCollection.AddSingleton(services => new LibrarySyncService(
             applicationHost,
             services.GetRequiredService<LibrarySync>(),
@@ -214,19 +224,19 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetService<ILibraryManager>(),
             services.GetRequiredService<IPluginConfigurationProvider>(),
             services.GetRequiredService<LibrarySyncStatus>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Sync"),
-            AccessRolesKit.Options.Clock(services)));
+            services.PluginLogger<LibrarySyncService>(),
+            services.KitClock()));
         serviceCollection.AddHostedService(services => services.GetRequiredService<LibrarySyncService>());
         serviceCollection.AddSingleton(services => new LibraryStructureFilter(
             services.GetRequiredService<ActionManifest>(),
             services.GetRequiredService<LibrarySyncService>(),
             services.GetRequiredService<ILibraryCatalogSource>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Sync")));
+            services.PluginLogger<LibraryStructureFilter>()));
 
         // The user policy hooks: UserController's policy save (the per-user lock
         // and the pre-merge), its user edits and deletes (the lock) and the sign-ins (the correction before the token
         // leaves); and the user-created (default roles) and, on 12.1+, user-updated event consumers. Jellyfin's event
-        // manager resolves every consumer from a new scope. Since 0.9.5 both hooks run inside the global filter below.
+        // manager resolves every consumer from a new scope. Both hooks run inside the global filter below.
         serviceCollection.AddSingleton(services => new UserPolicyFilter(
             services.GetRequiredService<ActionManifest>(),
             services.GetRequiredService<UserPolicyLocks>(),
@@ -236,38 +246,38 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<IUserManager>(),
             services.GetService<ISessionManager>(),
             services.GetRequiredService<LibrarySyncStatus>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Policy")));
+            services.PluginLogger<UserPolicyFilter>()));
 
         // The settings enforcement: the rule table from the manifest, the lock snapshots built
         // from the store on first use, the blocked-request counter with its audit flush, /Me, and Access Roles' one global
-        // MVC filter at −10000 (services.Configure<MvcOptions>(o => o.Filters.AddService<AccessRulesActionFilter>(-10000)),
-        // the pattern verified on a 10.11.5 sandbox), which applies the settings rules and runs the two user policy hooks; the rule table's self-check
-        // against the running server after the startup gate.
+        // MVC filter at −10000 (services.Configure<MvcOptions>(o => o.Filters.AddService<AccessRulesActionFilter>(-10000))),
+        // which applies the settings rules and runs the two user policy hooks; the rule table's self-check against the
+        // running server after the startup gate.
         serviceCollection.AddSingleton(services => new ActionRuleTable(services.GetRequiredService<ActionManifest>()));
         serviceCollection.AddSingleton(services => new EffectiveRulesCache(services.GetRequiredService<AccessRolesStore>()));
-        serviceCollection.AddSingleton(services => new BlockCounter(AccessRolesKit.Options.Clock(services)));
+        serviceCollection.AddSingleton(services => new BlockCounter(services.KitClock()));
         serviceCollection.AddSingleton<EnforcementStatus>();
         serviceCollection.AddSingleton(services => new BlockCounterService(
             applicationHost,
             services.GetRequiredService<BlockCounter>(),
             services.GetRequiredService<AccessRolesAuditLog>(),
             services.GetRequiredService<IServerUsers>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Enforcement"),
-            AccessRolesKit.Options.Clock(services)));
+            services.PluginLogger<BlockCounterService>(),
+            services.KitClock()));
         serviceCollection.AddHostedService(services => services.GetRequiredService<BlockCounterService>());
         serviceCollection.AddSingleton(services => new RuleTableSelfCheck(
             applicationHost,
             services.GetRequiredService<ActionRuleTable>(),
             services.GetService<IActionDescriptorCollectionProvider>(),
             services.GetService<IOptions<MvcOptions>>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Enforcement")));
+            services.PluginLogger<RuleTableSelfCheck>()));
         serviceCollection.AddHostedService(services => services.GetRequiredService<RuleTableSelfCheck>());
         serviceCollection.AddSingleton<IAccessRolesMe>(services => new AccessRolesMe(
             services.GetRequiredService<EffectiveRulesCache>(),
             services.GetRequiredService<IServerUsers>(),
             services.GetRequiredService<ILibraryCatalogSource>(),
             JellyfinEnhancedRouted(services),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Enforcement")));
+            services.PluginLogger<AccessRolesMe>()));
         // What jellyfin-web takes for a usersettings key with no value: its config.json's default theme, read once;
         // a server that hosts no web client gets the stock defaults.
         serviceCollection.AddSingleton(services => new WebClientDefaults(services.GetService<IServerApplicationPaths>()?.WebPath));
@@ -294,8 +304,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<EnforcementStatus>(),
             services.GetRequiredService<UserPolicyFilter>(),
             services.GetRequiredService<LibraryStructureFilter>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Enforcement"),
-            AccessRolesKit.Options.Clock(services),
+            services.PluginLogger<AccessRulesActionFilter>(),
+            services.KitClock(),
             services.GetRequiredService<WebClientDefaults>(),
             services.GetRequiredService<ServerHardening>(),
             services.GetRequiredService<HardeningCost>()));
@@ -307,14 +317,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<LibrarySync>(),
             services.GetRequiredService<LibrarySyncService>(),
             services.GetRequiredService<LibrarySyncStatus>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Users"),
+            services.PluginLogger<UserCreatedConsumer>(),
             services.GetService<Microsoft.AspNetCore.Http.IHttpContextAccessor>())));
         serviceCollection.TryAddEnumerable(ServiceDescriptor.Scoped<IEventConsumer<UserUpdatedEventArgs>, UserUpdatedConsumer>(services => new UserUpdatedConsumer(
             applicationHost,
             services.GetRequiredService<LibrarySync>(),
             services.GetRequiredService<PolicyWriter>(),
             services.GetRequiredService<LibrarySyncService>(),
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Users"))));
+            services.PluginLogger<UserUpdatedConsumer>())));
 
         // A user's records are their assignment and ledger entry: the kit's deleted-user consumer removes both
         // (DeletedUserPolicy fixed to Delete), its reconciler runs in the daily maintenance and gives Diagnostics its
@@ -322,16 +332,19 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton(services => new AccessRolesUserDataOwner(
             services.GetRequiredService<AccessRolesStore>(),
             services.GetRequiredService<AccessRolesAuditLog>(),
-            services.GetRequiredService<AccessRolesPaths>().SnapshotsDirectory,
-            AccessRolesKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Users")));
+            services.PluginLogger<AccessRolesUserDataOwner>()));
         serviceCollection.AddKitUsers();
         serviceCollection.AddKitUserDataOwner<AccessRolesUserDataOwner>();
 
-        // The daily maintenance, "Access Roles: Maintenance" at 03:50: the snapshot of
-        // accessroles.json first (daily snapshots, the kit's rule), the kit's user reconciliation, then the audit
-        // log's retention.
+        // The daily maintenance, "Access Roles: Maintenance" at 03:50: the kit's daily snapshot of accessroles.json
+        // first (SnapshotsToKeep of them in data/accessroles/snapshots, none while the store is read-only or with the
+        // setting at 0), the kit's user reconciliation, then the audit log's retention.
         serviceCollection.AddKitMaintenance();
-        serviceCollection.AddKitMaintenanceStep(SnapshotsStep, KitMaintenanceOrder.Snapshots, SnapshotAsync);
+        serviceCollection.AddKitJsonStoreSnapshots(
+            static services => services.GetRequiredService<AccessRolesStore>().Documents,
+            static services => services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration().SnapshotsToKeep,
+            SnapshotsStep,
+            AccessRolesSettingsService.MaxSnapshotsToKeep);
         serviceCollection.AddKitMaintenanceStep(AuditStep, KitMaintenanceOrder.Plugin, static (services, cancellationToken) => AuditRetentionAsync(services, cancellationToken));
     }
 
@@ -349,7 +362,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddKit(AccessRolesKit.Options);
         serviceCollection.AddSingleton(inert);
         serviceCollection.AddEmbeddedScript();
-        KitStartupLog.Error(AccessRolesKit.Options.GetLoggerCategory("Startup"), inert.Message + " To turn it back on: " + (inert.SafeMode ? "with the server stopped, delete " + inert.SafeModeFile : string.Empty)
+        KitStartupLog.Error(typeof(AccessRolesInert).FullName!, inert.Message + " To turn it back on: " + (inert.SafeMode ? "with the server stopped, delete " + inert.SafeModeFile : string.Empty)
             + (inert.SafeMode && inert.EnforcementDisabled ? "; and " : string.Empty)
             + (inert.EnforcementDisabled ? "set EnforcementEnabled to true (the admin page offers it, or edit " + inert.ConfigurationFile + " with the server stopped)" : string.Empty)
             + ", then start the server.");
@@ -380,27 +393,5 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         ArgumentNullException.ThrowIfNull(services);
         return await services.GetRequiredService<AccessRolesAuditLog>().ApplyRetentionAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// The daily snapshot of <c>accessroles.json</c>: <c>SnapshotsToKeep</c> of them in
-    /// <c>data/accessroles/snapshots</c>, none while the store is read-only (the kit store writes none then) or with the
-    /// setting at 0.
-    /// </summary>
-    /// <param name="services">The server's service provider.</param>
-    /// <param name="cancellationToken">Cancels waiting for another snapshot.</param>
-    /// <returns>What was done, for Diagnostics <c>Maintenance</c>.</returns>
-    internal static async Task<IDictionary<string, object?>?> SnapshotAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        var keep = Math.Max(0, services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration().SnapshotsToKeep);
-        var store = services.GetRequiredService<AccessRolesStore>();
-        var path = await store.Documents.SnapshotAsync(services.GetRequiredService<AccessRolesPaths>().SnapshotsDirectory, keep, cancellationToken).ConfigureAwait(false);
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["Keep"] = keep,
-            ["Snapshot"] = path is null ? null : Path.GetFileName(path),
-            ["Skipped"] = path is not null ? null : store.IsReadOnly ? "ReadOnly" : keep == 0 ? "SnapshotsToKeep is 0" : "NotWritten"
-        };
     }
 }

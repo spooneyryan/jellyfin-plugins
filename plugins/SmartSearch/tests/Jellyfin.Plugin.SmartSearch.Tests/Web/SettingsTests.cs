@@ -118,7 +118,7 @@ public sealed partial class SettingsTests
 
         var page = ReadPage();
         Assert.Contains("id=\"MaxSavedQueriesPerUser\" name=\"MaxSavedQueriesPerUser\" type=\"number\" is=\"emby-input\" min=\"1\" max=\"10000\"", page, StringComparison.Ordinal);
-        Assert.Contains("id=\"SnapshotsToKeep\" name=\"SnapshotsToKeep\" type=\"number\" is=\"emby-input\" min=\"0\" max=\"100\"", page, StringComparison.Ordinal);
+        Assert.Contains("id=\"SnapshotsToKeep\" name=\"SnapshotsToKeep\" type=\"number\" is=\"emby-input\" min=\"0\" max=\"365\"", page, StringComparison.Ordinal);
         Assert.All(new[] { "Delete", "KeepAsOrphan", "Anonymize" }, policy => Assert.Contains("<option value=\"" + policy + "\">", page, StringComparison.Ordinal));
     }
 
@@ -181,9 +181,10 @@ public sealed partial class SettingsTests
 
     /// <summary>
     /// configpage.test.mjs: the settings page built from its real markup in the kit's fake page, with its inline script:
-    /// Export saved under the server's file name; Import's dry run with its counts, owners, notes and the auto-collections
+    /// Export saved under the server's file name; Import's dry run with its counts, owners, notes and the dynamic collections
     /// it would break, then Import with the same options, forced only when asked; the snapshots listed, a restore checked
-    /// first and then run. Every server value as text.
+    /// first and then run; the settings read into the form before Save works, and a read or a save that fails said in
+    /// the form; a Diagnostics entry that couldn't be read as one line in words. Every server value as text.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -197,7 +198,7 @@ public sealed partial class SettingsTests
 
         Assert.True(run.ExitCode == 0, run.Output);
         Assert.Contains("# fail 0", run.StandardOutput, StringComparison.Ordinal);
-        Assert.Contains("# pass 6\n", run.StandardOutput.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("# pass 14\n", run.StandardOutput.ReplaceLineEndings("\n"), StringComparison.Ordinal);
     }
 
     private static ServiceProvider Services(PluginConfiguration configuration)

@@ -13,12 +13,12 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// Runs the auto-collections whose query reads watch state (they have an evaluation user) when that user's watch state
+/// Runs the dynamic collections whose query reads watch state (they have an evaluation user) when that user's watch state
 /// changes: played, unplayed, favourite, rating or position saved at the end of playback, not the progress saved while
 /// playing. Another user's changes start nothing.
 /// </summary>
 /// <remarks>
-/// <para>The handler is registered only while some enabled auto-collection with a collection has an evaluation user and
+/// <para>The handler is registered only while some enabled dynamic collection with a collection has an evaluation user and
 /// the setting is on (checked when the definitions change, and every <see cref="RecheckInterval"/>). A change waits for a
 /// quiet period of the library-change debounce (60 s by default), so a series marked played becomes one run; it is
 /// asked for at the latest after the longest wait. While a library scan runs nothing is asked for: the pass after the
@@ -81,9 +81,6 @@ internal sealed class UserDataTrigger : KitBackgroundService
             }
         }
     }
-
-    /// <summary>Gets how many runs the trigger asked for (tests).</summary>
-    public int Asked { get; private set; }
 
     /// <summary>Checks at once whether the handler is needed (after the definitions changed).</summary>
     public void Recheck()
@@ -191,13 +188,13 @@ internal sealed class UserDataTrigger : KitBackgroundService
             {
                 _userData.UserDataSaved += OnUserDataSaved;
                 _subscribed = true;
-                Logger.LogDebug("Auto-collections: following the watch state of {Count} evaluation users.", _byUser.Count);
+                Logger.LogDebug("Following the watch state of {Count} evaluation users", _byUser.Count);
             }
             else if (!needed && _subscribed)
             {
                 _userData.UserDataSaved -= OnUserDataSaved;
                 _subscribed = false;
-                Logger.LogDebug("Auto-collections: no auto-collection reads watch state; its changes are no longer followed.");
+                Logger.LogDebug("No dynamic collection reads watch state; its changes are no longer followed");
             }
         }
     }
@@ -226,11 +223,11 @@ internal sealed class UserDataTrigger : KitBackgroundService
 
         if (ask.Count > 0 && !_scanRunning())
         {
+            Logger.LogDebug("{Count} dynamic collections queued for an update after watch-state changes", ask.Count);
             foreach (var id in ask)
             {
-                Asked++;
                 _queue.RequestAsync(new AutoCollectionRequest(id, SmartSearchAutoCollectionRunReason.WatchState)).ContinueWith(
-                    t => Logger.LogDebug(t.Exception, "An auto-collection run was refused."),
+                    t => Logger.LogDebug(t.Exception, "A run of a dynamic collection was refused"),
                     CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);

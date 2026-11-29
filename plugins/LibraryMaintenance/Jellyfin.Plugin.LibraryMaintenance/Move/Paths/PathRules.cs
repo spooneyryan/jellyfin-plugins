@@ -30,18 +30,18 @@ internal enum LocationKind
 }
 
 /// <summary>
-/// Move's path rules: the names a client may send, the names Jellyfin
-/// ignores (its 10.11.5 <c>IgnorePatterns</c>, copied and pinned by a test), and the forms of path that are never opened.
-/// Pure: the disk is read by <see cref="DestinationResolver"/>.
+/// Move's path rules: the names a client may send, the names Jellyfin ignores (its <c>IgnorePatterns</c> for this build's
+/// line, copied and pinned by a test), and the forms of path that are never opened. Pure: the disk is read by
+/// <see cref="DestinationResolver"/>. The Jellyfin rules here were checked against 10.11.5 and 12.4.
 /// </summary>
 /// <remarks>
 /// <para>The location test is separator-aware and ignores case: the path equals the location, or starts with the location
 /// plus one separator (<c>Q:\Video\Movies</c> holds <c>Q:\Video\Movies\a</c>, not <c>Q:\Video\Movies2\a</c>). Never
 /// <c>IFileSystem.ContainsSubPath</c>, a substring test.</para>
-/// <para>The forms never opened, from Library Maintenance's 1.0.x releases: a device path (<c>\\?\UNC\host\share</c> opens a
-/// share with NTLM, <c>\??\</c> goes straight to the object manager), a UNC path and a drive mapped to a share (nothing
-/// connects to another host while a plan is made), and, from the 1.0.1 verifier, any path whose second character is
-/// <c>?</c> (<c>\?\…</c>, <c>/?/…</c>).</para>
+/// <para>The forms never opened: a device path (<c>\\?\UNC\host\share</c> opens a share with NTLM, <c>\??\</c> goes
+/// straight to the object manager), a UNC path and a drive mapped to a share (nothing connects to another host while a
+/// plan is made), and, to be safe with forms close to a device path, any path whose second character is <c>?</c>
+/// (<c>\?\…</c>, <c>/?/…</c>).</para>
 /// </remarks>
 internal static class PathRules
 {
@@ -52,8 +52,10 @@ internal static class PathRules
     public const int MaxRelativePathLength = 1024;
 
     /// <summary>
-    /// Jellyfin 10.11.5's ignore patterns (<c>v10.11.5:Emby.Server.Implementations/Library/IgnorePatterns.cs:14-100</c>),
-    /// copied because the class isn't in the NuGet packages; <c>PathRulesTests</c> pins the list.
+    /// Jellyfin's ignore patterns (<c>Emby.Server.Implementations.Library.IgnorePatterns</c>) for the line this build is
+    /// for, in Jellyfin's order: 10.11.5's list, and on Jellyfin 12 that of 12.4, which adds the Hungarian sample names
+    /// (<c>minta</c>) and the <c>.snapshot</c> folders. Copied because the class isn't in the NuGet packages;
+    /// <c>PathRulesTests</c> pins each line's list.
     /// </summary>
     public static readonly IReadOnlyList<string> IgnorePatterns =
     [
@@ -70,6 +72,19 @@ internal static class PathRules
         "**/*.sample.????",
         "**/*.sample.?????",
         "**/sample/*",
+#if JELLYFIN_12
+        "**/minta.?",
+        "**/minta.??",
+        "**/minta.???",
+        "**/minta.????",
+        "**/minta.?????",
+        "**/*.minta.?",
+        "**/*.minta.??",
+        "**/*.minta.???",
+        "**/*.minta.????",
+        "**/*.minta.?????",
+        "**/minta/*",
+#endif
         "**/metadata/**",
         "**/metadata",
         "**/ps3_update/**",
@@ -88,6 +103,12 @@ internal static class PathRules
         "**/lost+found",
         "**/subs/**",
         "**/subs",
+#if JELLYFIN_12
+        "**/.snapshots/**",
+        "**/.snapshots",
+        "**/.snapshot/**",
+        "**/.snapshot",
+#endif
         "**/*.trickplay",
         "**/*.trickplay/**",
         "**/TempRec/**",
@@ -119,8 +140,8 @@ internal static class PathRules
     ];
 
     /// <summary>
-    /// 10.11.5's extras folder names (<c>NamingOptions.AllExtrasTypesFolderNames</c>: <c>trailers</c>, <c>extras</c>,
-    /// <c>featurettes</c>…; <c>v10.11.5:Emby.Naming/Common/NamingOptions.cs:484-570, 697-699</c>), ignoring case.
+    /// Jellyfin's extras folder names (<c>NamingOptions.AllExtrasTypesFolderNames</c>: <c>trailers</c>, <c>extras</c>,
+    /// <c>featurettes</c>…, read from the running server's own <c>NamingOptions</c>), ignoring case.
     /// </summary>
     public static readonly IReadOnlyCollection<string> ExtrasFolderNames = new HashSet<string>(new NamingOptions().AllExtrasTypesFolderNames.Keys, StringComparer.OrdinalIgnoreCase);
 
@@ -183,9 +204,9 @@ internal static class PathRules
     }
 
     /// <summary>
-    /// Gets whether a path is a device or NT path: Library Maintenance's 1.0.x rule (<see cref="SettingsRules.IsDevicePath"/>:
-    /// <c>\\?\</c>, <c>\\.\</c>, <c>\??\</c>, either slash) and any path whose second character is <c>?</c> (the 1.0.1
-    /// verifier's finding: <c>\?\UNC\…</c>, <c>/?/…</c>).
+    /// Gets whether a path is a device or NT path: the settings' rule (<see cref="SettingsRules.IsDevicePath"/>:
+    /// <c>\\?\</c>, <c>\\.\</c>, <c>\??\</c>, either slash, and any path whose second character is <c>?</c>, such as
+    /// <c>\?\UNC\…</c> or <c>/?/…</c>).
     /// </summary>
     /// <param name="path">The path.</param>
     /// <returns>True for a device path.</returns>
@@ -281,7 +302,7 @@ internal static class PathRules
     }
 
     /// <summary>
-    /// Gets whether Jellyfin's library scan ignores a folder or file of this name (its 10.11.5 <see cref="IgnorePatterns"/>,
+    /// Gets whether Jellyfin's library scan ignores a folder or file of this name (its <see cref="IgnorePatterns"/> for this build's Jellyfin line,
     /// case-insensitive, as Jellyfin's glob options say), so media moved there would vanish from the library.
     /// </summary>
     /// <param name="name">One folder or file name.</param>
@@ -291,7 +312,7 @@ internal static class PathRules
 
     /// <summary>
     /// Gets whether Jellyfin's scan ignores a folder of this name where it would be (
-    /// <c>CoreResolutionIgnoreRule.ShouldIgnore</c>, <c>v10.11.5:Emby.Server.Implementations/Library/CoreResolutionIgnoreRule.cs:45-62</c>):
+    /// <c>CoreResolutionIgnoreRule.ShouldIgnore</c>):
     /// a folder named like an extras folder is ignored, ignoring case, unless its parent is a top-level library folder
     /// (<c>IsTopParent</c>: a location's own entries; a location inside another location is an ordinary folder there).
     /// </summary>

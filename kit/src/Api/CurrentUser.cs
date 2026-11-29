@@ -27,8 +27,8 @@ namespace Jellyfin.Plugin.Kit.Api;
 internal static class CurrentUser
 {
     /// <summary>
-    /// The claim holding the user id (<c>Jellyfin.Api.Constants.InternalClaimTypes.UserId</c>, v10.11.5
-    /// Jellyfin.Api/Constants/InternalClaimTypes.cs:11). Plugins can't reference Jellyfin.Api, so the literal is copied
+    /// The claim holding the user id (<c>Jellyfin.Api.Constants.InternalClaimTypes.UserId</c>, the same in
+    /// v10.11.5 and v12.4 Jellyfin.Api/Constants/InternalClaimTypes.cs:11). Plugins can't reference Jellyfin.Api, so the literal is copied
     /// here and pinned by a test.
     /// </summary>
     public const string UserIdClaimType = "Jellyfin-UserId";
@@ -40,7 +40,7 @@ internal static class CurrentUser
 
     /// <summary>
     /// The role claim's value for administrators and API keys (<c>Jellyfin.Api.Constants.UserRoles.Administrator</c>,
-    /// v10.11.5 Jellyfin.Api/Constants/UserRoles.cs), copied as <see cref="UserIdClaimType"/> is.
+    /// v10.11.5 and v12.4 Jellyfin.Api/Constants/UserRoles.cs), copied as <see cref="UserIdClaimType"/> is.
     /// </summary>
     public const string AdministratorRole = "Administrator";
 
@@ -124,7 +124,7 @@ internal static class CurrentUser
 
     /// <summary>
     /// Gets a value indicating whether the request's role claim is Jellyfin's administrator role, which its authentication
-    /// handler sets for administrators and API keys at every request (v10.11.5 Jellyfin.Api/Auth/CustomAuthenticationHandler.cs).
+    /// handler sets for administrators and API keys at every request (Jellyfin.Api/Auth/CustomAuthenticationHandler.cs, 10.11.5 and 12.4).
     /// For wording only, such as which sentence an error shows (<see cref="PluginException.NonAdminMessage"/>); never for an
     /// authorisation decision (use <see cref="IsElevatedAsync"/>).
     /// </summary>

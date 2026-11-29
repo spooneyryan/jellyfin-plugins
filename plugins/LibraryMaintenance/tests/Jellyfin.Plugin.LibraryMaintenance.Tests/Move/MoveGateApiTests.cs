@@ -107,7 +107,7 @@ public sealed class MoveGateApiTests
             Assert.True(body.GetProperty("MoveEnabled").GetBoolean());
             Assert.True(body.GetProperty("MoveSupported").GetBoolean());
             Assert.True(body.GetProperty("CanPlanMove").GetBoolean());
-            Assert.False(body.GetProperty("CanMove").GetBoolean()); // no job side in 1.1.0.N yet
+            Assert.False(body.GetProperty("CanMove").GetBoolean()); // the move job isn't built
             Assert.True(body.GetProperty("ShowMoveInItemMenu").GetBoolean());
             Assert.True(body.GetProperty("ShowMoveDetailPageButton").GetBoolean());
             Assert.False(body.GetProperty("ShowMoveInTvLayout").GetBoolean());

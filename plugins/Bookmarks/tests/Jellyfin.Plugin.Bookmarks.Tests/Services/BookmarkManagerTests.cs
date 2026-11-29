@@ -272,7 +272,7 @@ public sealed class BookmarkManagerTests : IDisposable
     [Fact]
     public async Task MigratedName_IsInTheDto_AndAnUpdateReplacesIt_Except10sBody()
     {
-        // A 1.0 note the upgrade moved into Name stays visible. Since 1.1.0 an update replaces the name as it
+        // A 1.0 note the upgrade moved into Name stays visible. An update replaces the name as it
         // replaces the note: a client that keeps it sends it again (the web editor does). Bookmarks 1.0's own body (neither Name nor IfUpdatedAt: a tab still running 1.0's script, which shows no
         // name and, once its list was read again after the upgrade, no note either) keeps the name.
         var bookmark = TestData.CreateBookmark(_alice.Id, itemId: _movie.Id) with { Name = "Bank job" };
@@ -813,6 +813,49 @@ public sealed class BookmarkManagerTests : IDisposable
     public void GetDisplayName_NameAlreadyEndingInYear_IsNotRepeated()
     {
         Assert.Equal("Heat (1995)", BookmarkManager.GetDisplayName(TestData.CreateMovie(name: "Heat (1995)", year: 1995)));
+    }
+
+    [Fact]
+    public async Task CreateBookmarkAsync_RefusesAMediaSourceIdLongerThan64Characters()
+    {
+        var request = Request(10, 20);
+        request.MediaSourceId = new string('a', BookmarkManager.MaxMediaSourceIdLength + 1);
+
+        var refused = await Assert.ThrowsAnyAsync<PluginException>(() => _manager.CreateBookmarkAsync(_alice, request, TestContext.Current.CancellationToken));
+
+        Assert.Equal((PluginErrorKind.Invalid, "The video's version id can be at most 64 characters."), (refused.Kind, refused.Message));
+        Assert.Empty(_store.GetAll());
+
+        // Jellyfin's own ids (32 hexadecimal characters), and 64 exactly, are taken as they are.
+        request.MediaSourceId = new string('a', BookmarkManager.MaxMediaSourceIdLength);
+        Assert.Equal(request.MediaSourceId, (await _manager.CreateBookmarkAsync(_alice, request, TestContext.Current.CancellationToken)).MediaSourceId);
+    }
+
+    [Theory]
+    [InlineData(BookmarkManager.MaxBookmarksPerUser)]
+    [InlineData(12_000)] // Above the limit after an import, a restore or a remap.
+    public async Task CreateBookmarkAsync_RefusesTheNextBookmark_OfAUserWithTheMostOnePersonCanKeep(int count)
+    {
+        var full = Enumerable.Range(0, count).Select(_ => TestData.CreateBookmark(_alice.Id, itemId: _movie.Id)).ToList();
+        var store = new Mock<IBookmarkStore>();
+        store.Setup(s => s.GetLive(_alice.Id, null)).Returns(full);
+        store.Setup(s => s.GetLive(_bob.Id, null)).Returns([]);
+        var manager = new BookmarkManager(
+            store.Object,
+            _libraryManager.Object,
+            _clips.Object,
+            _planner.Object,
+            ClipFileSupport.Ops(_store),
+            ClipFileSupport.Guard(_store, _probe, _configuration),
+            TestData.ConfigurationProvider(_configuration),
+            NullLogger<BookmarkManager>.Instance);
+
+        var refused = await Assert.ThrowsAnyAsync<PluginException>(() => manager.CreateBookmarkAsync(_alice, Request(10, 20), TestContext.Current.CancellationToken));
+
+        Assert.Equal((PluginErrorKind.Conflict, "You have reached the limit of 10,000 bookmarks one person can keep. Delete some to add more."), (refused.Kind, refused.Message));
+        store.Verify(s => s.AddAsync(It.IsAny<Bookmark>(), It.IsAny<CancellationToken>(), It.IsAny<User?>()), Times.Never);
+        await manager.CreateBookmarkAsync(_bob, Request(10, 20), TestContext.Current.CancellationToken);
+        store.Verify(s => s.AddAsync(It.Is<Bookmark>(b => b.UserId == _bob.Id), It.IsAny<CancellationToken>(), _bob), Times.Once);
     }
 
     public void Dispose()

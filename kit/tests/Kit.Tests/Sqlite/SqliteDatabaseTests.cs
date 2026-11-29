@@ -626,4 +626,75 @@ public sealed class SqliteDatabaseTests : IDisposable
         Assert.False(SqliteDatabase.IsBindingFailure(new FileNotFoundException("x", @"C:\data\userratings\snapshots\userratings-20261019-032000.db")));
         Assert.False(SqliteDatabase.IsBindingFailure(new IOException("x")));
     }
+
+    [Fact]
+    public async Task RunWrite_WithoutCommit_RunsTheWrite_AndRollsItBack()
+    {
+        // An import's dry run: the write sees its own changes, and nothing of it is left.
+        var database = _fx.Open();
+        SqliteFixture.AddFamilies(database, 3);
+        var generation = database.Generation;
+
+        var left = await database.RunWriteAsync(
+            (c, t) =>
+            {
+                SqliteFixture.Execute(c, t, "DELETE FROM Children;");
+                using var command = c.CreateCommand();
+                command.Transaction = t;
+                command.CommandText = "SELECT COUNT(*) FROM Children;";
+                return (long)command.ExecuteScalar()!;
+            },
+            commit: false,
+            Ct);
+
+        Assert.Equal(0L, left);
+        Assert.Equal(6L, SqliteFixture.Count(database, "Children"));
+        Assert.Equal(generation, database.Generation);
+        Assert.Empty(database.ListSnapshots());
+    }
+
+    [Fact]
+    public async Task RunWrite_WithAPreOperationSnapshot_WaitsForAWriteInProgress_AndTheSnapshotHoldsThatWrite()
+    {
+        // The snapshot is taken in the same hold of the writer lock as the write, so a write that commits while this
+        // one starts is in the safety snapshot, not in neither.
+        var database = _fx.Open();
+        SqliteFixture.AddFamilies(database, 3);
+        using var inside = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        var first = Task.Run(
+            () => database.WriteAsync(
+                (c, t) =>
+                {
+                    SqliteFixture.Execute(c, t, "DELETE FROM Children WHERE rowid = (SELECT MIN(rowid) FROM Children);");
+                    inside.Set();
+                    go.Wait(Ct);
+                    return 0;
+                },
+                Ct),
+            Ct);
+        inside.Wait(Ct);
+
+        var second = Task.Run(
+            () => database.RunWriteAsync(
+                (c, t) =>
+                {
+                    SqliteFixture.Execute(c, t, "DELETE FROM Children;");
+                    return 0;
+                },
+                commit: true,
+                SnapshotOperations.Import,
+                Ct),
+            Ct);
+        await Task.Delay(300, Ct);
+
+        Assert.False(second.IsCompleted);
+        Assert.Empty(database.ListSnapshots());
+        go.Set();
+        await first;
+        var (_, safety) = await second;
+
+        Assert.Equal(5, SqliteFixture.FileRows(Path.Combine(_fx.Snapshots, "pre-op", Path.GetFileName(safety!)), "Children"));
+        Assert.Equal(0L, SqliteFixture.Count(database, "Children"));
+    }
 }

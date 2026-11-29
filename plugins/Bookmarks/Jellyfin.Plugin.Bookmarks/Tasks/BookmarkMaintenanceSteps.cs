@@ -6,6 +6,7 @@ using Jellyfin.Plugin.Bookmarks.Clips;
 using Jellyfin.Plugin.Bookmarks.Configuration;
 using Jellyfin.Plugin.Bookmarks.Storage;
 using Jellyfin.Plugin.Kit.Hosting;
+using Jellyfin.Plugin.Kit.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -14,14 +15,14 @@ namespace Jellyfin.Plugin.Bookmarks.Tasks;
 /// <summary>
 /// Bookmarks' own steps of its daily "Bookmarks: Maintenance", around the kit's (the
 /// retention archive step, the user reconciliation, the verify sweep, re-resolution and the reattach): the daily snapshot
-/// of <c>bookmarks.json</c> first, then, last, the retries of the clip files an automatic delete couldn't delete, since
-/// 1.2.0 the missing-clip sweep (missing clip files marked, offline clip folders skipped, the retention into the
-/// archive) and, since 1.3.0, the clip artwork (<see cref="ClipArtwork"/>).
+/// of <c>bookmarks.json</c> first, then, last, the retries of the clip files an automatic delete couldn't delete, the
+/// missing-clip sweep (missing clip files marked, offline clip folders skipped, the retention into the archive) and
+/// the clip artwork (<see cref="ClipArtwork"/>).
 /// </summary>
 internal static class BookmarkMaintenanceSteps
 {
     /// <summary>The snapshot step's name.</summary>
-    public const string SnapshotsStep = "Snapshots";
+    public const string SnapshotsStep = KitStorageServiceCollectionExtensions.SnapshotsStep;
 
     /// <summary>The clip-file retry step's name.</summary>
     public const string ClipFilesStep = "ClipFiles";
@@ -35,7 +36,7 @@ internal static class BookmarkMaintenanceSteps
     /// </summary>
     public const int MissingClipsOrder = KitMaintenanceOrder.Plugin + 10;
 
-    /// <summary>The clip artwork's step name (since 1.3.0 / 2.1.0).</summary>
+    /// <summary>The clip artwork's step name.</summary>
     public const string ClipArtworkStep = "ClipArtwork";
 
     /// <summary>
@@ -51,33 +52,17 @@ internal static class BookmarkMaintenanceSteps
     public static IServiceCollection AddBookmarkMaintenanceSteps(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddKitMaintenanceStep(SnapshotsStep, KitMaintenanceOrder.Snapshots, SnapshotAsync);
+
+        // The kit's daily snapshot of bookmarks.json: SnapshotsToKeep of them in data/bookmarks/snapshots, none while the
+        // store is read-only or with the setting at 0.
+        services.AddKitJsonStoreSnapshots(
+            static provider => provider.GetRequiredService<IBookmarkStore>().Documents,
+            static provider => provider.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration().SnapshotsToKeep,
+            SnapshotsStep);
         services.AddKitMaintenanceStep(ClipFilesStep, KitMaintenanceOrder.Plugin, RetryClipFilesAsync);
         services.AddKitMaintenanceStep(MissingClipsStep, MissingClipsOrder, SweepMissingClipsAsync);
         services.AddKitMaintenanceStep(ClipArtworkStep, ClipArtworkOrder, SyncClipArtworkAsync);
         return services;
-    }
-
-    /// <summary>
-    /// The daily snapshot of <c>bookmarks.json</c>: <c>SnapshotsToKeep</c> of them in
-    /// <c>data/bookmarks/snapshots</c>, none while the store is read-only (the kit store writes none then) or with the
-    /// setting at 0.
-    /// </summary>
-    /// <param name="services">The server's service provider.</param>
-    /// <param name="cancellationToken">Cancels waiting for another snapshot.</param>
-    /// <returns>What was done, for Diagnostics <c>Maintenance</c>.</returns>
-    public static async Task<IDictionary<string, object?>?> SnapshotAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        var keep = Math.Max(0, services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration().SnapshotsToKeep);
-        var store = services.GetRequiredService<IBookmarkStore>();
-        var path = await store.Documents.SnapshotAsync(services.GetRequiredService<BookmarkPaths>().SnapshotsDirectory, keep, cancellationToken).ConfigureAwait(false);
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["Keep"] = keep,
-            ["Snapshot"] = path is null ? null : System.IO.Path.GetFileName(path),
-            ["Skipped"] = path is not null ? null : store.IsReadOnly ? "ReadOnly" : keep == 0 ? "SnapshotsToKeep is 0" : "NotWritten"
-        };
     }
 
     /// <summary>
@@ -150,7 +135,7 @@ internal static class BookmarkMaintenanceSteps
     }
 
     /// <summary>
-    /// The clip artwork (<see cref="ClipArtwork.SyncAllAsync"/>, since 1.3.0 / 2.1.0): every clip given its video's artwork,
+    /// The clip artwork (<see cref="ClipArtwork.SyncAllAsync"/>): every clip given its video's artwork,
     /// the clips made before included, then the orphaned artwork files in the clip folders deleted; nothing while the store is
     /// read-only. A failure is logged and never fails the task.
     /// </summary>

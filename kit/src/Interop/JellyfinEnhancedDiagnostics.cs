@@ -146,7 +146,7 @@ internal sealed class JellyfinEnhancedDiagnostics
     }
 
     /// <summary>
-    /// Checks a value for one of the plugin's shortcut settings before it is saved (since Bookmarks 1.1): the
+    /// Checks a value for one of the plugin's shortcut settings before it is saved: the
     /// settings page's field checks what the admin types against jellyfin-web's and Jellyfin Enhanced's keys as JE has them
     /// now, with the same policy as the saved setting's <c>OurShortcuts</c> entry, and saves the normalised combination.
     /// </summary>

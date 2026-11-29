@@ -1,5 +1,5 @@
 {
-  "description": "Library Maintenance's Duplicates tab in the dashboard themes Dark, Light, Apple TV and Purple Haze, as admin, in Title only (so every confidence shows): each chip kind (Confirmed, Likely, Possible, Conflict, the warnings, the reasons and flags, an edition), the Suggested keep badge, a fallback poster's initials and the page's own text are at least 4.5:1 against what is behind them (WCAG AA; the text's colour with its opacity, over the composited background colours; probes/librarymaintenance-contrast-probe.js). The page follows the dashboard theme, which jellyfin-web keeps in the user's display preferences (CustomPrefs.dashboardTheme): the check sets it through ApiClient, reloads, and puts the admin's own value back before any assertion; every theme step is optional so the restore always runs. Needs a fallback poster and a Conflict group (the default media and the LM Duplicates libraries have both). This browser's kept choices are removed at the end.",
+  "description": "Library Maintenance's Duplicates tab in the dashboard themes Dark, Light, Apple TV and Purple Haze, as admin, in Title only (so every confidence shows): each chip kind (Confirmed, Likely, Possible, Conflict, the warnings, the reasons and flags, an edition), the Suggested keep badge, a fallback poster's initials and the page's own text are at least 4.5:1 against what is behind them (WCAG AA; the text's colour with its opacity, over the composited background colours; probes/librarymaintenance-contrast-probe.js). The page follows the dashboard theme, which jellyfin-web keeps in the user's display preferences (CustomPrefs.dashboardTheme): the check sets it through ApiClient, drops the web client's saved query cache (Jellyfin 12's jellyfin-web keeps the display preferences it fetched in the IndexedDB database keyval-store for a day, so without this it never sees a change made through the API; 10.11 has no such database), reloads, and puts the admin's own value back before any assertion; every theme step is optional so the restore always runs. Needs a fallback poster and a Conflict group (the default media and the LM Duplicates libraries have both). This browser's kept choices are removed at the end.",
   "timeout": 30000,
   "steps": [
     {
@@ -28,12 +28,17 @@
     },
     {
       "name": "dashboard theme Dark",
-      "eval": "(async () => { const id = ApiClient.getCurrentUserId(); const p = await ApiClient.getDisplayPreferences('usersettings', id, 'emby'); p.CustomPrefs = p.CustomPrefs || {}; p.CustomPrefs.dashboardTheme = 'dark'; await ApiClient.updateDisplayPreferences('usersettings', p, id, 'emby'); return 'dark'; })()",
+      "eval": "(async () => { const id = ApiClient.getCurrentUserId(); const p = await ApiClient.getDisplayPreferences('usersettings', id, 'emby'); p.CustomPrefs = p.CustomPrefs || {}; p.CustomPrefs.dashboardTheme = 'dark'; await ApiClient.updateDisplayPreferences('usersettings', p, id, 'emby'); if (window.indexedDB) indexedDB.deleteDatabase('keyval-store'); return 'dark'; })()",
       "optional": true
     },
     {
       "name": "the page (Dark)",
       "goto": "/web/index.html#/configurationpage?name=LibraryMaintenance",
+      "optional": true
+    },
+    {
+      "name": "reload (Dark)",
+      "reload": true,
       "optional": true
     },
     {
@@ -57,7 +62,7 @@
     },
     {
       "name": "dashboard theme Light",
-      "eval": "(async () => { const id = ApiClient.getCurrentUserId(); const p = await ApiClient.getDisplayPreferences('usersettings', id, 'emby'); p.CustomPrefs = p.CustomPrefs || {}; p.CustomPrefs.dashboardTheme = 'light'; await ApiClient.updateDisplayPreferences('usersettings', p, id, 'emby'); return 'light'; })()",
+      "eval": "(async () => { const id = ApiClient.getCurrentUserId(); const p = await ApiClient.getDisplayPreferences('usersettings', id, 'emby'); p.CustomPrefs = p.CustomPrefs || {}; p.CustomPrefs.dashboardTheme = 'light'; await ApiClient.updateDisplayPreferences('usersettings', p, id, 'emby'); if (window.indexedDB) indexedDB.deleteDatabase('keyval-store'); return 'light'; })()",
       "optional": true
     },
     {
@@ -86,7 +91,7 @@
     },
     {
       "name": "dashboard theme Apple TV",
-      "eval": "(async () => { const id = ApiClient.getCurrentUserId(); const p = await ApiClient.getDisplayPreferences('usersettings', id, 'emby'); p.CustomPrefs = p.CustomPrefs || {}; p.CustomPrefs.dashboardTheme = 'appletv'; await ApiClient.updateDisplayPreferences('usersettings', p, id, 'emby'); return 'appletv'; })()",
+      "eval": "(async () => { const id = ApiClient.getCurrentUserId(); const p = await ApiClient.getDisplayPreferences('usersettings', id, 'emby'); p.CustomPrefs = p.CustomPrefs || {}; p.CustomPrefs.dashboardTheme = 'appletv'; await ApiClient.updateDisplayPreferences('usersettings', p, id, 'emby'); if (window.indexedDB) indexedDB.deleteDatabase('keyval-store'); return 'appletv'; })()",
       "optional": true
     },
     {
@@ -115,7 +120,7 @@
     },
     {
       "name": "dashboard theme Purple Haze",
-      "eval": "(async () => { const id = ApiClient.getCurrentUserId(); const p = await ApiClient.getDisplayPreferences('usersettings', id, 'emby'); p.CustomPrefs = p.CustomPrefs || {}; p.CustomPrefs.dashboardTheme = 'purplehaze'; await ApiClient.updateDisplayPreferences('usersettings', p, id, 'emby'); return 'purplehaze'; })()",
+      "eval": "(async () => { const id = ApiClient.getCurrentUserId(); const p = await ApiClient.getDisplayPreferences('usersettings', id, 'emby'); p.CustomPrefs = p.CustomPrefs || {}; p.CustomPrefs.dashboardTheme = 'purplehaze'; await ApiClient.updateDisplayPreferences('usersettings', p, id, 'emby'); if (window.indexedDB) indexedDB.deleteDatabase('keyval-store'); return 'purplehaze'; })()",
       "optional": true
     },
     {

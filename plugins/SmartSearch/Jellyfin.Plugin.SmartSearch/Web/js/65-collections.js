@@ -1,7 +1,7 @@
-// Auto-collections: the page's third tab (tab=collections), for users who manage collections (administrators, and users
+// Dynamic collections: the page's third tab (tab=collections), for users who manage collections (administrators, and users
 // allowed to manage collections; GET /SmartSearch/Fields' AutoCollections says so, and the server checks every call).
 //
-// The tab: New auto-collection, Refresh all, a filter (All | Needs review | Errors) and the list: each row the collection
+// The tab: New dynamic collection, Refresh all, a filter (All | Needs review | Errors) and the list: each row the collection
 // (a link to its page once made), what it follows, its status, its members and last change, whose watch state it reads,
 // Mixed audience, and Refresh now, Edit, Turn on or off, History and Delete. While a row is Queued or Running the list is
 // read again every 4 s, otherwise every 30 s while the browser tab is visible, and again when the browser tab or window
@@ -9,14 +9,6 @@
 // leaves the list (and the focus) alone. A row that finishes says how it ended in a toast ("Horror 80s: +3 −1"). A row whose removals
 // are held shows them with Apply removals, Keep these items and Wait; a row whose collection was replaced, deleted or
 // never made offers Recreate (or Create), and one that lost its query Choose another query.
-//
-// The editor (a kit dialog; the whole screen on a phone): the name, checked as it is typed (what is in the way, and free
-// names to pick); the saved query (the user's own, and others' shared ones, which are copied on save); whose watch
-// state, when the query reads watch state (an administrator picks any user); the look (order, lock, overview); manual
-// changes (keep them, or always match the query; an existing one's pinned and excluded items, each removable); the
-// safeguards; and the preview, with up to 20 posters a side. Save stays off until a preview of the settings as they are
-// has succeeded, and sends that preview's hash. Only the creator or an administrator changes the name, the query, the
-// evaluation user and whether it is on; other managers change the rest.
 //
 // Names, queries and users are users' text: always text nodes in <bdi>, or ssIsolate in a sentence.
 
@@ -29,7 +21,7 @@ const SS_AC_ERRORS = Object.freeze(['Error', 'QueryMissing', 'QueryInvalid', 'Ev
 const SS_AC_BUSY = Object.freeze(['Queued', 'Running']);
 const SS_AC_REASONS = Object.freeze(['PostScan', 'Events', 'Daily', 'Manual', 'Saved', 'Startup', 'ManualEdit', 'Moved', 'WatchState']);
 const SS_AC_OUTCOMES = Object.freeze(['Created', 'Written', 'NoChange', 'Stopped', 'Failed']);
-const SS_AC_GUARD_REASONS = Object.freeze(['Empty', 'ScanRunning', 'LocationUnreachable', 'CandidateDrop', 'StartupPass']);
+const SS_AC_GUARD_REASONS = Object.freeze(['Empty', 'ScanRunning', 'LocationUnreachable', 'CandidateDrop', 'StartupPass', 'NoBaseline']);
 
 function ssCanManageCollections(page) {
     return !!(page && page.acAccess && page.acAccess.CanManage);
@@ -67,7 +59,7 @@ function ssAcChip(item) {
 }
 
 function ssAcIsMine(item) {
-    return ssId(item && item.CreatedByUserId) === ssId(kit.user.id());
+    return kit.id(item && item.CreatedByUserId) === kit.id(kit.user.id());
 }
 
 // ------------------------------------------------------------------------------------------------ the tab
@@ -91,7 +83,7 @@ function ssBuildCollectionsTab(page) {
             }
         });
     });
-    const filterId = ssNextId('ac-filter');
+    const filterId = kit.nextId('ac-filter');
     page.acNewButton = kit.button(SS_TEXT.acNew, { variant: 'primary', className: 'jfss-ac-new', onClick: function () {
         ssOpenCollectionEditor(page, { returnFocus: page.acNewButton });
     } });
@@ -116,7 +108,7 @@ function ssBuildCollectionsTab(page) {
     page.acWaiting = {};
     page.acWaited = {};
     const off = page.acAccess && page.acAccess.Enabled === false;
-    return h('div', { class: 'jfss-tabpanel jfss-collections-panel', role: 'tabpanel', id: ssNextId('panel-collections') }, [
+    return h('div', { class: 'jfss-tabpanel jfss-collections-panel', role: 'tabpanel', id: kit.nextId('panel-collections') }, [
         off ? kit.notice({ kind: 'info', text: SS_TEXT.acOff }) : null,
         h('div', { class: 'jfss-ac-tools' }, [
             h('div', { class: 'jfss-actions' }, [page.acNewButton, page.acRefreshAllButton]),
@@ -138,7 +130,7 @@ function ssStopCollectionsPoll(page) {
     }
 }
 
-// Reads the list again when the browser tab becomes visible or the window gets the focus while the Auto-collections tab
+// Reads the list again when the browser tab becomes visible or the window gets the focus while the Dynamic collections tab
 // shows (the two together, or right after another read, count once). The page has no teardown, so a listener of a page
 // that is no longer current removes itself.
 function ssWatchCollectionsWake(page) {
@@ -169,9 +161,16 @@ function ssScheduleCollections(page, busy) {
     page.acPoll = setTimeout(function () {
         page.acPoll = null;
         if (page.tab === 'collections' && page.context.isShown() && document.visibilityState === 'visible') {
-            ssLoadCollections(page, { quiet: !busy });
+            ssLoadCollections(page, { quiet: true });
         }
     }, busy ? SS_AC_POLL_MS : SS_AC_IDLE_POLL_MS);
+}
+
+// Whether any row is queued or updating.
+function ssAnyBusy(items) {
+    return items.some(function (item) {
+        return SS_AC_BUSY.indexOf(ssAcStatusOf(item)) >= 0;
+    });
 }
 
 // The list read again (each time the tab shows, after a change, and on the schedule above); a newer read wins. quiet: a
@@ -209,32 +208,31 @@ function ssLoadCollections(page, options) {
             page.state.edit = null;
             kit.pages.setParams(SS_PAGE.key, ssPageParams(page), { replace: true });
             if (page.acItems.some(function (item) {
-                return ssId(item.Id) === wanted;
+                return kit.id(item.Id) === wanted;
             })) {
                 ssOpenCollectionEditor(page, { id: wanted });
             }
         }
 
-        ssScheduleCollections(page, page.acItems.some(function (item) {
-            return SS_AC_BUSY.indexOf(ssAcStatusOf(item)) >= 0;
-        }));
+        ssScheduleCollections(page, ssAnyBusy(page.acItems));
     }, function (error) {
         if (generation !== page.acGeneration || !page.context.isShown()) {
             return;
         }
 
+        // A background read that failed keeps the list and tries again at the same pace.
         if (quiet && page.acItems) {
-            ssScheduleCollections(page, false);
+            ssScheduleCollections(page, ssAnyBusy(page.acItems));
             return;
         }
 
         page.acItems = null;
         page.acJson = null;
         page.acCount.textContent = '';
-        page.acList.replaceChildren();
-        page.acNotices.replaceChildren(kit.notice({
+        kit.clear(page.acList);
+        kit.clear(page.acNotices).append(kit.notice({
             kind: 'error',
-            text: error && error.isFeatureDisabled ? error.message : ssText('acLoadFailed', { message: ssErrorMessage(error) }),
+            text: error && error.isFeatureDisabled ? error.message : kit.t('acLoadFailed', { message: ssErrorMessage(error) }),
             action: error && error.isFeatureDisabled ? null : { label: SS_TEXT.retry, onClick: function () {
                 ssLoadCollections(page);
             } }
@@ -245,15 +243,15 @@ function ssLoadCollections(page, options) {
 // A row that was updating (as this page saw it, or asked for it) and isn't any more: a toast says how it ended.
 function ssAnnounceFinished(page) {
     page.acItems.forEach(function (item) {
-        const id = ssId(item.Id);
+        const id = kit.id(item.Id);
         const status = ssAcStatusOf(item);
         const busy = SS_AC_BUSY.indexOf(status) >= 0;
         if (!busy && (SS_AC_BUSY.indexOf(page.acSeen[id]) >= 0 || page.acWaiting[id])) {
             delete page.acWaiting[id];
             const state = item.State || {};
             kit.toast(status === 'Ok'
-                ? ssText('acToastChange', { name: ssIsolate(item.Name), added: state.LastAdded || 0, removed: state.LastRemoved || 0 })
-                : ssText('acToastStatus', { name: ssIsolate(item.Name), status: ssAcChip(item).text }));
+                ? kit.t('acToastChange', { name: ssIsolate(item.Name), added: state.LastAdded || 0, removed: state.LastRemoved || 0 })
+                : kit.t('acToastStatus', { name: ssIsolate(item.Name), status: ssAcChip(item).text }));
         }
 
         page.acSeen[id] = status;
@@ -262,7 +260,7 @@ function ssAnnounceFinished(page) {
 
 // Asks for a row's update and follows it: the list polls until it ends, and its toast comes then.
 function ssAcFollow(page, id) {
-    page.acWaiting[ssId(id)] = true;
+    page.acWaiting[kit.id(id)] = true;
     ssLoadCollections(page);
 }
 
@@ -276,9 +274,9 @@ function ssRenderCollections(page) {
         const status = ssAcStatusOf(item);
         return !filter || (filter === 'review' ? SS_AC_REVIEW.indexOf(status) >= 0 : SS_AC_ERRORS.indexOf(status) >= 0);
     });
-    page.acNotices.replaceChildren();
-    page.acCount.textContent = items.length === 1 ? SS_TEXT.acCountOne : ssText('acCount', { count: items.length.toLocaleString() });
-    page.acList.replaceChildren();
+    kit.clear(page.acNotices);
+    page.acCount.textContent = items.length === 1 ? SS_TEXT.acCountOne : kit.t('acCount', { count: items.length.toLocaleString() });
+    kit.clear(page.acList);
     if (items.length === 0) {
         page.acNotices.append(kit.notice({ kind: 'empty', text: filter && page.acItems.length > 0 ? SS_TEXT.acEmptyFilter : SS_TEXT.acEmpty }));
         return;
@@ -292,34 +290,34 @@ function ssRenderCollections(page) {
 
 function ssCollectionRow(page, item) {
     const h = kit.h;
-    const id = ssId(item.Id);
+    const id = kit.id(item.Id);
     const label = ssDisplayText(item.Name);
     const state = item.State || {};
     const status = ssAcStatusOf(item);
     const chip = ssAcChip(item);
     const title = item.CollectionId && ['Orphaned', 'NotCreated', 'TetherMissing'].indexOf(status) < 0
-        ? h('a', { class: 'jfss-ac-open ' + kit.cls('link'), href: kit.itemHref(item.CollectionId) }, ssBdi(item.Name))
-        : h('span', { class: 'jfss-ac-open' }, ssBdi(item.Name));
+        ? h('a', { class: 'jfss-ac-open ' + kit.cls('link'), href: kit.itemHref(item.CollectionId) }, kit.bdi(item.Name))
+        : h('span', { class: 'jfss-ac-open' }, kit.bdi(item.Name));
     const meta = [h('span', { class: 'jfss-ac-status jfss-ac-status-' + chip.kind, 'data-jfss-status': status, text: chip.text })];
     const source = item.Source || {};
     if (source.Mode === 'Snapshot') {
         meta.push(h('span', { class: 'jfss-ac-source', text: SS_TEXT.acSourceSnapshot }));
     } else if (source.QueryName) {
-        meta.push(h('span', { class: 'jfss-ac-source' }, ssSentence('acSource', 'query', ssBdi(source.QueryName))));
+        meta.push(h('span', { class: 'jfss-ac-source' }, ssSentence('acSource', 'query', kit.bdi(source.QueryName))));
     } else if (status !== 'QueryMissing') {
-        meta.push(h('span', { class: 'jfss-ac-source' }, ssSentence('acSourceHidden', 'owner', ssBdi(item.CreatedByName || SS_TEXT.acDeletedUser))));
+        meta.push(h('span', { class: 'jfss-ac-source' }, ssSentence('acSourceHidden', 'owner', kit.bdi(item.CreatedByName || SS_TEXT.acDeletedUser))));
     }
 
     if (state.LastSuccessUtc) {
-        meta.push(h('span', { class: 'jfss-ac-members', text: (state.LastMemberCount === 1 ? SS_TEXT.acMembersOne : ssText('acMembers', { count: (state.LastMemberCount || 0).toLocaleString() }))
-            + ' · ' + ssText('acChange', { added: state.LastAdded || 0, removed: state.LastRemoved || 0 }) }));
-        meta.push(h('span', { class: 'jfss-ac-updated', text: ssText('acUpdated', { date: kit.format.date(state.LastSuccessUtc) }) }));
+        meta.push(h('span', { class: 'jfss-ac-members', text: (state.LastMemberCount === 1 ? SS_TEXT.acMembersOne : kit.t('acMembers', { count: (state.LastMemberCount || 0).toLocaleString() }))
+            + ' · ' + kit.t('acChange', { added: state.LastAdded || 0, removed: state.LastRemoved || 0 }) }));
+        meta.push(h('span', { class: 'jfss-ac-updated', text: kit.t('acUpdated', { date: kit.format.date(state.LastSuccessUtc) }) }));
     } else {
         meta.push(h('span', { class: 'jfss-ac-updated', text: SS_TEXT.acNeverUpdated }));
     }
 
     if (item.EvaluationUserId) {
-        meta.push(h('span', { class: 'jfss-ac-evaluation' }, ssSentence('acEvaluationUser', 'user', ssBdi(item.EvaluationUserName || SS_TEXT.acDeletedUser))));
+        meta.push(h('span', { class: 'jfss-ac-evaluation' }, ssSentence('acEvaluationUser', 'user', kit.bdi(item.EvaluationUserName || SS_TEXT.acDeletedUser))));
     }
 
     if (state.MixedAudience) {
@@ -327,7 +325,7 @@ function ssCollectionRow(page, item) {
     }
 
     const action = function (icon, key, cls, run) {
-        const button = kit.iconButton(icon, ssText(key, { name: label }), function () {
+        const button = kit.iconButton(icon, kit.t(key, { name: label }), function () {
             run(button);
         });
         button.classList.add('jfss-ac-action', cls);
@@ -336,7 +334,7 @@ function ssCollectionRow(page, item) {
     const actions = [
         action('refresh', 'acRefreshName', 'jfss-ac-refresh', function () {
             ssApi.acRefresh(id).then(function () {
-                kit.toast(ssText('acQueued', { name: ssIsolate(item.Name) }));
+                kit.toast(kit.t('acQueued', { name: ssIsolate(item.Name) }));
                 ssAcFollow(page, id);
             }, function (error) {
                 kit.toast(ssErrorMessage(error));
@@ -349,7 +347,7 @@ function ssCollectionRow(page, item) {
     if (ssAcIsAdmin(page) || ssAcIsMine(item)) {
         actions.push(action(item.Enabled ? 'pause_circle' : 'play_circle', item.Enabled ? 'acDisableName' : 'acEnableName', 'jfss-ac-toggle', function () {
             ssApi.acUpdate(id, { Definition: { Enabled: !item.Enabled }, IfUpdatedAt: item.UpdatedUtc }).then(function (dto) {
-                kit.toast(ssText(dto.Enabled ? 'acTurnedOn' : 'acTurnedOff', { name: ssIsolate(dto.Name) }));
+                kit.toast(kit.t(dto.Enabled ? 'acTurnedOn' : 'acTurnedOff', { name: ssIsolate(dto.Name) }));
                 ssLoadCollections(page);
             }, function (error) {
                 kit.toast(ssErrorMessage(error));
@@ -379,7 +377,7 @@ function ssCollectionRow(page, item) {
 // What a row needs a manager for: held removals, a replaced, deleted or unmade collection, a lost query, an error.
 function ssCollectionPanel(page, item) {
     const h = kit.h;
-    const id = ssId(item.Id);
+    const id = kit.id(item.Id);
     const state = item.State || {};
     const status = ssAcStatusOf(item);
     const parts = [];
@@ -400,7 +398,7 @@ function ssCollectionPanel(page, item) {
             recreate.disabled = true;
             ssApi.acRecreate(id).then(function (dto) {
                 const busy = SS_AC_BUSY.indexOf(ssAcStatusOf(dto)) >= 0;
-                kit.toast(ssText(busy ? 'acRecreateQueued' : 'acRecreated', { name: ssIsolate(dto.Name) }));
+                kit.toast(kit.t(busy ? 'acRecreateQueued' : 'acRecreated', { name: ssIsolate(dto.Name) }));
                 if (busy) {
                     ssAcFollow(page, id);
                 } else {
@@ -428,17 +426,19 @@ function ssCollectionPanel(page, item) {
     }
 
     if (state.LastError && (status === 'Error' || SS_AC_ERRORS.indexOf(status) >= 0)) {
-        parts.unshift(h('p', { class: 'jfss-ac-error' }, ssBdi(ssText('acLastError', { message: state.LastError }))));
+        parts.unshift(h('p', { class: 'jfss-ac-error' }, kit.bdi(kit.t('acLastError', { message: state.LastError }))));
     }
 
     return parts.length ? h('div', { class: 'jfss-ac-panel jfss-ac-panel-' + status.toLowerCase() }, parts) : null;
 }
 
-// A deleted creator's auto-collection (administrators): the server's administrators and collection managers to pick
-// from (only they can be given one), and Give to this user, on once someone is picked.
+// A deleted creator's dynamic collection (administrators): the server's administrators and collection managers to pick
+// from (only they can be given one), and Give to this user, on once someone is picked. Its saved query moves too when
+// it follows one that is still there; one that keeps its own copy of the query moves alone.
 function ssReassignPanel(page, item) {
     const h = kit.h;
-    const id = ssId(item.Id);
+    const id = kit.id(item.Id);
+    const follows = !!(item.Source && item.Source.Mode === 'Reference' && item.Source.QueryName != null);
     const select = kit.select({ class: 'jfss-ac-reassign-select', 'aria-label': SS_TEXT.acReassignLabel }, [{ value: '', text: SS_TEXT.acReassignPick }]);
     const give = kit.button(SS_TEXT.acReassign, { variant: 'primary', className: 'jfss-ac-reassign', onClick: function () {
         if (!select.value) {
@@ -449,13 +449,25 @@ function ssReassignPanel(page, item) {
         const chosen = Array.prototype.find.call(select.querySelectorAll('option'), function (option) {
             return option.value === userId;
         });
-        give.disabled = true;
-        ssApi.acReassign(id, userId).then(function () {
-            kit.toast(ssText('acReassigned', { name: ssIsolate(item.Name), user: ssIsolate(chosen ? chosen.textContent : '') }));
-            ssLoadCollections(page);
-        }, function (error) {
-            give.disabled = false;
-            kit.toast(ssErrorMessage(error));
+        const user = ssIsolate(chosen ? chosen.textContent : '');
+        kit.confirm({
+            title: SS_TEXT.acReassignTitle,
+            message: kit.t(follows ? 'acReassignConfirm' : 'acReassignConfirmCopy', { name: ssIsolate(item.Name), user: user }),
+            confirmLabel: SS_TEXT.acReassign,
+            cancelLabel: SS_TEXT.cancel
+        }).then(function (yes) {
+            if (!yes) {
+                return;
+            }
+
+            give.disabled = true;
+            ssApi.acReassign(id, userId).then(function () {
+                kit.toast(kit.t('acReassigned', { name: ssIsolate(item.Name), user: user }));
+                ssLoadCollections(page);
+            }, function (error) {
+                give.disabled = false;
+                kit.toast(ssErrorMessage(error));
+            });
         });
     } });
     give.disabled = true;
@@ -469,7 +481,7 @@ function ssReassignPanel(page, item) {
                 const policy = user && user.Policy;
                 return !policy || policy.IsAdministrator || policy.EnableCollectionManagement;
             }).forEach(function (user) {
-                select.append(h('option', { value: ssId(user.Id), text: ssDisplayText(user.Name) }));
+                select.append(h('option', { value: kit.id(user.Id), text: ssDisplayText(user.Name) }));
             });
             give.disabled = !select.value;
         }, function () {
@@ -478,27 +490,27 @@ function ssReassignPanel(page, item) {
     }
 
     return [
-        h('p', { class: 'jfss-ac-panel-text', text: SS_TEXT.acCreatorMissingMessage }),
+        h('p', { class: 'jfss-ac-panel-text', text: follows ? SS_TEXT.acCreatorMissingMessage : SS_TEXT.acCreatorMissingMessageCopy }),
         h('div', { class: 'jfss-actions' }, [select, give])
     ];
 }
 
 // A text with a {count}: its ...One form for 1, else the count in the reader's number format.
 function ssCountText(key, count, vars) {
-    return count === 1 ? ssText(key + 'One', vars) : ssText(key, Object.assign({}, vars, { count: (count || 0).toLocaleString() }));
+    return count === 1 ? kit.t(key + 'One', vars) : kit.t(key, Object.assign({}, vars, { count: (count || 0).toLocaleString() }));
 }
 
 // One of the guard's reasons (GuardReasons.cs) in words; a code this page doesn't know shows as it is.
 function ssGuardReason(reason) {
     return SS_AC_GUARD_REASONS.indexOf(reason) >= 0
         ? kit.h('p', { class: 'jfss-ac-guard-reason', text: SS_TEXT['acGuardReason' + reason] })
-        : kit.h('p', { class: 'jfss-ac-guard-reason' }, ssBdi(reason));
+        : kit.h('p', { class: 'jfss-ac-guard-reason' }, kit.bdi(reason));
 }
 
 function ssGuardPanel(page, item, guard) {
     const h = kit.h;
-    const id = ssId(item.Id);
-    const parts = [h('p', { class: 'jfss-ac-panel-text jfss-ac-guard-text', text: ssText('acGuardMessage', { count: (guard.WouldRemoveCount || 0).toLocaleString() }) })];
+    const id = kit.id(item.Id);
+    const parts = [h('p', { class: 'jfss-ac-panel-text jfss-ac-guard-text', text: kit.t('acGuardMessage', { count: (guard.WouldRemoveCount || 0).toLocaleString() }) })];
     (guard.Reasons || []).forEach(function (reason) {
         parts.push(ssGuardReason(reason));
     });
@@ -506,8 +518,15 @@ function ssGuardPanel(page, item, guard) {
         parts.push(h('p', { class: 'jfss-ac-guard-hidden', text: ssCountText('acGuardHidden', guard.HiddenCount) }));
     }
 
+    // Dead links can't be pinned: Keep approves them, except when they are all there is and the collection would be left
+    // empty (the server holds that again).
+    if (guard.DeadLinks > 0) {
+        const only = guard.DeadLinks >= guard.WouldRemoveCount && (guard.Reasons || []).indexOf('Empty') >= 0;
+        parts.push(h('p', { class: 'jfss-ac-guard-dead', text: ssCountText(only ? 'acGuardDeadLinksOnly' : 'acGuardDeadLinks', guard.DeadLinks) }));
+    }
+
     if (Array.isArray(guard.Locations) && guard.Locations.length) {
-        parts.push(h('p', { class: 'jfss-ac-guard-locations' }, ssBdi(ssText('acGuardLocations', { list: guard.Locations.join(', ') }))));
+        parts.push(h('p', { class: 'jfss-ac-guard-locations' }, kit.bdi(kit.t('acGuardLocations', { list: guard.Locations.join(', ') }))));
     }
 
     if (guard.Approved) {
@@ -523,7 +542,7 @@ function ssGuardPanel(page, item, guard) {
             cancelLabel: SS_TEXT.cancel
         }).then(function (yes) {
             return yes ? ssApi.acGuardApply(id, guard.DetectedUtc).then(function () {
-                kit.toast(ssText('acGuardApplied', { name: ssIsolate(item.Name) }));
+                kit.toast(kit.t('acGuardApplied', { name: ssIsolate(item.Name) }));
                 ssAcFollow(page, id);
             }) : null;
         }).catch(function (error) {
@@ -534,7 +553,7 @@ function ssGuardPanel(page, item, guard) {
     const keep = kit.button(SS_TEXT.acGuardKeep, { variant: 'primary', className: 'jfss-ac-guard-keep', onClick: function () {
         keep.disabled = true;
         ssApi.acGuardKeep(id, guard.DetectedUtc).then(function () {
-            kit.toast(ssText('acGuardKept', { name: ssIsolate(item.Name) }));
+            kit.toast(kit.t('acGuardKept', { name: ssIsolate(item.Name) }));
             ssAcFollow(page, id);
         }, function (error) {
             keep.disabled = false;
@@ -562,17 +581,17 @@ function ssGuardPanel(page, item, guard) {
 // (the collection found isn't ours, so it always stays).
 function ssDeleteCollection(page, item, returnFocus, stopOnly) {
     const h = kit.h;
-    const id = ssId(item.Id);
-    const dialog = kit.dialog({ title: SS_TEXT.acDeleteTitle, modal: true, scopedKeys: true, returnFocus: returnFocus });
+    const id = kit.id(item.Id);
+    const dialog = kit.dialog({ title: stopOnly ? SS_TEXT.acStopTitle : SS_TEXT.acDeleteTitle, modal: true, scopedKeys: true, returnFocus: returnFocus });
     const name = 'jfss-ac-delete-' + id;
     const keep = h('input', { type: 'radio', name: name, value: 'keep', class: 'jfss-ac-delete-keep' });
     const drop = h('input', { type: 'radio', name: name, value: 'delete', class: 'jfss-ac-delete-too' });
     keep.checked = true;
-    const confirm = kit.button(SS_TEXT.delete, { variant: 'danger', className: 'jfss-ac-delete-confirm', onClick: function () {
+    const confirm = kit.button(stopOnly ? SS_TEXT.acStopManaging : SS_TEXT.delete, { variant: 'danger', className: 'jfss-ac-delete-confirm', onClick: function () {
         confirm.disabled = true;
         ssApi.acDelete(id, !stopOnly && drop.checked).then(function () {
             dialog.close();
-            kit.toast(ssText('acDeleted', { name: ssIsolate(item.Name) }));
+            kit.toast(kit.t('acDeleted', { name: ssIsolate(item.Name) }));
             ssLoadCollections(page);
         }, function (error) {
             confirm.disabled = false;
@@ -580,28 +599,29 @@ function ssDeleteCollection(page, item, returnFocus, stopOnly) {
         });
     } });
     dialog.body.append(
-        h('p', { text: ssText('acDeleteMessage', { name: ssIsolate(item.Name) }) }),
+        h('p', { text: kit.t(stopOnly ? 'acStopMessage' : 'acDeleteMessage', { name: ssIsolate(item.Name) }) }),
+        h('p', { text: SS_TEXT.acDeleteGoes }),
         stopOnly ? null : h('div', { class: 'jfss-ac-delete-choice', role: 'radiogroup', 'aria-label': SS_TEXT.acDeleteTitle }, [
-            h('label', { class: kit.cls('checkbox') }, [keep, h('span', { text: SS_TEXT.acDeleteKeep })]),
-            item.CollectionId ? h('label', { class: kit.cls('checkbox') }, [drop, h('span', { text: SS_TEXT.acDeleteToo })]) : null
+            kit.checkLabel(keep, SS_TEXT.acDeleteKeep),
+            item.CollectionId ? kit.checkLabel(drop, SS_TEXT.acDeleteToo) : null
         ].filter(Boolean)),
-        h('div', { class: kit.cls('actions') }, [kit.button(SS_TEXT.cancel, { onClick: dialog.close }), confirm]));
+        kit.actions([kit.button(SS_TEXT.cancel, { onClick: dialog.close }), confirm]));
     confirm.focus();
 }
 
 function ssCollectionHistory(page, item, returnFocus) {
     const h = kit.h;
-    const id = ssId(item.Id);
+    const id = kit.id(item.Id);
     const dialog = kit.dialog({ title: SS_TEXT.acHistoryTitle, modal: true, scopedKeys: true, returnFocus: returnFocus });
     dialog.panel.classList.add('jfss-ac-history-dialog');
     const status = h('p', { class: 'jfss-count', role: 'status', text: SS_TEXT.loading });
-    dialog.body.append(h('h4', { class: 'jfss-ac-history-name' }, ssBdi(item.Name)), status);
+    dialog.body.append(h('h4', { class: 'jfss-ac-history-name' }, kit.bdi(item.Name)), status);
     ssApi.acHistory(id).then(function (runs) {
         runs = Array.isArray(runs) ? runs : [];
         status.textContent = runs.length ? '' : SS_TEXT.acHistoryEmpty;
         const list = h('ol', { class: 'jfss-ac-history' }, runs.map(function (run) {
             const reasonKey = 'acReason' + run.Reason;
-            const lines = [h('div', { class: 'jfss-ac-history-line', text: ssText('acHistoryLine', {
+            const lines = [h('div', { class: 'jfss-ac-history-line', text: kit.t('acHistoryLine', {
                 date: kit.format.date(run.Utc),
                 reason: SS_AC_REASONS.indexOf(run.Reason) >= 0 ? SS_TEXT[reasonKey] : ssDisplayText(run.Reason),
                 added: run.Added || 0,
@@ -614,7 +634,7 @@ function ssCollectionHistory(page, item, returnFocus) {
             }
 
             if (run.Pinned > 0 || run.Excluded > 0 || run.Reverted > 0) {
-                lines.push(h('div', { class: 'jfss-ac-history-more', text: ssText('acHistoryEdits', { pinned: run.Pinned || 0, excluded: run.Excluded || 0, reverted: run.Reverted || 0 }) }));
+                lines.push(h('div', { class: 'jfss-ac-history-more', text: kit.t('acHistoryEdits', { pinned: run.Pinned || 0, excluded: run.Excluded || 0, reverted: run.Reverted || 0 }) }));
             }
 
             return h('li', {}, lines);
@@ -624,18 +644,18 @@ function ssCollectionHistory(page, item, returnFocus) {
             return (run.RemovedIds && run.RemovedIds.length) || run.HiddenCount > 0;
         });
         if (last) {
-            const ids = (last.RemovedIds || []).map(ssId);
+            const ids = (last.RemovedIds || []).map(kit.id);
             const keep = ids.length ? kit.button(SS_TEXT.acHistoryKeep, { className: 'jfss-ac-history-keep', onClick: function () {
                 keep.disabled = true;
                 ssApi.acGet(id).then(function (dto) {
                     const pinned = ((dto.ManualEdits && dto.ManualEdits.Pinned) || []).map(function (p) {
-                        return ssId(p.ItemId);
+                        return kit.id(p.ItemId);
                     });
                     const merged = ssUnique(pinned.concat(ids));
                     return ssApi.acUpdate(id, { Definition: { ManualEdits: { PinnedItemIds: merged } }, IfUpdatedAt: dto.UpdatedUtc });
                 }).then(function () {
                     dialog.close();
-                    kit.toast(ssText('acHistoryKept', { name: ssIsolate(item.Name) }));
+                    kit.toast(kit.t('acHistoryKept', { name: ssIsolate(item.Name) }));
                     ssAcFollow(page, id);
                 }, function (error) {
                     keep.disabled = false;
@@ -649,7 +669,7 @@ function ssCollectionHistory(page, item, returnFocus) {
             ].filter(Boolean)));
         }
 
-        dialog.body.append(h('div', { class: kit.cls('actions') }, [kit.button(SS_TEXT.cancel, { className: 'jfss-ac-history-close', onClick: dialog.close })]));
+        dialog.body.append(kit.actions([kit.button(SS_TEXT.cancel, { className: 'jfss-ac-history-close', onClick: dialog.close })]));
     }, function (error) {
         status.textContent = ssErrorMessage(error);
     });
@@ -657,561 +677,17 @@ function ssCollectionHistory(page, item, returnFocus) {
 
 // ------------------------------------------------------------------------------------------------ create from a search
 
-// "Create auto-collection…" on the Search tab: the open saved query as it is saved (someone else's is copied on save);
+// "Create dynamic collection…" on the Search tab: the open saved query as it is saved (someone else's is copied on save);
 // a search not saved yet, or changed since, is saved first through Save as new.
 function ssCreateCollectionFromSearch(page) {
     const saved = page.saved;
     const dirty = !!saved && !page.locked && !!page.savedState && ssSearchKey(ssReadForm(page)) !== ssSearchKey(page.savedState);
     if (saved && !dirty) {
-        ssOpenCollectionEditor(page, { queryId: ssId(saved.Id), returnFocus: page.createCollectionButton });
+        ssOpenCollectionEditor(page, { queryId: kit.id(saved.Id), returnFocus: page.createCollectionButton });
         return;
     }
 
     ssSaveAsNew(page, function (dto) {
-        ssOpenCollectionEditor(page, { queryId: ssId(dto.Id), returnFocus: page.createCollectionButton });
+        ssOpenCollectionEditor(page, { queryId: kit.id(dto.Id), returnFocus: page.createCollectionButton });
     });
-}
-
-// ------------------------------------------------------------------------------------------------ the editor
-
-// opts: { id (an existing one) | queryId (a new one from that saved query), returnFocus }.
-function ssOpenCollectionEditor(page, opts) {
-    opts = opts || {};
-    const reads = [ssApi.listQueries('All'), opts.id ? ssApi.acGet(opts.id) : null];
-    Promise.all(reads).then(function (answers) {
-        if (!page.context.isShown()) {
-            return;
-        }
-
-        ssCollectionEditor(page, answers[0] || [], answers[1], opts);
-    }, function (error) {
-        kit.toast(ssErrorMessage(error));
-    });
-}
-
-function ssCollectionEditor(page, queries, dto, opts) {
-    const h = kit.h;
-    const me = ssId(kit.user.id());
-    const isAdmin = ssAcIsAdmin(page);
-    const editing = !!dto;
-    const creatorFields = !editing || isAdmin || ssId(dto.CreatedByUserId) === me;
-    const usable = queries.filter(function (q) {
-        return q.Supported !== false && q.Valid !== false;
-    });
-    const mine = usable.filter(function (q) {
-        return q.IsOwner;
-    });
-    const others = usable.filter(function (q) {
-        return !q.IsOwner && q.Shared;
-    });
-    if (!editing && usable.length === 0) {
-        kit.confirm({ title: SS_TEXT.acNewTitle, message: SS_TEXT.acNoQueries, confirmLabel: SS_TEXT.acGoSearch, cancelLabel: SS_TEXT.cancel }).then(function (yes) {
-            if (yes) {
-                ssShowTab(page, 'search', true);
-            }
-        });
-        return;
-    }
-
-    const dialog = kit.dialog({ title: editing ? SS_TEXT.acEditTitle : SS_TEXT.acNewTitle, modal: true, scopedKeys: true, returnFocus: opts.returnFocus });
-    dialog.panel.classList.add('jfss-ac-editor');
-    let previewed = null; // { key, hash }
-    let previewGeneration = 0;
-    let previewTimer = null;
-    let checkTimer = null;
-    let usesPerUser = editing ? !!dto.EvaluationUserId : false;
-
-    // The name, checked as it is typed.
-    const presetQuery = opts.queryId ? usable.find(function (q) {
-        return ssId(q.Id) === opts.queryId;
-    }) : null;
-    const name = kit.input({ class: 'jfss-ac-name', maxlength: '100', autocomplete: 'off', spellcheck: 'false', value: editing ? dto.Name : (presetQuery ? presetQuery.Name : '') });
-    name.disabled = !creatorFields;
-    const nameState = h('div', { class: 'jfss-ac-name-state', role: 'status' });
-    const nameField = kit.field(SS_TEXT.acNameLabel, name);
-    nameField.append(nameState, ssDialogFieldError('name'), h('p', { class: 'jfss-share-note', text: SS_TEXT.acNamePublic }));
-    const checkName = function () {
-        clearTimeout(checkTimer);
-        const wanted = String(name.value || '').trim();
-        nameState.replaceChildren();
-        if (!wanted || (editing && wanted === dto.Name)) {
-            return;
-        }
-
-        nameState.textContent = SS_TEXT.acNameChecking;
-        checkTimer = setTimeout(function () {
-            ssApi.acCheckName(wanted, editing ? ssId(dto.Id) : null).then(function (check) {
-                if (String(name.value || '').trim() !== wanted) {
-                    return;
-                }
-
-                ssShowNameCheck(nameState, check, function (suggestion) {
-                    name.value = suggestion;
-                    checkName();
-                    schedulePreview();
-                    name.focus();
-                });
-            }, function (error) {
-                nameState.textContent = ssErrorMessage(error);
-            });
-        }, SS_AC_CHECK_DELAY_MS);
-    };
-
-    // The saved query.
-    const source = kit.select({ class: 'jfss-ac-source-select' }, []);
-    if (editing && (dto.Source || {}).Mode === 'Snapshot') {
-        source.append(h('option', { value: 'snapshot', text: SS_TEXT.acSourceOwnCopy }));
-    } else if (editing) {
-        const current = dto.Source && dto.Source.SavedQueryId ? ssId(dto.Source.SavedQueryId) : '';
-        if (!usable.some(function (q) {
-            return ssId(q.Id) === current;
-        })) {
-            source.append(h('option', { value: 'current', text: SS_TEXT.acSourceCurrent }));
-        }
-    } else if (!presetQuery) {
-        source.append(h('option', { value: '', text: SS_TEXT.acSourceNone }));
-    }
-
-    const group = function (labelText, list) {
-        return list.length ? h('optgroup', { label: labelText }, list.map(function (q) {
-            return h('option', { value: 'q:' + ssId(q.Id), text: ssDisplayText(q.Name) + (q.IsOwner ? '' : ' (' + ssDisplayText(q.OwnerName) + ')') });
-        })) : null;
-    };
-    kit.append(source, group(SS_TEXT.acSourceMine, mine), group(SS_TEXT.acSourceShared, others));
-    if (editing && dto.Source && dto.Source.Mode !== 'Snapshot' && dto.Source.SavedQueryId) {
-        source.value = 'q:' + ssId(dto.Source.SavedQueryId);
-        if (!source.value) {
-            source.value = 'current';
-        }
-    } else if (presetQuery) {
-        source.value = 'q:' + ssId(presetQuery.Id);
-    }
-
-    const initialSource = source.value;
-    source.disabled = !creatorFields;
-    const sourceNote = h('p', { class: 'jfss-share-note jfss-ac-copy-note' });
-    const openLink = h('a', { class: 'jfss-ac-open-query ' + kit.cls('link'), text: SS_TEXT.acOpenInSearch });
-    const sourceField = kit.field(SS_TEXT.acSourceLabel, source);
-    sourceField.append(sourceNote, openLink);
-    const chosenQuery = function () {
-        const value = source.value || '';
-        return value.indexOf('q:') === 0 ? usable.find(function (q) {
-            return ssId(q.Id) === value.substring(2);
-        }) || null : null;
-    };
-
-    // Whose watch state: only when the query reads it.
-    const evaluation = kit.select({ class: 'jfss-ac-evaluation-select' }, [{ value: me, text: SS_TEXT.acEvaluationMe }]);
-    if (editing && dto.EvaluationUserId && ssId(dto.EvaluationUserId) !== me) {
-        evaluation.append(h('option', { value: ssId(dto.EvaluationUserId), text: ssDisplayText(dto.EvaluationUserName || SS_TEXT.acDeletedUser) }));
-        evaluation.value = ssId(dto.EvaluationUserId);
-    }
-
-    evaluation.disabled = !creatorFields || !isAdmin;
-    const evaluationWarning = h('p', { class: 'jfss-share-note jfss-share-warning jfss-ac-evaluation-warning' });
-    const evaluationField = kit.field(SS_TEXT.acEvaluationLabel, evaluation);
-    evaluationField.append(evaluationWarning);
-    const syncEvaluation = function () {
-        kit.setHidden(evaluationField, !usesPerUser);
-        const option = Array.prototype.find.call(evaluation.querySelectorAll('option'), function (o) {
-            return o.value === evaluation.value;
-        });
-        evaluationWarning.textContent = ssText('acEvaluationWarning', { user: ssIsolate(option && option.value !== me ? option.textContent : SS_TEXT.acEvaluationMe.toLowerCase()) });
-    };
-    if (isAdmin && creatorFields) {
-        const c = kit.client();
-        if (c && typeof c.getUsers === 'function') {
-            Promise.resolve(c.getUsers()).then(function (users) {
-                const kept = evaluation.value;
-                (users || []).forEach(function (user) {
-                    const uid = ssId(user.Id);
-                    if (uid !== me && !evaluation.querySelector('option[value="' + uid + '"]')) {
-                        evaluation.append(h('option', { value: uid, text: ssDisplayText(user.Name) }));
-                    }
-                });
-                evaluation.value = kept;
-            }, function () {
-                // only "Me" and the kept user then
-            });
-        }
-    }
-
-    // The query's facts: whether it reads watch state (POST /Validate of the saved query's definition).
-    const readQuery = function () {
-        const q = chosenQuery();
-        sourceNote.textContent = q && !q.IsOwner ? SS_TEXT.acSourceCopyNote : '';
-        kit.setHidden(openLink, !q);
-        if (q) {
-            openLink.setAttribute('href', kit.pages.href(SS_PAGE.key, { tab: 'search', query: ssId(q.Id) }));
-        }
-
-        const definition = q ? ssApi.getQuery(ssId(q.Id)).then(function (read) {
-            return read && read.Query;
-        }) : Promise.resolve(editing && dto.Source ? dto.Source.Query : null);
-        return definition.then(function (query) {
-            return query ? ssApi.validate(query) : null;
-        }).then(function (result) {
-            usesPerUser = result ? !!result.UsesPerUserFields : (editing && !!dto.EvaluationUserId);
-            syncEvaluation();
-        }, function () {
-            syncEvaluation();
-        });
-    };
-
-    // The look.
-    const presentation = (dto && dto.Presentation) || {};
-    const lock = h('input', { type: 'checkbox', class: 'jfss-ac-lock' });
-    lock.checked = presentation.Lock !== false;
-    const sort = kit.select({ class: 'jfss-ac-sort' }, [
-        { value: 'QueryOrder', text: SS_TEXT.acSortQueryOrder },
-        { value: 'PremiereDate', text: SS_TEXT.acSortPremiereDate },
-        { value: 'SortName', text: SS_TEXT.acSortName }
-    ]);
-    sort.value = presentation.SortMode && presentation.SortMode !== 'Unknown' ? presentation.SortMode : 'PremiereDate';
-    const sortNote = h('p', { class: 'jfss-share-note jfss-ac-sort-note' });
-    const lockNote = h('p', { class: 'jfss-share-note jfss-ac-lock-note' });
-    const syncLock = function () {
-        sort.querySelectorAll('option').forEach(function (option) {
-            option.disabled = !lock.checked && option.value !== 'PremiereDate';
-        });
-        if (!lock.checked) {
-            sort.value = 'PremiereDate';
-        }
-
-        sortNote.textContent = lock.checked ? SS_TEXT.acSortSectionsNote : SS_TEXT.acSortUnlockedNote;
-        lockNote.textContent = lock.checked ? SS_TEXT.acLockNote : SS_TEXT.acUnlockedNote;
-    };
-    const sortField = kit.field(SS_TEXT.acSortLabel, sort);
-    sortField.append(sortNote);
-    const overviewMode = kit.select({ class: 'jfss-ac-overview-mode' }, [
-        { value: 'LeaveAsIs', text: SS_TEXT.acOverviewLeave },
-        { value: 'Managed', text: SS_TEXT.acOverviewSet }
-    ]);
-    overviewMode.value = presentation.OverviewMode === 'Managed' ? 'Managed' : 'LeaveAsIs';
-    const overview = kit.textarea({ class: 'jfss-ac-overview', rows: '3', maxlength: '2000', 'aria-label': SS_TEXT.acOverviewText });
-    overview.value = presentation.Overview || '';
-    const syncOverview = function () {
-        kit.setHidden(overview, overviewMode.value !== 'Managed');
-    };
-    const overviewField = kit.field(SS_TEXT.acOverviewLabel, overviewMode);
-    overviewField.append(overview);
-
-    // Manual changes.
-    const edits = (dto && dto.ManualEdits) || {};
-    const editsMode = kit.select({ class: 'jfss-ac-edits-mode' }, [
-        { value: 'Respect', text: SS_TEXT.acEditsRespect },
-        { value: 'Overwrite', text: SS_TEXT.acEditsOverwrite }
-    ]);
-    editsMode.value = edits.Mode === 'Overwrite' ? 'Overwrite' : 'Respect';
-    const pinned = (edits.Pinned || []).slice();
-    const excluded = (edits.Excluded || []).slice();
-    const itemList = function (titleText, list, cls) {
-        const box = h('div', { class: 'jfss-ac-items ' + cls });
-        const render = function () {
-            box.replaceChildren(h('span', { class: 'jfss-label', text: titleText }));
-            if (!list.length) {
-                box.append(h('p', { class: 'jfss-share-note', text: SS_TEXT.acNoneYet }));
-                return;
-            }
-
-            box.append(h('ul', { class: 'jfss-ac-item-list' }, list.map(function (entry, index) {
-                const text = entry.Name ? ssDisplayText(entry.Name) : SS_TEXT.acItemHidden;
-                const remove = kit.iconButton('close', ssText('acRemoveItem', { name: text }), function () {
-                    list.splice(index, 1);
-                    render();
-                    schedulePreview();
-                });
-                remove.classList.add('jfss-ac-item-remove');
-                return h('li', {}, [entry.Name ? ssBdi(entry.Name) : h('span', { class: 'jfss-ac-item-hidden', text: text }), remove]);
-            })));
-        };
-        render();
-        return box;
-    };
-    const editsField = kit.field(SS_TEXT.acEditsLabel, editsMode);
-    if (editing) {
-        editsField.append(itemList(SS_TEXT.acPinned, pinned, 'jfss-ac-pinned'), itemList(SS_TEXT.acExcluded, excluded, 'jfss-ac-excluded'));
-    }
-
-    // Safety.
-    const safety = (dto && dto.Safety) || {};
-    const allowEmpty = h('input', { type: 'checkbox', class: 'jfss-ac-allow-empty' });
-    allowEmpty.checked = !!safety.AllowEmpty;
-    const threshold = kit.input({ type: 'number', class: 'jfss-ac-threshold', min: '1', max: '100', step: '1', value: safety.MaxRemovalPercent ? String(safety.MaxRemovalPercent) : '' });
-    const thresholdField = kit.field(SS_TEXT.acThresholdLabel, threshold);
-
-    // The preview.
-    const previewState = h('div', { class: 'jfss-ac-preview-state', role: 'status' });
-    const previewBody = h('div', { class: 'jfss-ac-preview-body' });
-    const previewButton = kit.button(SS_TEXT.acPreviewRun, { className: 'jfss-ac-preview-run', onClick: function () {
-        runPreview();
-    } });
-
-    const error = h('div', { class: kit.cls('error') + ' jfss-dialog-error', role: 'alert' });
-    const save = kit.button(SS_TEXT.save, { variant: 'primary', className: 'jfss-ac-save', onClick: function () {
-        submit();
-    } });
-    save.disabled = true;
-
-    // The definition the form says: creator fields only for the creator or an administrator; the source only when it
-    // changed (a new one always has one).
-    const definition = function () {
-        const def = {
-            Presentation: { SortMode: sort.value, Lock: !!lock.checked, OverviewMode: overviewMode.value, Overview: overviewMode.value === 'Managed' ? String(overview.value || '') : null },
-            ManualEdits: { Mode: editsMode.value },
-            Safety: { AllowEmpty: !!allowEmpty.checked, MaxRemovalPercent: threshold.value ? Number(threshold.value) : null }
-        };
-        if (!def.Presentation.Overview) {
-            delete def.Presentation.Overview;
-        }
-
-        if (editing) {
-            def.ManualEdits.PinnedItemIds = pinned.map(function (e) {
-                return ssId(e.ItemId);
-            });
-            def.ManualEdits.ExcludedItemIds = excluded.map(function (e) {
-                return ssId(e.ItemId);
-            });
-        }
-
-        if (creatorFields) {
-            def.Name = String(name.value || '').trim();
-            def.EvaluationUserId = usesPerUser ? evaluation.value : null;
-            if (!editing) {
-                def.Enabled = true;
-            }
-        }
-
-        const q = chosenQuery();
-        if (q && (!editing || source.value !== initialSource)) {
-            def.Source = { Mode: 'Reference', SavedQueryId: ssId(q.Id) };
-        }
-
-        return def;
-    };
-    const foreign = function () {
-        const q = chosenQuery();
-        return !!q && !q.IsOwner && (!editing || source.value !== initialSource);
-    };
-    const formKey = function () {
-        return JSON.stringify(definition());
-    };
-    const syncSave = function () {
-        save.disabled = !previewed || previewed.key !== formKey() || (!editing && !chosenQuery());
-        if (save.disabled && !previewState.textContent) {
-            previewState.textContent = SS_TEXT.acPreviewNeeded;
-        }
-    };
-    const schedulePreview = function () {
-        clearTimeout(previewTimer);
-        syncSave();
-        previewTimer = setTimeout(runPreview, 600);
-    };
-    const runPreview = function () {
-        clearTimeout(previewTimer);
-        if (!editing && !chosenQuery()) {
-            previewState.textContent = SS_TEXT.acPreviewNeeded;
-            return;
-        }
-
-        const key = formKey();
-        const generation = ++previewGeneration;
-        previewState.textContent = SS_TEXT.acPreviewRunning;
-        const body = editing ? { DefinitionId: ssId(dto.Id), Definition: definition() } : { Definition: definition() };
-        ssApi.acPreview(body).then(function (preview) {
-            if (generation !== previewGeneration) {
-                return;
-            }
-
-            previewed = { key: key, hash: preview.PreviewHash };
-            ssShowPreview(previewState, previewBody, preview, editing);
-            syncSave();
-        }, function (failure) {
-            if (generation !== previewGeneration) {
-                return;
-            }
-
-            previewed = null;
-            previewBody.replaceChildren();
-            previewState.textContent = ssText('acPreviewFailed', { message: ssErrorMessage(failure) });
-            syncSave();
-        });
-    };
-
-    const submit = function () {
-        if (save.disabled) {
-            return;
-        }
-
-        save.disabled = true;
-        error.textContent = '';
-        const body = { Definition: definition(), AcceptedPreviewHash: previewed.hash };
-        if (foreign()) {
-            body.DuplicateSourceQuery = true;
-        }
-
-        if (editing) {
-            body.IfUpdatedAt = dto.UpdatedUtc;
-        }
-
-        const request = editing ? ssApi.acUpdate(ssId(dto.Id), body) : ssApi.acCreate(body);
-        request.then(function (result) {
-            dialog.close();
-            const busy = SS_AC_BUSY.indexOf(ssAcStatusOf(result)) >= 0;
-            kit.toast(ssText(editing ? 'acSaved' : (busy ? 'acCreating' : 'acCreated'), { name: ssIsolate(result.Name) }));
-            if (page.tab !== 'collections') {
-                ssShowTab(page, 'collections', true);
-            }
-
-            ssAcFollow(page, ssId(result.Id));
-        }, function (failure) {
-            const code = failure && failure.code;
-            if (code === 'NameTaken') {
-                const problem = failure.problem || {};
-                ssShowNameCheck(nameState, { Available: false, Suggestions: problem.suggestions || [] }, function (suggestion) {
-                    name.value = suggestion;
-                    checkName();
-                    schedulePreview();
-                });
-                name.focus();
-            } else if (code === 'PreviewStale') {
-                error.textContent = SS_TEXT.acPreviewStale;
-                previewed = null;
-                runPreview();
-            } else if (code === 'AutoCollectionChanged') {
-                error.textContent = SS_TEXT.acChanged;
-            } else {
-                error.textContent = ssDialogErrorText(failure);
-            }
-
-            syncSave();
-        });
-    };
-
-    [name, threshold, overview].forEach(function (input) {
-        input.addEventListener('input', schedulePreview);
-    });
-    name.addEventListener('input', checkName);
-    [sort, overviewMode, editsMode, allowEmpty, evaluation].forEach(function (input) {
-        input.addEventListener('change', function () {
-            syncOverview();
-            syncEvaluation();
-            schedulePreview();
-        });
-    });
-    lock.addEventListener('change', function () {
-        syncLock();
-        schedulePreview();
-    });
-    source.addEventListener('change', function () {
-        const q = chosenQuery();
-        if (!editing && q && !String(name.value || '').trim()) {
-            name.value = q.Name;
-            checkName();
-        }
-
-        readQuery().then(schedulePreview);
-    });
-
-    const section = function (cls, children) {
-        return h('div', { class: 'jfss-ac-section ' + cls }, children.filter(Boolean));
-    };
-    const form = h('form', { class: 'jfss-form jfss-ac-form', onsubmit: function (event) {
-        event.preventDefault();
-        submit();
-    } }, [
-        !creatorFields ? kit.notice({ kind: 'info', text: SS_TEXT.acCreatorOnly }) : null,
-        section('jfss-ac-section-name', [nameField]),
-        section('jfss-ac-section-source', [sourceField, evaluationField]),
-        section('jfss-ac-section-look', [
-            h('label', { class: kit.cls('checkbox') + ' jfss-ac-lock-label' }, [lock, h('span', { text: SS_TEXT.acLockLabel })]),
-            lockNote,
-            sortField,
-            overviewField
-        ]),
-        section('jfss-ac-section-edits', [editsField]),
-        section('jfss-ac-section-safety', [
-            h('label', { class: kit.cls('checkbox') + ' jfss-ac-allow-empty-label' }, [allowEmpty, h('span', { text: SS_TEXT.acAllowEmpty })]),
-            thresholdField
-        ]),
-        section('jfss-ac-section-preview', [h('div', { class: 'jfss-actions' }, [previewButton, previewState]), previewBody]),
-        error,
-        h('div', { class: kit.cls('actions') }, [kit.button(SS_TEXT.cancel, { className: 'jfss-dialog-cancel', onClick: dialog.close }), save])
-    ].filter(Boolean));
-    dialog.body.append(form);
-    kit.upgrade(form);
-    dialog.onClose(function () {
-        clearTimeout(previewTimer);
-        clearTimeout(checkTimer);
-        previewGeneration++;
-    });
-    syncLock();
-    syncOverview();
-    syncEvaluation();
-    checkName();
-    readQuery().then(function () {
-        if (editing || chosenQuery()) {
-            runPreview();
-        } else {
-            syncSave();
-        }
-    });
-    if (!page.tv) {
-        (creatorFields ? (editing ? name : source) : lock).focus();
-    }
-}
-
-// The name check's answer: free, or what is in the way and free names to pick (onPick(name)).
-function ssShowNameCheck(node, check, onPick) {
-    const h = kit.h;
-    node.replaceChildren();
-    if (check.Available) {
-        node.append(h('span', { class: 'jfss-ac-name-free', text: SS_TEXT.acNameFree }));
-    } else {
-        node.append(h('span', { class: 'jfss-ac-name-taken', text: SS_TEXT.acNameTaken }));
-        const suggestions = check.Suggestions || [];
-        if (suggestions.length) {
-            node.append(h('span', { class: 'jfss-ac-name-try', text: ' ' + SS_TEXT.acNameTry + ' ' }));
-            suggestions.forEach(function (suggestion) {
-                node.append(h('button', { type: 'button', class: 'jfss-suggestion jfss-ac-suggestion', onclick: function () {
-                    onPick(suggestion);
-                } }, ssBdi(suggestion)));
-            });
-        }
-    }
-
-    (check.Warnings || []).forEach(function (warning) {
-        node.append(h('p', { class: 'jfss-share-note jfss-share-warning jfss-ac-name-warning' }, ssBdi(warning)));
-    });
-}
-
-function ssShowPreview(state, body, preview, editing) {
-    const h = kit.h;
-    state.textContent = editing
-        ? ssCountText('acPreviewChange', preview.Total || 0, { added: preview.WouldAdd || 0, removed: preview.WouldRemove || 0 })
-        : ssCountText('acPreviewNew', preview.Total || 0);
-    const parts = [];
-    if (preview.HiddenFromCaller > 0) {
-        parts.push(h('p', { class: 'jfss-share-note jfss-ac-preview-hidden', text: ssCountText('acPreviewHidden', preview.HiddenFromCaller) }));
-    }
-
-    if (preview.Guard && preview.Guard.WouldTrip) {
-        parts.push(h('div', { class: 'jfss-ac-preview-guard' }, [h('p', { text: SS_TEXT.acPreviewGuard })].concat((preview.Guard.Reasons || []).map(function (reason) {
-            return ssGuardReason(reason);
-        }))));
-    }
-
-    (preview.Warnings || []).forEach(function (warning) {
-        parts.push(h('p', { class: 'jfss-share-note jfss-share-warning jfss-ac-preview-warning' }, ssBdi(warning)));
-    });
-    const posters = function (titleText, items, cls) {
-        return items && items.length ? h('div', { class: 'jfss-ac-samples ' + cls }, [
-            h('span', { class: 'jfss-label', text: titleText }),
-            h('div', { class: 'jfss-ac-sample-row' }, items.map(function (item) {
-                return kit.card(item);
-            }))
-        ]) : null;
-    };
-    parts.push(posters(SS_TEXT.acPreviewAdds, preview.AddSamples, 'jfss-ac-adds'), posters(SS_TEXT.acPreviewRemoves, preview.RemoveSamples, 'jfss-ac-removes'));
-    body.replaceChildren.apply(body, parts.filter(Boolean));
 }

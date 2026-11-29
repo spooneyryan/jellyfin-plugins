@@ -8,12 +8,14 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Kit.Diagnostics;
 using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.TestSupport.Api;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.Kit.TestSupport.Web;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.UserRatings.Lifecycle;
 using Jellyfin.Plugin.UserRatings.Services;
 using Jellyfin.Plugin.UserRatings.Storage;
 using Jellyfin.Plugin.UserRatings.Tests.Services;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 
@@ -50,7 +52,8 @@ public sealed partial class RatingsLibraryConsumerTests
             Ct);
         var owner = new RatingsUserDataOwner(_fx.Store, _logger, _fx.Clock, () => _consumer);
         var reconciler = Reconciler(owner);
-        await using var host = await StartAdminHostAsync(new UserRatingsAdminApi(_consumer, () => reconciler, () => owner, hasAllLibraries: _ => true));
+        var apiLog = new ListLogger<UserRatingsAdminApi>();
+        await using var host = await StartAdminHostAsync(new UserRatingsAdminApi(_consumer, () => reconciler, () => owner, hasAllLibraries: _ => true, logger: apiLog));
 
         // Only an admin or an API key; nothing changes before.
         foreach (var (path, json) in new[] { (RemapPath + "?dryRun=false", (string?)null), (ApplyPolicyPath, UserIds(carol.Id)) })
@@ -97,6 +100,9 @@ public sealed partial class RatingsLibraryConsumerTests
         Assert.Equal(oldAlice.Id, _fx.Store.Get(alices.Id)!.UserId);
         Assert.False(Directory.Exists(Path.Combine(_fx.Snapshots, "pre-op")));
 
+        // A refused run doesn't read as run in the log.
+        Assert.Empty(apiLog.At(LogLevel.Information));
+
         // For real: alice gets her rating back, after a snapshot, with a UserRemapped row (ids and counts only).
         var remap = await AdminJsonAsync(host, RemapPath + "?by=Name&dryRun=false&ifPlan=" + plan, "admin", null);
         Assert.Equal((1, 0, plan), (remap.GetProperty("MovedRecords").GetInt32(), remap.GetProperty("Ambiguous").GetInt32(), remap.GetProperty("PlanToken").GetString()));
@@ -106,6 +112,9 @@ public sealed partial class RatingsLibraryConsumerTests
         var remapSnapshot = Assert.Single(remap.GetProperty("SafetySnapshots").EnumerateArray()).GetString()!;
         Assert.StartsWith("userratings-" + SnapshotOperations.Remap + "-", remapSnapshot, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(_fx.Snapshots, "pre-op", remapSnapshot)));
+        var remapLine = Assert.Single(apiLog.At(LogLevel.Information)).Message;
+        Assert.StartsWith("Remap by name run by ", remapLine, StringComparison.Ordinal);
+        Assert.EndsWith(": 1 user ids mapped, 1 records moved", remapLine, StringComparison.Ordinal);
 
         // Apply deleted-user policy: the list is required, 1 to 1000 ids, none of them a user of this server.
         Assert.Equal(415, await AdminStatusAsync(host, ApplyPolicyPath, "admin", null));
@@ -121,9 +130,13 @@ public sealed partial class RatingsLibraryConsumerTests
         Assert.Equal(400, await AdminStatusAsync(host, ApplyPolicyPath, "admin", UserIds(carol.Id, _bob.Id)));
         Assert.Equal(400, await AdminStatusAsync(host, ApplyPolicyPath, "admin", UserIds([.. Enumerable.Range(0, 1001).Select(_ => Guid.NewGuid())])));
         Assert.NotNull(_fx.Store.Get(carols.Id));
+        Assert.Single(apiLog.At(LogLevel.Information));
 
         // carol's ratings get the policy (Delete): tombstones, the moderation log, a snapshot first.
         var applied = await AdminJsonAsync(host, ApplyPolicyPath, "admin", UserIds(carol.Id));
+        var policyLine = apiLog.At(LogLevel.Information).Last().Message;
+        Assert.StartsWith("The deleted-user policy (Delete) applied to 1 user ids by ", policyLine, StringComparison.Ordinal);
+        Assert.EndsWith(": 1 records affected", policyLine, StringComparison.Ordinal);
         Assert.Equal((nameof(DeletedUserPolicy.Delete), 1, 0), (applied.GetProperty("Policy").GetString(), applied.GetProperty("Affected").GetInt32(), applied.GetProperty("Archived").GetInt32()));
         Assert.Null(_fx.Store.Get(carols.Id));
         Assert.Equal((carol.Id, RatingValues.DeletedBy.UserDeleted), (_fx.Store.GetTombstone(carols.Id)!.UserId, _fx.Store.GetTombstone(carols.Id)!.DeletedBy));
@@ -146,7 +159,17 @@ public sealed partial class RatingsLibraryConsumerTests
         var reconciler = Reconciler(owner);
         Guid restricted = Guid.NewGuid(), everyLibrary = Guid.NewGuid();
         var diagnostics = new Mock<IKitDiagnostics>();
-        diagnostics.Setup(d => d.Describe()).Returns(() => new Dictionary<string, object?>(StringComparer.Ordinal) { ["PluginVersion"] = "0.3.19.0", [KitUsers.UsersProperty] = reconciler.Describe() });
+        var heldItem = Guid.NewGuid();
+        diagnostics.Setup(d => d.Describe()).Returns(() => new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["PluginVersion"] = "2.0.1.0",
+            [KitUsers.UsersProperty] = reconciler.Describe(),
+            [PluginServiceRegistrator.LifecycleSource] = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["Held"] = new[] { new Dictionary<string, object?>(StringComparer.Ordinal) { ["ItemId"] = heldItem } },
+                ["ReadOnly"] = false
+            }
+        });
         await using var host = await StartAdminHostAsync(new UserRatingsAdminApi(_consumer, () => reconciler, () => owner, hasAllLibraries: id => id == everyLibrary), diagnostics.Object);
         var generation = _fx.Store.Generation;
 
@@ -159,7 +182,7 @@ public sealed partial class RatingsLibraryConsumerTests
             Assert.Contains(RatingsData.AllLibrariesCode, body, StringComparison.Ordinal);
             Assert.DoesNotContain("PlanToken", body, StringComparison.Ordinal);
 
-            // 1.0.1: the detail says how to get every library (the stock Access tab's box, or the Access Roles role).
+            // the detail says how to get every library (the stock Access tab's box, or the Access Roles role).
             using var problem = JsonDocument.Parse(body);
             var detail = problem.RootElement.GetProperty("detail").GetString();
             Assert.EndsWith(RatingsData.AllLibrariesFix, detail, StringComparison.Ordinal);
@@ -176,11 +199,21 @@ public sealed partial class RatingsLibraryConsumerTests
         Assert.Equal(RatingsData.AllLibrariesCode, hidden.GetProperty("Users").GetProperty("OrphanUsersHidden").GetString());
         Assert.Equal(1, hidden.GetProperty("Users").GetProperty("OrphanRecords").GetInt32());
         Assert.DoesNotContain("carol", hidden.GetRawText(), StringComparison.Ordinal);
+
+        // The ratings kept on items that are gone, which only an admin with every library can detach: hidden too.
+        Assert.Equal(0, hidden.GetProperty("Lifecycle").GetProperty("Held").GetArrayLength());
+        Assert.Equal(RatingsData.AllLibrariesCode, hidden.GetProperty("Lifecycle").GetProperty("HeldHidden").GetString());
+        Assert.False(hidden.GetProperty("Lifecycle").GetProperty("ReadOnly").GetBoolean());
+        Assert.DoesNotContain(heldItem.ToString("N"), hidden.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(heldItem.ToString("D"), hidden.GetRawText(), StringComparison.OrdinalIgnoreCase);
         foreach (var (caller, id) in new[] { ("admin", everyLibrary), ("apikey", Guid.Empty) })
         {
-            var users = (await DiagnosticsAsync(host, caller, id)).GetProperty("Users");
+            var all = await DiagnosticsAsync(host, caller, id);
+            var users = all.GetProperty("Users");
             Assert.Equal("carol", Assert.Single(users.GetProperty("OrphanUsers").EnumerateArray()).GetProperty("LastKnownName").GetString());
             Assert.False(users.TryGetProperty("OrphanUsersHidden", out _));
+            Assert.Equal(1, all.GetProperty("Lifecycle").GetProperty("Held").GetArrayLength());
+            Assert.False(all.GetProperty("Lifecycle").TryGetProperty("HeldHidden", out _));
         }
 
         // They may use the tools.

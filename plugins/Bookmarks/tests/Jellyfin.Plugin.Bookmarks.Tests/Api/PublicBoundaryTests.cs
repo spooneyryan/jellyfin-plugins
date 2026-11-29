@@ -62,17 +62,21 @@ public sealed class PublicBoundaryTests
         AssertTypes(
             [
                 typeof(BookmarksAdminClipsController), typeof(BookmarksAdminController), typeof(BookmarksClipsController), typeof(BookmarksController), typeof(BookmarksDiagnosticsController),
-                typeof(BookmarksIdentityDemoController), typeof(BookmarksLibraryChangeDemoController), typeof(BookmarksLibraryDemoController), typeof(BookmarksPagesController),
-                typeof(BookmarksPlaylistExportController), typeof(BookmarksUserDataDemoController)
+                typeof(BookmarksPagesController), typeof(BookmarksPlaylistExportController),
+#if KIT_DEMOS
+                typeof(BookmarksIdentityDemoController), typeof(BookmarksLibraryChangeDemoController), typeof(BookmarksLibraryDemoController), typeof(BookmarksUserDataDemoController),
+#endif
             ],
             surface.OfRole(PublicRole.Controller));
         AssertTypes([typeof(BookmarksPostScanTask), typeof(BookmarksMaintenanceTask), typeof(Plugin), typeof(PluginServiceRegistrator)], surface.OfRole(PublicRole.JellyfinPart));
         AssertTypes([typeof(PluginConfiguration)], surface.OfRole(PublicRole.Configuration));
         AssertTypes(
             [
-                typeof(IBookmarkIdentityDemo), typeof(IBookmarkLibraryChangeDemo), typeof(IBookmarkLibraryDemo), typeof(IBookmarkManager), typeof(IBookmarkPreferences),
-                typeof(IBookmarkQuery), typeof(IBookmarkRecordsAdmin), typeof(IBookmarkUserDataDemo), typeof(Jellyfin.Plugin.Bookmarks.Import.IBookmarkJeImport),
-                typeof(IBookmarkAdminTools), typeof(IBookmarkClips), typeof(IBookmarkAdminClips), typeof(IBookmarkPlaylistExport)
+                typeof(IBookmarkManager), typeof(IBookmarkPreferences), typeof(IBookmarkQuery), typeof(IBookmarkRecordsAdmin), typeof(Jellyfin.Plugin.Bookmarks.Import.IBookmarkJeImport),
+                typeof(IBookmarkAdminTools), typeof(IBookmarkClips), typeof(IBookmarkAdminClips), typeof(IBookmarkPlaylistExport),
+#if KIT_DEMOS
+                typeof(IBookmarkIdentityDemo), typeof(IBookmarkLibraryChangeDemo), typeof(IBookmarkLibraryDemo), typeof(IBookmarkUserDataDemo),
+#endif
             ],
             surface.OfRole(PublicRole.ServiceInterface));
         AssertTypes(
@@ -115,7 +119,7 @@ public sealed class PublicBoundaryTests
         [
             typeof(Bookmark), typeof(ClipInfo), typeof(BookmarkStoreDocument), typeof(BookmarkImportLedgerEntry), typeof(BookmarkUserPreferences),
             typeof(PendingFileDelete), typeof(IBookmarkStore), typeof(BookmarkStore), typeof(BookmarkStoreMigration1To2), typeof(BookmarkDtoMapper),
-            typeof(BookmarkManager), typeof(BookmarkRecordRules), typeof(BookmarkNames), typeof(BookmarkIdentityDemo), typeof(BookmarkUserDataDemo),
+            typeof(BookmarkManager), typeof(BookmarkRecordRules), typeof(BookmarkNames),
             typeof(IClipExtractionService), typeof(ClipExtractionService), typeof(IClipPlanner), typeof(ClipPlanner), typeof(BookmarkException),
             typeof(ClipExtractionException), typeof(IPluginConfigurationProvider), typeof(BookmarkPaths), typeof(BookmarksKit), typeof(BackgroundWriteGate),
             typeof(BackgroundWriter),
@@ -127,11 +131,16 @@ public sealed class PublicBoundaryTests
             // The clip file names, the clip folder listing and the janitor's results.
             typeof(ClipNamePattern), typeof(ClipFolderFile), typeof(StalePartialCleanup), typeof(JanitorRun),
 
-            // The developer library change demo, the kit's monitor and its consumer interface.
-            typeof(BookmarkLibraryChangeDemo), typeof(LibraryChangeMonitor), typeof(ILibraryChangeConsumer),
+#if KIT_DEMOS
+            // The developer demos (a build with IncludeKitDemos only), their records and the developer clock.
+            typeof(BookmarkIdentityDemo), typeof(BookmarkUserDataDemo), typeof(BookmarkLibraryChangeDemo), typeof(BookmarkLibraryDemo), typeof(LibraryDemoRecords),
+            typeof(LibraryDemoRecord), typeof(LibraryDemoDocument), typeof(DeveloperClock), typeof(KitDemoServices),
+#endif
 
-            // The developer library demo, its records and the clock, and the kit's record lifecycle and library reads.
-            typeof(BookmarkLibraryDemo), typeof(LibraryDemoRecords), typeof(LibraryDemoRecord), typeof(LibraryDemoDocument), typeof(DeveloperClock),
+            // The kit's library-change monitor and its consumer interface.
+            typeof(LibraryChangeMonitor), typeof(ILibraryChangeConsumer),
+
+            // The kit's record lifecycle and library reads.
             typeof(AttachedRecordVerifier), typeof(IAttachedRecordOwner), typeof(IDetachedRecordOwner), typeof(DetachedRecords), typeof(DetachedArchive),
             typeof(LibraryAccess), typeof(FreshUserData), typeof(VersionSets), typeof(KitMaintenance), typeof(IKitMaintenanceStep),
 
@@ -215,7 +224,7 @@ public sealed class PublicBoundaryTests
     [Fact]
     public void BookmarksPlaylistExportController_TakesOnlyPublicInterfaces_AndItsActionsAnswerWithDtos()
     {
-        // Since 1.5.0 / 2.3.0: the playlist exports' controller receives DTOs from IBookmarkPlaylistExport.
+        // The playlist exports' controller receives DTOs from IBookmarkPlaylistExport.
         var constructor = Assert.Single(typeof(BookmarksPlaylistExportController).GetConstructors());
         Assert.Equal([typeof(IBookmarkPlaylistExport), typeof(MediaBrowser.Controller.Library.IUserManager)], constructor.GetParameters().Select(p => p.ParameterType));
 

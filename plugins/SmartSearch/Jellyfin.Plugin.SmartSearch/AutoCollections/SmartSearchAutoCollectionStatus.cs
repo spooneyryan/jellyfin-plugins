@@ -1,6 +1,6 @@
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
-/// <summary>An auto-collection's state, as the tab shows it.</summary>
+/// <summary>A dynamic collection's state, as the tab shows it.</summary>
 internal enum SmartSearchAutoCollectionStatus
 {
     /// <summary>A value this version doesn't know.</summary>

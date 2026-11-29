@@ -64,7 +64,7 @@ function lmIndexDiagnostics(index, error) {
     const built = kit.format.dateTime(index.GeneratedUtc) || String(index.GeneratedUtc || '');
     const ms = index.BuildMs;
     const rows = [
-        ['Movies', count(index.Movies) + ' in ' + lmCount((index.Libraries || []).length, 'library', 'libraries')],
+        ['Movies', count(index.Movies) + ' in ' + kit.format.count((index.Libraries || []).length, 'library', 'libraries')],
         ['Entries', count(index.Entries)],
         ['Entries with more than one version', count(index.MergedEntries)],
         ['Entries with a broken version link', count(index.BrokenEntries)]
@@ -73,7 +73,7 @@ function lmIndexDiagnostics(index, error) {
     })).concat([
         ['Skipped: no name', count(index.Skipped)],
         ['Left out by the excluded folders', count(index.Excluded)],
-        ['Built', built + (typeof ms === 'number' ? ' in ' + (ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s') : '')]
+        ['Built', built + (typeof ms === 'number' ? ' in ' + kit.format.duration(ms) : '')]
     ]);
     parts.push(
         lmEl('table', { id: 'LibraryMaintenanceDiagnosticsIndex', class: lmClass('table') }, lmEl('tbody', null, rows.map(function (row) {
@@ -99,11 +99,11 @@ function lmDiagnosticsTab(ctx) {
     ]);
 
     function update() {
-        lmClear(summary);
+        kit.clear(summary);
         lmIndexDiagnostics(ctx.index, ctx.indexError).forEach(function (part) {
             summary.append(part);
         });
-        lmClear(body);
+        kit.clear(body);
         if (ctx.diagnosticsError) {
             body.append(kit.notice({ kind: 'error', text: lmErrorText(ctx.diagnosticsError) }));
             return;
@@ -115,7 +115,12 @@ function lmDiagnosticsTab(ctx) {
         }
 
         Object.keys(ctx.diagnostics).forEach(function (key) {
-            body.append(lmEl('h4', { class: lmClass('heading'), text: key }), lmValueNode(ctx.diagnostics[key], 0));
+            const entry = ctx.diagnostics[key];
+            // An entry the server couldn't describe arrives as { FailedEntry, Error }: one line in words.
+            const shown = entry && entry.FailedEntry
+                ? lmEl('p', { class: 'lmDiagnosticsFailed', text: 'Couldn\'t be read' + (entry.Error ? ' (' + entry.Error + ')' : '') + '. The server log has the details.' })
+                : lmValueNode(entry, 0);
+            body.append(lmEl('h4', { class: lmClass('heading'), text: key }), shown);
         });
     }
 

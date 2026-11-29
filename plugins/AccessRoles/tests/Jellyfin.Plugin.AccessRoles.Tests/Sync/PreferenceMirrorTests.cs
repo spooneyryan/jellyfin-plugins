@@ -338,6 +338,30 @@ public sealed class PreferenceMirrorTests : IDisposable
         Assert.Equal("NotManaged", SyncHarness.Detail(Assert.Single(_sync.Lines(AuditActions.PreferenceAccessRestored)), "Reason"));
     }
 
+    // A run that stops part-way (cancelled at the second user) still audits the flag it turned off for the first.
+    [Fact]
+    public async Task ARunCancelledPartWay_StillAuditsTheFlagsItWrote()
+    {
+        _sync.Configuration.MirrorPreferenceLockToPolicy = true;
+        var kid = _sync.Server.Add("kid");
+        var teen = _sync.Server.Add("teen");
+        await AssignAsync(kid, Five);
+        await AssignAsync(teen, Five);
+        _sync.Server.BeforeGetUserById = (id, _) =>
+        {
+            if (id.Equals(teen.Id))
+            {
+                throw new OperationCanceledException("The run was cancelled at the second user.");
+            }
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _sync.Mirror.RunAsync(AuditActor.System, null, TestContext.Current.CancellationToken));
+
+        Assert.False(_sync.Server.Stored(kid.Id).EnableUserPreferenceAccess);
+        var line = Assert.Single(_sync.Audit.Read(0, 10, null, AuditActions.PreferenceAccessMirrored, null).Items);
+        Assert.Equal(kid.Id, line.TargetUserId);
+    }
+
     public void Dispose() => _sync.Dispose();
 
     // An exclusive handle on the store's temporary file: the kit's next save of the data file fails (503) until it closes.

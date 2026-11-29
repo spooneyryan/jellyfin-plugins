@@ -159,41 +159,49 @@ internal sealed class PreferenceMirrorSync : IDisposable
             var users = _users.GetAll();
             var results = new List<MirrorResult>();
             var failures = new List<AuditRecord>();
-            foreach (var user in users.Where(u => scope is null || u.Id.Equals(scope.Value)))
+
+            // A run cancelled between users (a shutdown, an aborted request) still audits the flags it wrote.
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var effective = EffectiveRulesResolver.Resolve(document, catalog, user);
-                var wanted = Wanted(configuration, effective);
-                var owned = document.PreferenceMirror.ContainsKey(user.Id);
-                var on = user.Native.EnableUserPreferenceAccess;
-                try
+                foreach (var user in users.Where(u => scope is null || u.Id.Equals(scope.Value)))
                 {
-                    if (wanted && on)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var effective = EffectiveRulesResolver.Resolve(document, catalog, user);
+                    var wanted = Wanted(configuration, effective);
+                    var owned = document.PreferenceMirror.ContainsKey(user.Id);
+                    var on = user.Native.EnableUserPreferenceAccess;
+                    try
                     {
-                        results.Add(await TurnOffAsync(user, owned, cancellationToken).ConfigureAwait(false));
+                        if (wanted && on)
+                        {
+                            results.Add(await TurnOffAsync(user, owned, cancellationToken).ConfigureAwait(false));
+                        }
+                        else if (!wanted && owned && _store.Degraded.Current?.Applies(user.Id) != true)
+                        {
+                            results.Add(await TurnOnAsync(user, NotWantedBecause(configuration, effective), cancellationToken).ConfigureAwait(false));
+                        }
                     }
-                    else if (!wanted && owned && _store.Degraded.Current?.Applies(user.Id) != true)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        results.Add(await TurnOnAsync(user, NotWantedBecause(configuration, effective), cancellationToken).ConfigureAwait(false));
+                        // One user's failure never stops the others'.
+                        _logger.LogError(ex, "Access Roles' mirror of the preference access of user {UserId} failed; the next run tries again", user.Id);
+                        results.Add(new MirrorResult(user.Id, user.Name, MirrorAction.Failed, ex.GetType().Name, null));
+                        failures.Add(Failure(actor, user, wanted && on ? "TurnOff" : "TurnOn", ex.Message));
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+
+                // Records of users the server no longer has (the user-data owner drops them at a deletion; a missed event too).
+                var gone = document.PreferenceMirror.Keys.Where(id => (scope is null || id.Equals(scope.Value)) && !users.Any(u => u.Id.Equals(id))).ToList();
+                if (gone.Count > 0)
                 {
-                    // One user's failure never stops the others'.
-                    _logger.LogError(ex, "Access Roles' mirror of the preference access of user {UserId} failed; the next run tries again", user.Id);
-                    results.Add(new MirrorResult(user.Id, user.Name, MirrorAction.Failed, ex.GetType().Name, null));
-                    failures.Add(Failure(actor, user, wanted && on ? "TurnOff" : "TurnOn", ex.Message));
+                    await ForgetQuietlyAsync(gone).ConfigureAwait(false);
                 }
             }
-
-            // Records of users the server no longer has (the user-data owner drops them at a deletion; a missed event too).
-            var gone = document.PreferenceMirror.Keys.Where(id => (scope is null || id.Equals(scope.Value)) && !users.Any(u => u.Id.Equals(id))).ToList();
-            if (gone.Count > 0)
+            finally
             {
-                await ForgetQuietlyAsync(gone).ConfigureAwait(false);
+                await AuditAsync(actor, results, null, failures).ConfigureAwait(false);
             }
 
-            await AuditAsync(actor, results, null, failures).ConfigureAwait(false);
             return results;
         }
         finally
@@ -219,34 +227,40 @@ internal sealed class PreferenceMirrorSync : IDisposable
         {
             var results = new List<MirrorResult>();
             var failures = new List<AuditRecord>();
-            var evidence = _store.Degraded.MirrorEvidence;
-            foreach (var id in _store.Current.PreferenceMirror.Keys.Union(evidence).Where(id => only is null || only.Contains(id)).ToList())
+            try
             {
-                if (_users.Find(id) is not { } user)
+                var evidence = _store.Degraded.MirrorEvidence;
+                foreach (var id in _store.Current.PreferenceMirror.Keys.Union(evidence).Where(id => only is null || only.Contains(id)).ToList())
                 {
-                    await ForgetQuietlyAsync([id]).ConfigureAwait(false);
-                    _store.Degraded.ForgetMirrorEvidence([id]);
-                    continue;
-                }
-
-                try
-                {
-                    var result = await TurnOnAsync(user, reason, cancellationToken).ConfigureAwait(false);
-                    results.Add(result);
-                    if (result.Action != MirrorAction.Failed)
+                    if (_users.Find(id) is not { } user)
                     {
+                        await ForgetQuietlyAsync([id]).ConfigureAwait(false);
                         _store.Degraded.ForgetMirrorEvidence([id]);
+                        continue;
+                    }
+
+                    try
+                    {
+                        var result = await TurnOnAsync(user, reason, cancellationToken).ConfigureAwait(false);
+                        results.Add(result);
+                        if (result.Action != MirrorAction.Failed)
+                        {
+                            _store.Degraded.ForgetMirrorEvidence([id]);
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        _logger.LogError(ex, "Access Roles couldn't put back the preference access of user {UserId} ({Reason})", user.Id, reason);
+                        results.Add(new MirrorResult(user.Id, user.Name, MirrorAction.Failed, ex.GetType().Name, null));
+                        failures.Add(Failure(actor, user, "TurnOn", ex.Message));
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogError(ex, "Access Roles couldn't put back the preference access of user {UserId} ({Reason})", user.Id, reason);
-                    results.Add(new MirrorResult(user.Id, user.Name, MirrorAction.Failed, ex.GetType().Name, null));
-                    failures.Add(Failure(actor, user, "TurnOn", ex.Message));
-                }
+            }
+            finally
+            {
+                await AuditAsync(actor, results, reason, failures).ConfigureAwait(false);
             }
 
-            await AuditAsync(actor, results, reason, failures).ConfigureAwait(false);
             return results;
         }
         finally

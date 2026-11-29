@@ -760,11 +760,11 @@ public sealed class SqliteRecoveryJournalTests : IDisposable
     }
 
     [Fact]
-    public async Task AMarkerWhoseSnapshotsWereAllDeletedByHand_StaysAsTheJsonStoresDoes_AndKeepsThemIfTheyComeBack()
+    public async Task AMarkerWhoseSnapshotsWereAllDeletedByHand_Stays_UnlikeTheJsonStores_AndKeepsThemIfTheyComeBack()
     {
-        // Decided: the marker stays while none of its snapshots is there, as the JSON store's does; it keeps nothing
-        // else, so the snapshots taken since rotate as usual, and a kept snapshot that comes back (a backup of
-        // snapshots/ put back) is kept again. Before, the marker went at the first rotation without them.
+        // The SQLite database keeps a marker while none of its snapshots is there; the JSON store releases it at its next
+        // daily snapshot (JsonDocumentStoreTests). The marker keeps nothing else, so the snapshots taken since rotate as
+        // usual, and a kept snapshot that comes back (a backup of snapshots/ put back) is kept again.
         var database = _fx.Open();
         SqliteFixture.AddFamilies(database, 3);
         var first = (await database.SnapshotAsync(3, Ct))!;

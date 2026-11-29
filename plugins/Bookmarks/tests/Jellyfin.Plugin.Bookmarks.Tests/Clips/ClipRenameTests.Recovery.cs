@@ -89,7 +89,7 @@ public sealed partial class ClipRenameTests
     [Fact]
     public async Task ARenameFinishedAtTheNextStart_TakesTheClipsFrameWithIt()
     {
-        // Since 1.7.0 / 2.5.0 every clip has its first frame beside it; found on a sandbox: a rename finished at the next
+        // Every clip has its first frame beside it; found on a sandbox: a rename finished at the next
         // start left the old name's frame (and, after the clip's delete, an orphan) until the daily maintenance.
         var record = await _fixture.AddAsync(_alice.Id, new ClipSpec { Name = "Bank job" }, Ct);
         var frames = new FakeClipFrameExtractor();

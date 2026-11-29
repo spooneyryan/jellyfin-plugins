@@ -3,7 +3,7 @@
 // now, each user marked where it isn't what the rules give and why, and NotOpenedBy, whom the rules give it who can't open
 // it yet), the users' own overrides that refer to it, and its warnings: in no role; renamed (the audit's LibraryRenamed lines, read when
 // the tab is shown); deleted, with what referred to it, until Remove references (POST Libraries/{id}/Purge: the grants go,
-// what leaves it out stays, since 1.0.1); created again
+// what leaves it out stays); created again
 // under the same id, until Grant again (POST Libraries/{id}/GrantAgain). Both writes are previewed as their own dry run
 // and saved with its PreviewToken (40-preview.js). Then what each role and each user gets, the other way round.
 
@@ -56,9 +56,9 @@ function arMismatchText(why) {
 
 function arRoleName(ctx, roleId) {
     const found = ctx.roles.filter(function (r) {
-        return arSameId(r.Id, roleId);
+        return kit.sameId(r.Id, roleId);
     })[0];
-    return found ? found.Name : 'Role ' + arId(roleId);
+    return found ? found.Name : 'Role ' + kit.id(roleId);
 }
 
 // The roles a deletion leaves with no library: an Only… role whose every library is deleted.
@@ -71,7 +71,7 @@ function arEmptiedRoles(ctx, roleIds) {
     });
 }
 
-// The roles that leave a library out (All except…, or a mode a newer build wrote): a purge keeps their reference (1.0.1).
+// The roles that leave a library out (All except…, or a mode a newer build wrote): a purge keeps their reference.
 function arExcludingRoles(ctx, roleIds) {
     return ctx.roles.filter(function (r) {
         const mode = r.Libraries && r.Libraries.Mode;
@@ -146,7 +146,7 @@ function arLibrariesTab(ctx) {
 
     function renameOf(library) {
         return (renames || []).filter(function (line) {
-            return line.Details && arSameId(line.Details.LibraryId, library.Id);
+            return line.Details && kit.sameId(line.Details.LibraryId, library.Id);
         })[0] || null;
     }
 
@@ -157,7 +157,7 @@ function arLibrariesTab(ctx) {
     // One user of a library's lists: why they open it (or the roles give it), and where that isn't what the rules give, why.
     function userLine(u) {
         const why = (u.Sources || []).length ? sourcesText(u.Sources) : 'not given by the roles';
-        const attributes = { 'data-user-id': arId(u.UserId) };
+        const attributes = { 'data-user-id': kit.id(u.UserId) };
         if (u.Mismatch) {
             attributes['data-mismatch'] = u.Mismatch;
             attributes.class = arClass('library-mismatch');
@@ -224,7 +224,7 @@ function arLibrariesTab(ctx) {
 
         const renamed = !deleted ? renameOf(library) : null;
         if (renamed && renamed.Details.OldName) {
-            warnings.push(warning(['Library renamed: ', arName(renamed.Details.OldName), ' → ', arName(renamed.Details.Name || library.Name), '; roles re-pointed (' + arDate(renamed.Utc) + ').']));
+            warnings.push(warning(['Library renamed: ', arName(renamed.Details.OldName), ' → ', arName(renamed.Details.Name || library.Name), '; roles re-pointed (' + kit.format.dateTime(renamed.Utc) + ').']));
         }
 
         const actions = [];
@@ -246,7 +246,7 @@ function arLibrariesTab(ctx) {
                 }
 
                 if (overrides) {
-                    children.push((roleNames.length ? ' and ' : '') + arCount(overrides, 'user override'));
+                    children.push((roleNames.length ? ' and ' : '') + kit.format.count(overrides, 'user override'));
                 }
 
                 children.push(' referred to it');
@@ -255,11 +255,11 @@ function arLibrariesTab(ctx) {
                     children.push.apply(children, arNameNodes(emptied));
                     children.push(' now ' + (emptied.length === 1 ? 'grants' : 'grant') + ' no library');
                     if (without) {
-                        children.push(', so ' + arCount(without, 'user') + ' ' + (without === 1 ? 'has' : 'have') + ' no libraries');
+                        children.push(', so ' + kit.format.count(without, 'user') + ' ' + (without === 1 ? 'has' : 'have') + ' no libraries');
                     }
                 }
 
-                // Only exclusions left (1.0.1): nothing to remove, and they stay, so a library created again stays left out of
+                // Only exclusions left: nothing to remove, and they stay, so a library created again stays left out of
                 // them, Grant again or not (1.0.2: the text said "until you grant it again").
                 children.push(library.Purgeable === false
                     ? '. Only what leaves it out (All except… roles, users\' own Remove lists) refers to it now, and that stays: if a library is created again under its id, they leave it out too, and Grant again doesn\'t change that. To stop one leaving it out, untick the library in that role or in that user\'s Remove list.'
@@ -274,7 +274,7 @@ function arLibrariesTab(ctx) {
                     lifecycle(library, purge, true);
                 }, { disabled: ctx.readOnly });
                 purge.setAttribute('data-action', 'purge');
-                purge.setAttribute('data-ar-focus', 'purge-' + arId(library.Id));
+                purge.setAttribute('data-ar-focus', 'purge-' + kit.id(library.Id));
                 actions.push(purge);
             }
         }
@@ -285,13 +285,13 @@ function arLibrariesTab(ctx) {
                 lifecycle(library, again, false);
             }, { variant: 'primary', disabled: ctx.readOnly });
             again.setAttribute('data-action', 'grant-again');
-            again.setAttribute('data-ar-focus', 'grant-again-' + arId(library.Id));
+            again.setAttribute('data-ar-focus', 'grant-again-' + kit.id(library.Id));
             actions.push(again);
         }
 
-        const facts = ['Id ' + arId(library.Id)];
+        const facts = ['Id ' + kit.id(library.Id)];
         if (library.CreatedUtc) {
-            facts.push('created ' + arDate(library.CreatedUtc));
+            facts.push('created ' + kit.format.dateTime(library.CreatedUtc));
         }
 
         const lines = [
@@ -327,13 +327,13 @@ function arLibrariesTab(ctx) {
             lines.push(arEl('p', { class: arClass('library-line') + ' ' + arClass('hint'), text: 'Folders: ' + library.Locations.join(', ') }));
         }
 
-        return arTvFocusable(arEl('div', { class: arClass('library'), 'data-library-id': arId(library.Id), 'data-state': library.State, 'data-ar-focus': 'library-' + arId(library.Id) }, [
+        return arTvFocusable(arEl('div', { class: arClass('library'), 'data-library-id': kit.id(library.Id), 'data-state': library.State, 'data-ar-focus': 'library-' + kit.id(library.Id) }, [
             arEl('div', { class: arClass('library-head') }, [arEl('h4', { class: arClass('library-name') }, arName(library.Name)), badges])
         ].concat(warnings, lines, actions.length ? [arActions(actions)] : [])));
     }
 
     function renderByRole(active) {
-        arClear(byRole);
+        kit.clear(byRole);
         if (!ctx.roles.length) {
             byRole.appendChild(arHint('There are no roles yet.'));
             return;
@@ -348,34 +348,34 @@ function arLibrariesTab(ctx) {
             if (mode === 'NotManaged') {
                 text = 'doesn\'t manage libraries';
             } else if (mode === 'All') {
-                text = 'every library, future ones too (' + arCount(granted.length, 'library', 'libraries') + ' now)';
+                text = 'every library, future ones too (' + kit.format.count(granted.length, 'library', 'libraries') + ' now)';
             } else {
                 text = (granted.length ? arNames(granted) : 'no library') + (mode === 'AllExcept' ? ' (every library but those it excepts, future ones too)' : '');
             }
 
-            return arEl('li', { 'data-role-id': arId(role.Id) }, [arName(role.Name), ': ' + text]);
+            return arEl('li', { 'data-role-id': kit.id(role.Id) }, [arName(role.Name), ': ' + text]);
         })));
     }
 
     function renderByUser(active) {
-        arClear(byUser);
+        kit.clear(byUser);
         byUser.appendChild(arEl('ul', { class: arClass('list') }, ctx.users.map(function (u) {
             const opens = active.filter(function (l) {
                 return (l.Users || []).some(function (x) {
-                    return arSameId(x.UserId, u.UserId);
+                    return kit.sameId(x.UserId, u.UserId);
                 });
             });
             // Why what they open now isn't what the roles give, as the library cards say it.
             const reasons = [];
             opens.forEach(function (l) {
                 (l.Users || []).forEach(function (x) {
-                    if (arSameId(x.UserId, u.UserId) && x.Mismatch && reasons.indexOf(x.Mismatch) < 0) {
+                    if (kit.sameId(x.UserId, u.UserId) && x.Mismatch && reasons.indexOf(x.Mismatch) < 0) {
                         reasons.push(x.Mismatch);
                     }
                 });
             });
             const text = u.IsAdministrator ? ' (administrator): ' : ': ';
-            const attributes = { 'data-user-id': arId(u.UserId), class: !opens.length && !u.IsAdministrator ? arClass('library-none') : null };
+            const attributes = { 'data-user-id': kit.id(u.UserId), class: !opens.length && !u.IsAdministrator ? arClass('library-none') : null };
             if (reasons.length) {
                 attributes['data-mismatch'] = reasons.join(' ');
                 attributes.class = arClass('library-mismatch');
@@ -388,7 +388,7 @@ function arLibrariesTab(ctx) {
     }
 
     function render() {
-        arClear(list);
+        kit.clear(list);
         const libraries = ctx.libraries || [];
         const active = libraries.filter(function (l) {
             return l.State !== 'Orphaned';
@@ -400,7 +400,7 @@ function arLibrariesTab(ctx) {
         const recreated = libraries.filter(function (l) {
             return l.Recreated;
         }).length;
-        summary.textContent = arCount(active.length, 'library', 'libraries') + (inNoRole ? '; ' + inNoRole + ' in no role' : '')
+        summary.textContent = kit.format.count(active.length, 'library', 'libraries') + (inNoRole ? '; ' + inNoRole + ' in no role' : '')
             + (deleted ? '; ' + deleted + ' deleted with references kept' : '') + (recreated ? '; ' + recreated + ' created again' : '') + '.';
         libraries.forEach(function (library) {
             list.appendChild(card(library));

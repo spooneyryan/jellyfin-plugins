@@ -37,7 +37,7 @@ internal static class BookmarkCounts
         ArgumentNullException.ThrowIfNull(store);
         var server = userManager is null
             ? new Dictionary<Guid, string>()
-            : KitUsers.GetAll(userManager).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Username);
+            : KitUsers.NamesById(userManager);
         var known = store.KnownUsers;
         var records = store.GetAll();
         var rows = records

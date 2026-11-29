@@ -4,7 +4,7 @@ using Jellyfin.Plugin.SmartSearch.Configuration;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// The auto-collections' settings and limits (the settings page's Auto-collections part), read from the plugin
+/// The dynamic collections' settings and limits (the settings page's Dynamic collections part), read from the plugin
 /// configuration on each use.
 /// </summary>
 internal sealed record AutoCollectionSettings
@@ -18,7 +18,7 @@ internal sealed record AutoCollectionSettings
     /// <summary>Gets the most members one collection may have (its links live in one database row and in <c>collection.xml</c>).</summary>
     public int MaxMembersPerCollection { get; init; } = DefaultMaxMembersPerCollection;
 
-    /// <summary>Gets the most auto-collections on the server.</summary>
+    /// <summary>Gets the most dynamic collections on the server.</summary>
     public int MaxAutoCollections { get; init; } = DefaultMaxAutoCollections;
 
     /// <summary>Gets a value indicating whether collections are kept up to date (off: nothing runs or is created).</summary>
@@ -54,7 +54,7 @@ internal sealed record AutoCollectionSettings
     /// <summary>Gets how long the daily task waits for a running library scan before it runs anyway.</summary>
     public TimeSpan DailyPassScanWait { get; init; } = TimeSpan.FromHours(6);
 
-    /// <summary>Gets a value indicating whether a change of an evaluation user's watch state runs their auto-collections.</summary>
+    /// <summary>Gets a value indicating whether a change of an evaluation user's watch state runs their dynamic collections.</summary>
     public bool UseUserDataTriggers { get; init; } = true;
 
     /// <summary>Gets a value indicating whether a collection without a poster gets the default one, once (<see cref="AutoCollectionDefaultImage"/>).</summary>

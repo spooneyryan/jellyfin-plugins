@@ -6,7 +6,7 @@ using System.Linq;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// The one picture size and frame rate of a playlist export (since 1.5.0 / 2.3.0), which every video is scaled, padded
+/// The one picture size and frame rate of a playlist export, which every video is scaled, padded
 /// and timed to, so that differing sizes and frame rates join into one file that plays straight through.
 /// </summary>
 /// <remarks>

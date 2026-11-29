@@ -172,6 +172,33 @@ public sealed class StoreStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task ConfirmingTheHold_WhenTheHoldFileCantBeDeleted_Is503_AndTheHoldStays()
+    {
+        // A hold file that can't be deleted (an antivirus, the folder's permissions): a 503 that says so, not a bare 500,
+        // and the hold stays. Windows refuses to delete an open file, which stands in for that here.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses to delete a file that is open.");
+        var kid = _h.Server.Add("kid", allFolders: true);
+        await SnapshotThenLoseTheFileAsync(kid.Id);
+        await _h.RunAsync(SyncTrigger.Startup);
+        var admin = new AccessRolesAdminService(_h.Store, _h.Catalog, new JellyfinServerUsers(_h.Server.Manager.Object), _h.Audit, () => throw new NotSupportedException(), () => _h.Sync, NullLogger.Instance, _h.Clock);
+        var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("Jellyfin-UserId", Guid.NewGuid().ToString("N")), new Claim(ClaimTypes.Role, "Administrator")], "Test"));
+        var token = TestContext.Current.CancellationToken;
+        var dry = await admin.SyncAsync(new AccessRolesSyncOptions { DryRun = true }, caller, token);
+
+        Jellyfin.Plugin.Kit.Api.PluginException refused;
+        using (new FileStream(_h.Paths.RestoreHoldFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            refused = await Assert.ThrowsAnyAsync<Jellyfin.Plugin.Kit.Api.PluginException>(() => admin.SyncAsync(new AccessRolesSyncOptions { ConfirmRestore = true, IfPlan = dry.PlanToken }, caller, token));
+        }
+
+        Assert.Equal(Jellyfin.Plugin.Kit.Api.PluginErrorKind.Unavailable, refused.Kind);
+        Assert.Contains("hold file couldn't be deleted", refused.Message, StringComparison.Ordinal);
+        Assert.True(File.Exists(_h.Paths.RestoreHoldFile), "the hold stays");
+        Assert.NotEmpty(_h.Store.Current.KnownLibraries);
+        Assert.Empty(_h.Server.Writes);
+    }
+
+    [Fact]
     public async Task ConfirmingTheHold_AfterANativeChangeOfAUserItWrites_Is409NamingThem_AndTheHoldStays()
     {
         // For the hold's Resume: the preview showed what the run writes over the kid's access
@@ -288,8 +315,8 @@ public sealed class StoreStatusTests : IDisposable
     {
         // ReadOnlyDataMissing (the kit's restore at load): a snapshot from a newer schema may hold the data, so nothing is written.
         var kid = _h.Server.Add("kid", allFolders: true);
-        Directory.CreateDirectory(_h.Paths.SnapshotsDirectory);
-        await File.WriteAllTextAsync(Path.Combine(_h.Paths.SnapshotsDirectory, "accessroles-20261018-031000.json"), """{"Version":2,"Roles":[{"Id":"0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f","Name":"Newer"}]}""", TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(Path.Combine(_h.Paths.Root, "snapshots"));
+        await File.WriteAllTextAsync(Path.Combine(Path.Combine(_h.Paths.Root, "snapshots"), "accessroles-20261018-031000.json"), """{"Version":2,"Roles":[{"Id":"0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f","Name":"Newer"}]}""", TestContext.Current.CancellationToken);
 
         Assert.Equal(StoreStatus.ReadOnlyDataMissing, _h.Store.Status);
         Assert.True(_h.Store.IsReadOnly);
@@ -337,7 +364,7 @@ public sealed class StoreStatusTests : IDisposable
                     Ledger = new System.Collections.Generic.Dictionary<Guid, LedgerEntry> { [kidId] = new LedgerEntry { OriginalEnableAllFolders = true, OriginalEnableUserPreferenceAccess = true, CapturedUtc = _h.Now } }
                 },
                 TestContext.Current.CancellationToken);
-            Assert.NotNull(await earlier.Documents.SnapshotAsync(_h.Paths.SnapshotsDirectory, 7, TestContext.Current.CancellationToken));
+            Assert.NotNull(await earlier.Documents.SnapshotAsync(7, TestContext.Current.CancellationToken));
         }
 
         File.Delete(file);

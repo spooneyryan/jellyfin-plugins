@@ -183,7 +183,7 @@ internal static class ImportRowRules
 
     /// <summary>
     /// Cleans a name (a former member's, a value in a reason): control characters removed (a tab or a line end becomes a
-    /// space), and since the 0.3.19 verification the bidi controls and U+FEFF too
+    /// space), and the bidi controls and U+FEFF too
     /// (<see cref="ReviewText.IsBidiControlOrBom"/>; the joiners U+200D and U+200C stay), trimmed; null when nothing is
     /// left. A review keeps its bidi controls (<see cref="ReviewText"/>).
     /// </summary>

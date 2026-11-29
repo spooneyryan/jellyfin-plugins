@@ -5,7 +5,7 @@
     { "name": "the Bookmarks script ran", "waitFor": "!!window.__jfkit && !!window.__jfkit.jfbm && !!window.ApiClient && !!ApiClient.getCurrentUserId()" },
     { "name": "GET /Bookmarks/Admin/Diagnostics", "eval": "await ApiClient.getJSON(ApiClient.getUrl('Bookmarks/Admin/Diagnostics'))", "save": "diagnostics" },
     { "name": "the Users entry: the guard's banner", "assert": "(u => !!u && u.StoredUsersMismatch === true && /^Stored users don't match this server/.test(u.Banner) && /unknown users\\.$/.test(u.Message) && u.DeletedUserPolicy === 'KeepAsOrphan')(__vars.diagnostics.Users)" },
-    { "name": "open Bookmarks' settings page", "goto": "/web/index.html#/configurationpage?name=Bookmarks" },
+    { "name": "open Bookmarks' settings page", "goto": "/web/index.html#/configurationpage?name=Bookmarks%20And%20Clips" },
     { "name": "the page has the banner, and Diagnostics loaded", "waitFor": "(() => { const p = document.querySelector('#BookmarksConfigPage:not(.hide)'); return !!p && !!p.querySelector('#BookmarksBanners .bookmarksUsersBanner') && p.querySelector('#BookmarksDiagnosticsSummary').textContent.length > 0; })()", "timeout": 20000 },
     { "name": "the summary", "eval": "document.querySelector('#BookmarksConfigPage:not(.hide) #BookmarksDiagnosticsSummary').textContent", "save": "summary", "full": true },
     { "name": "the banner, as plain text, an alert", "assert": "(b => b.textContent.startsWith(\"Stored users don't match this server; was data restored from another server? Nothing was changed.\") && b.textContent === __vars.diagnostics.Users.Banner && b.children.length === 0 && b.getAttribute('role') === 'alert')(document.querySelector('#BookmarksConfigPage:not(.hide) .bookmarksUsersBanner'))" },

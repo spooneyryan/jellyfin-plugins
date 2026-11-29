@@ -18,7 +18,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Jellyfin.Plugin.Bookmarks.Api;
 
 /// <summary>
-/// Every user's clips, for admins (since 1.2.0): the My Clips page's "All users" scope with its owner filter, the
+/// Every user's clips, for admins: the My Clips page's "All users" scope with its owner filter, the
 /// per-user totals, the state of the clips being made, and a clip's file, cancel, delete and a delete of several. Jellyfin's
 /// <c>RequiresElevation</c> policy on every request (a demoted admin's token is refused at its next request, a disabled user's
 /// isn't authenticated; an API key passes); every route but <c>Summary</c> also needs the setting

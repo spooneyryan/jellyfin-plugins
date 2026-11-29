@@ -1,0 +1,62 @@
+name: Report a problem
+description: Something doesn't work the way the plugin's page says it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Thanks for taking the time to report this. If it is a security problem, please don't open an issue:
+        use "Report a vulnerability" on the Security tab instead.
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Which plugin?
+      options:
+        - Access Roles
+        - Bookmarks And Clips
+        - Library Maintenance
+        - Smart Search And Dynamic Collections
+        - Tag Cloud
+        - User Ratings And Reviews
+        - More than one, or not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Plugin version
+      description: Shown on the plugin's card under Dashboard, Plugins.
+      placeholder: "2.0.1"
+    validations:
+      required: true
+  - type: input
+    id: jellyfin
+    attributes:
+      label: Jellyfin version
+      description: Shown under Dashboard, About.
+      placeholder: "12.4.0"
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: What the server runs on
+      description: The operating system, or Docker and the image you use.
+      placeholder: "Windows 11, Ubuntu 24.04, Docker jellyfin/jellyfin:12.4, ..."
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: The steps that lead to it help most. Say which app or browser you used.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >
+        Paste what the Diagnostics part of the plugin's settings page shows, and any lines from Jellyfin's log that
+        name the plugin. Take out anything you'd rather not share, such as user names or folder paths.
+      render: text

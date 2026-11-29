@@ -64,7 +64,7 @@ public sealed class LibraryMaintenanceDuplicateGroupDto
     public bool ReclaimableIsLowerBound { get; set; }
 
     /// <summary>
-    /// Gets or sets the group's ignore state: <c>None</c> before 1.0.x's ignore marks.
+    /// Gets or sets the group's ignore state: always <c>None</c>, as nothing marks a group yet.
     /// </summary>
     public string IgnoreState { get; set; } = "None";
 

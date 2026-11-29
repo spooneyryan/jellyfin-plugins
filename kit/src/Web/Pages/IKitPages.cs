@@ -6,10 +6,10 @@ namespace Jellyfin.Plugin.Kit.Web.Pages;
 /// The shells of the plugin's user pages (<c>GET /&lt;Route&gt;/Pages/{key}</c>). The plugin's
 /// pages controller takes it in its constructor:
 /// <code>
-/// [ApiController] [Authorize] [Route("UserRatings/Pages")] [KitAbiGate] [PluginExceptionFilter]
-/// public class UserRatingsPagesController(IKitPages pages) : ControllerBase
+/// [ApiController] [Authorize] [Route("TagCloud/Pages")] [KitAbiGate] [PluginExceptionFilter]
+/// public class TagCloudPagesController(IKitPages pages) : ControllerBase
 /// {
-///     [HttpGet("{key}")] [Produces("text/html")] public IActionResult GetUserRatingsPage([FromRoute] string key) => pages.Shell(key);
+///     [HttpGet("{key}")] [Produces(MediaTypeNames.Text.Html)] public IActionResult GetTagCloudPage([FromRoute, Required] string key) => pages.Shell(key);
 /// }
 /// </code>
 /// </summary>

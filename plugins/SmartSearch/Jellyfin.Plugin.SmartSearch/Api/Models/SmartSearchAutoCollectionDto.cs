@@ -2,7 +2,7 @@ using System;
 
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
-/// <summary>An auto-collection: a Jellyfin collection whose members follow a saved query (or a copy of one).</summary>
+/// <summary>A dynamic collection: a Jellyfin collection whose members follow a saved query (or a copy of one).</summary>
 public sealed class SmartSearchAutoCollectionDto
 {
     /// <summary>Gets or sets its id.</summary>

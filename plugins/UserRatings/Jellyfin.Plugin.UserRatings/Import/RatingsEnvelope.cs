@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -16,6 +15,7 @@ using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.UserRatings.Domain;
 using Jellyfin.Plugin.UserRatings.Lifecycle;
+using Jellyfin.Plugin.UserRatings.Services;
 using Jellyfin.Plugin.UserRatings.Storage;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -42,7 +42,7 @@ namespace Jellyfin.Plugin.UserRatings.Import;
 /// merged in, and a live rating its tombstone deleted later is deleted. Replace: every rating, the log and the ledger are
 /// replaced by the envelope's; the tombstones and former members stay, merged with the envelope's.</para>
 /// </remarks>
-internal sealed class RatingsEnvelope
+internal sealed partial class RatingsEnvelope
 {
     /// <summary>The data's schema version in an export.</summary>
     public const int DataSchemaVersion = 1;
@@ -113,74 +113,6 @@ internal sealed class RatingsEnvelope
     }
 
     /// <summary>
-    /// Builds the export.
-    /// </summary>
-    /// <returns>The envelope and its counts.</returns>
-    /// <exception cref="PluginException">503 the database or the archive can't be read.</exception>
-    public (ExportEnvelope Envelope, IDictionary<string, object?> Counts) Export()
-    {
-        var tables = _store.ReadTables();
-        var owner = _owner();
-        var detached = _detached();
-        var exportedArchive = detached.ExportArchive(owner);
-        var identities = detached.ArchiveOf(owner).Read().Records
-            .GroupBy(r => r.Id, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Last().Identity, StringComparer.OrdinalIgnoreCase);
-        var archive = new List<JsonObject>();
-        var archiveUsers = new List<Guid>();
-        foreach (var entry in exportedArchive)
-        {
-            var copy = (JsonObject)entry.DeepClone();
-            var id = copy["Id"]?.GetValue<string>();
-            if (id is not null && Guid.TryParse(id, out var guid) && identities.TryGetValue(guid.ToString("D", CultureInfo.InvariantCulture), out var identity))
-            {
-                copy["Identity"] = JsonSerializer.SerializeToNode(identity, JsonStoreFormat.Options);
-            }
-
-            if (copy["UserId"]?.GetValue<string>() is { } user && Guid.TryParse(user, out var userId))
-            {
-                archiveUsers.Add(userId);
-            }
-
-            archive.Add(copy);
-        }
-
-        var serverUsers = ServerUsers();
-        var former = tables.FormerUsers.Select(f => f.Id).ToHashSet();
-        var known = _knownUsers();
-        var data = new JsonObject
-        {
-            ["Ratings"] = Array(tables.Ratings.Select(r => ExportRating.Of(r, former.Contains(r.UserId) ? null : NameOf(r.UserId, serverUsers, known)))),
-            ["FormerUsers"] = Array(tables.FormerUsers),
-            ["ModerationLog"] = Array(tables.ModerationLog.Select(ExportLogRow.Of)),
-            ["ImportLedger"] = Array(tables.ImportLedger.Select(l => new ExportLedger(l.Source, l.SourceKey, l.SourceUpdatedUtc, l.ImportedUtc))),
-            ["ImportLedgerRows"] = Array(tables.ImportLedger.SelectMany(l => l.RatingIds.Select(id => new ExportLedgerRow(l.Source, l.SourceKey, id)))),
-            ["Tombstones"] = Array(tables.Tombstones)
-        };
-
-        var users = ExportUser.For(
-            tables.Ratings.Select(r => r.UserId).Concat(archiveUsers).Where(id => !former.Contains(id)),
-            known,
-            serverUsers,
-            _deletedUsers());
-        // The plugin's clock, not the system's (the kit's default): the export job's file and GET Export of the same data are
-        // the same bytes in the same second of that clock (a test of the two was flaky without it).
-        var envelope = ExportEnvelope.Create(UserRatingsKit.Options, new StoreExportData(DataSchemaVersion, data), users, archive: archive, serverId: _serverId, exportedUtc: _clock.GetUtcNow().UtcDateTime);
-        var counts = new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["Ratings"] = tables.Ratings.Count,
-            ["Reviews"] = tables.Ratings.Count(r => r.ReviewText is not null),
-            ["Detached"] = tables.Ratings.Count(r => r.DetachedUtc is not null),
-            ["FormerUsers"] = tables.FormerUsers.Count,
-            ["ModerationLog"] = tables.ModerationLog.Count,
-            ["ImportLedger"] = tables.ImportLedger.Count,
-            ["Tombstones"] = tables.Tombstones.Count,
-            ["Archived"] = archive.Count
-        };
-        return (envelope, counts);
-    }
-
-    /// <summary>
     /// Runs an import from a stored file, as a job.
     /// </summary>
     /// <param name="file">The envelope, stored in the plugin's <c>tmp/</c>.</param>
@@ -215,7 +147,7 @@ internal sealed class RatingsEnvelope
         }
 
         var deleted = _deletedUsers();
-        var users = ImportUserMap.Build(counts, envelope.Users, ServerUsers(), deleted, request.MapUsersBy);
+        var users = ImportUserMap.Build(counts, envelope.Users, KitUsers.NamesById(_users), deleted, request.MapUsersBy);
 
         // Resolve, outside the writer lock: each row's item, in its member's view.
         var resolved = new Dictionary<Guid, Target>();
@@ -270,17 +202,7 @@ internal sealed class RatingsEnvelope
         if (!request.DryRun)
         {
             job.MarkCommitted(safetyName);
-            if (applied.ArchivePurges > 0)
-            {
-                try
-                {
-                    await _archivedLines.RunAsync(CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex, "Import: the archive lines of the ratings it deleted or whose review it replaced stay pending; the daily maintenance takes them out");
-                }
-            }
+            await _archivedLines.RunAfterCommitAsync(applied.ArchivePurges, "the envelope import").ConfigureAwait(false);
 
             // Replaced and deleted rows' pages are zeroed (secure_delete); the checkpoint takes their frames out of the -wal.
             RatingsCheckpoint.RequestAfter(_store, _logger, "the envelope import");
@@ -331,13 +253,35 @@ internal sealed class RatingsEnvelope
         report["UnusableRows"] = parsed.Unusable.Listed;
         if (!request.DryRun)
         {
-            _logger.LogInformation(
-                "Imported an export of User Ratings {Version} ({Mode}, users by {MapUsersBy}): {Outcomes}; snapshot before: {Snapshot}",
-                envelope.PluginVersion,
-                request.Mode,
-                request.MapUsersBy,
-                string.Join(", ", applied.Outcomes.Select(o => o.Key + " " + o.Value.ToString(CultureInfo.InvariantCulture))),
-                safetyName ?? "none");
+            var outcomes = string.Join(", ", applied.Outcomes.Select(o => o.Key + " " + o.Value.ToString(CultureInfo.InvariantCulture)));
+            if (request.Mode == ImportMode.Replace)
+            {
+                // A Replace removes every rating here first, and replaces the moderation log and the archive with the file's.
+                _logger.LogWarning(
+                    "Imported an export of User Ratings {Version} (Replace, users by {MapUsersBy}), replacing every rating: {Removed} removed, {Added} added; the moderation log replaced by the file's {LogRows} rows, the archive by its {Archived} archived ratings; {Outcomes}; snapshot before: {Snapshot}; job {JobId} by {Actor}",
+                    envelope.PluginVersion,
+                    request.MapUsersBy,
+                    applied.Counts.Removed,
+                    applied.Counts.Added,
+                    parsed.ModerationLog.Count,
+                    archive.Imported,
+                    outcomes,
+                    safetyName ?? "none",
+                    job.Id,
+                    AdminActor.Of(adminId));
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "Imported an export of User Ratings {Version} ({Mode}, users by {MapUsersBy}): {Outcomes}; snapshot before: {Snapshot}; job {JobId} by {Actor}",
+                    envelope.PluginVersion,
+                    request.Mode,
+                    request.MapUsersBy,
+                    outcomes,
+                    safetyName ?? "none",
+                    job.Id,
+                    AdminActor.Of(adminId));
+            }
         }
 
         return report;
@@ -397,9 +341,6 @@ internal sealed class RatingsEnvelope
         };
     }
 
-    private Dictionary<Guid, string> ServerUsers()
-        => KitUsers.GetAll(_users).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Username);
-
     private Target Resolve(ExportRating row, User? member, bool formerMember)
     {
         if (row.DetachedUtc is not null)
@@ -438,7 +379,7 @@ internal sealed class RatingsEnvelope
         string origin,
         bool ownServer)
     {
-        // The tombstones and former members this import writes carry its origin (since the 0.3.19 verification): they are
+        // The tombstones and former members this import writes carry its origin: they are
         // part of the import, so restoring its snapshot, or an earlier one, undoes them with the rest of it.
         var now = _clock.GetUtcNow().UtcDateTime;
         var ceiling = ImportTimes.Ceiling(now);
@@ -448,8 +389,8 @@ internal sealed class RatingsEnvelope
 
         // The ledger's local rows of the file's ratings, read before Replace's wipe empties the ledger:
         // a rating the ledger maps to one deleted here never comes back, however new the file's copy.
-        // The wipe keeps the rows that point at a deleted rating, and a skipped row writes its link again (found
-        // while verifying 0.3.19), so the next import of the same file, Replace or Merge, still finds it.
+        // The wipe keeps the rows that point at a deleted rating, and a skipped row writes its link again, so the
+        // next import of the same file, Replace or Merge, still finds it.
         var ledgered = new Dictionary<Guid, ImportLedgerRecord>();
         foreach (var r in parsed.Ratings)
         {
@@ -797,314 +738,4 @@ internal sealed class RatingsEnvelope
 
         return (new ArchiveImportResult(rows.Count, toAdd.Count, note), toAdd);
     }
-
-    // A row's item: where it attaches (null: stored detached) and the identity it keeps.
-    private sealed record Target(Guid? ItemId, IdentitySnapshot Identity, string Outcome);
-
-    // What the write did, and the archived ratings it adds after the commit.
-    private sealed record Applied(ImportCounts Counts, List<string> Notes, string PlanToken, IReadOnlyDictionary<string, int> Outcomes, int ArchivePurges, ArchiveImportResult Archive, IReadOnlyList<ArchivedRecord> ArchiveToAdd);
-
-    // One entry of the export's Archive, read outside the writer lock: null parts when it is unusable (the reason is in
-    // the report's UnusableRows), its review normalised and its names cleaned when it is usable (ImportRowRules).
-    private sealed record ArchiveRow(ExportedArchivedRecord? Entry, ArchivedRating? Rating, IdentitySnapshot? Snapshot)
-    {
-        public static List<ArchiveRow> ReadAll(IReadOnlyList<JsonObject> records, ImportUnusableRows unusable)
-        {
-            var rows = new List<ArchiveRow>(records.Count);
-            var ids = new HashSet<Guid>();
-            for (var i = 0; i < records.Count; i++)
-            {
-                var json = records[i];
-                var entry = json is null ? null : DetachedRecords.ReadExported(json);
-                ArchivedRating? rating;
-                IdentitySnapshot? identity;
-                string? reason = null;
-                try
-                {
-                    rating = entry?.Record.Deserialize<ArchivedRating>(ImportJson.Options);
-                    identity = entry?.Record["Identity"]?.Deserialize<IdentitySnapshot>(ImportJson.Options);
-                }
-                catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
-                {
-                    rating = null;
-                    identity = null;
-                    reason = ImportRowRules.Unreadable(ex);
-                }
-
-                if (rating is not null)
-                {
-                    var review = rating.ReviewText;
-                    reason = ImportRowRules.Rating(rating.Id, rating.UserId, ref identity, rating.Stars2, ref review, rating.EditCount, rating.Origin, rating.CreatedUtc, rating.UpdatedUtc, rating.DetachReason)
-                        ?? (rating.DetachedUtc == default ? "It has no DetachedUtc." : null)
-                        ?? (ids.Add(rating.Id) ? null : "Another archived rating in the file has the same Id.");
-                    rating.ReviewText = review;
-                }
-
-                if (entry is null || rating is null || identity is null || reason is not null)
-                {
-                    unusable.Add("Archive", i, json, "Id", reason ?? ImportRowRules.Unreadable(null));
-                    rows.Add(new ArchiveRow(null, null, null));
-                }
-                else
-                {
-                    rows.Add(new ArchiveRow(entry, rating, identity));
-                }
-            }
-
-            return rows;
-        }
-    }
-
-    // The plan's token: the file, the mode, the matching, every user mapped and every row's decision, in order.
-    private sealed class Plan
-    {
-        private readonly StringBuilder _text = new();
-
-        public Plan(string fileHash, ImportRequest request)
-            => _text.Append("ur-import/1|").Append(fileHash).Append('|').Append(request.Mode).Append('|').Append(request.MapUsersBy).Append('\n');
-
-        public void Add(string kind, Guid id, string outcome, Guid? itemId)
-            => _text.Append(kind).Append(':').Append(id.ToString("N", CultureInfo.InvariantCulture)).Append(':').Append(outcome).Append(':')
-                .Append(itemId?.ToString("N", CultureInfo.InvariantCulture)).Append('\n');
-
-        public string Token(ImportUserMap users)
-        {
-            foreach (var (from, to) in users.Map.OrderBy(p => p.Key))
-            {
-                _text.Append("U:").Append(from.ToString("N", CultureInfo.InvariantCulture)).Append(':').Append(to.ToString("N", CultureInfo.InvariantCulture)).Append('\n');
-            }
-
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_text.ToString())).AsSpan(0, 16)).ToLowerInvariant();
-        }
-    }
-
-    // The envelope's Data, read row by row: a row that breaks one of the store's rules is left
-    // out with its reason (ImportRowRules), never failing the whole import at the write; a usable rating's review is
-    // normalised as a member's write is, and its item's names cleaned.
-    private sealed class Parsed
-    {
-        public List<ExportRating> Ratings { get; } = [];
-
-        public List<FormerUserRecord> FormerUsers { get; } = [];
-
-        public List<ModerationLogRecord> ModerationLog { get; } = [];
-
-        public List<ImportLedgerRecord> Ledger { get; } = [];
-
-        public List<TombstoneRecord> Tombstones { get; } = [];
-
-        public ImportUnusableRows Unusable { get; } = new();
-
-        public static Parsed Read(JsonObject data)
-        {
-            var parsed = new Parsed();
-            var ids = new HashSet<Guid>();
-            foreach (var (row, index, node) in parsed.Rows<ExportRating>(data, "Ratings", "Id"))
-            {
-                var identity = (IdentitySnapshot?)row.Identity;
-                var review = row.ReviewText;
-                var reason = ImportRowRules.Rating(row.Id, row.UserId, ref identity, row.Stars2, ref review, row.EditCount, row.Origin, row.CreatedUtc, row.UpdatedUtc, row.DetachReason)
-                    ?? ((row.DetachedUtc is null) != (row.DetachReason is null) || row.DetachedUtc == default(DateTime)
-                        ? "A detached rating has both its DetachedUtc and its DetachReason, an attached one neither."
-                        : null)
-                    ?? (ids.Add(row.Id) ? null : "Another rating in the file has the same Id.");
-                if (reason is not null)
-                {
-                    parsed.Unusable.Add("Ratings", index, node, "Id", reason);
-                    continue;
-                }
-
-                parsed.Ratings.Add(row with { Identity = identity!, ReviewText = review });
-            }
-
-            var formerIds = new HashSet<Guid>();
-            foreach (var (row, index, node) in parsed.Rows<FormerUserRecord>(data, "FormerUsers", "Id"))
-            {
-                var former = row;
-                var reason = ImportRowRules.FormerUser(ref former) ?? (formerIds.Add(former.Id) ? null : "Another former member in the file has the same Id.");
-                parsed.Keep(parsed.FormerUsers, former, reason, ("FormerUsers", "Id"), index, node);
-            }
-
-            var tombstoneIds = new HashSet<Guid>();
-            foreach (var (row, index, node) in parsed.Rows<TombstoneRecord>(data, "Tombstones", "RatingId"))
-            {
-                var reason = ImportRowRules.Tombstone(row) ?? (tombstoneIds.Add(row.RatingId) ? null : "Another tombstone in the file has the same RatingId.");
-                parsed.Keep(parsed.Tombstones, row, reason, ("Tombstones", "RatingId"), index, node);
-            }
-
-            foreach (var (row, index, node) in parsed.Rows<ExportLogRow>(data, "ModerationLog", "Id"))
-            {
-                parsed.Keep(parsed.ModerationLog, row.ToRecord(), ImportRowRules.LogRow(row.Action, row.AtUtc), ("ModerationLog", "Id"), index, node);
-            }
-
-            var ledgerRows = new List<ExportLedgerRow>();
-            foreach (var (row, index, node) in parsed.Rows<ExportLedgerRow>(data, "ImportLedgerRows", "SourceKey"))
-            {
-                parsed.Keep(ledgerRows, row, ImportRowRules.Ledger(row.Source, row.SourceKey, row.RatingId), ("ImportLedgerRows", "SourceKey"), index, node);
-            }
-
-            var byKey = ledgerRows.ToLookup(r => (r.Source, r.SourceKey), r => r.RatingId);
-            foreach (var (row, index, node) in parsed.Rows<ExportLedger>(data, "ImportLedger", "SourceKey"))
-            {
-                parsed.Keep(parsed.Ledger, new ImportLedgerRecord(row.Source, row.SourceKey, row.SourceUpdatedUtc, row.ImportedUtc, byKey[(row.Source, row.SourceKey)].ToList()), ImportRowRules.Ledger(row.Source, row.SourceKey), ("ImportLedger", "SourceKey"), index, node);
-            }
-
-            return parsed;
-        }
-
-        private void Keep<T>(List<T> into, T row, string? reason, (string Name, string IdProperty) table, int index, JsonNode? node)
-        {
-            if (reason is null)
-            {
-                into.Add(row);
-            }
-            else
-            {
-                Unusable.Add(table.Name, index, node, table.IdProperty, reason);
-            }
-        }
-
-        // The table's rows this version can read, with their index and node; one it can't read is left out, with its reason.
-        private IEnumerable<(T Row, int Index, JsonNode? Node)> Rows<T>(JsonObject data, string name, string idProperty)
-            where T : class
-        {
-            if (data[name] is not JsonArray array)
-            {
-                yield break;
-            }
-
-            for (var i = 0; i < array.Count; i++)
-            {
-                var node = array[i];
-                T? row;
-                Exception? error = null;
-                try
-                {
-                    row = node?.Deserialize<T>(ImportJson.Options);
-                }
-                catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
-                {
-                    row = null;
-                    error = ex;
-                }
-
-                if (row is null)
-                {
-                    Unusable.Add(name, i, node, idProperty, node is null ? "The row is empty." : ImportRowRules.Unreadable(error));
-                    continue;
-                }
-
-                yield return (row, i, node);
-            }
-        }
-    }
-
-    // A rating in the export: stars as decimals, the identity as captured.
-    private sealed record ExportRating
-    {
-        public Guid Id { get; init; }
-
-        public Guid UserId { get; init; }
-
-        public string? UserName { get; init; }
-
-        public Guid ItemId { get; init; }
-
-        public IdentitySnapshot Identity { get; init; } = null!;
-
-        public double? Stars { get; init; }
-
-        public string? ReviewText { get; init; }
-
-        public bool IsSpoiler { get; init; }
-
-        public DateTime CreatedUtc { get; init; }
-
-        public DateTime UpdatedUtc { get; init; }
-
-        public DateTime? ReviewUpdatedUtc { get; init; }
-
-        public int EditCount { get; init; }
-
-        public string? Origin { get; init; }
-
-        public DateTime? DetachedUtc { get; init; }
-
-        public string? DetachReason { get; init; }
-
-        public DateTime? AttachedUtc { get; init; }
-
-        [System.Text.Json.Serialization.JsonIgnore]
-        public int? Stars2 => Stars is { } s ? (int)Math.Round(s * 2, MidpointRounding.AwayFromZero) : null;
-
-        public static ExportRating Of(RatingRecord r, string? userName) => new()
-        {
-            Id = r.Id,
-            UserId = r.UserId,
-            UserName = userName,
-            ItemId = r.ItemId,
-            Identity = r.Identity,
-            Stars = r.Stars2 is { } s ? s / 2.0 : null,
-            ReviewText = r.ReviewText,
-            IsSpoiler = r.IsSpoiler,
-            CreatedUtc = r.CreatedUtc,
-            UpdatedUtc = r.UpdatedUtc,
-            ReviewUpdatedUtc = r.ReviewUpdatedUtc,
-            EditCount = r.EditCount,
-            Origin = r.Origin,
-            DetachedUtc = r.DetachedUtc,
-            DetachReason = r.DetachReason,
-            AttachedUtc = r.AttachedUtc
-        };
-    }
-
-    private sealed record ExportLogRow
-    {
-        public long Id { get; init; }
-
-        public DateTime AtUtc { get; init; }
-
-        public Guid? ActorUserId { get; init; }
-
-        public string Action { get; init; } = string.Empty;
-
-        public Guid? RatingId { get; init; }
-
-        public Guid? TargetUserId { get; init; }
-
-        public Guid? ItemId { get; init; }
-
-        public string? Reason { get; init; }
-
-        public string? Details { get; init; }
-
-        public static ExportLogRow Of(ModerationLogRecord r) => new()
-        {
-            Id = r.Id,
-            AtUtc = r.AtUtc,
-            ActorUserId = r.ActorUserId,
-            Action = r.Action,
-            RatingId = r.RatingId,
-            TargetUserId = r.TargetUserId,
-            ItemId = r.ItemId,
-            Reason = r.Reason,
-            Details = r.Details
-        };
-
-        public ModerationLogRecord ToRecord() => new()
-        {
-            AtUtc = AtUtc,
-            ActorUserId = ActorUserId,
-            Action = Action,
-            RatingId = RatingId,
-            TargetUserId = TargetUserId,
-            ItemId = ItemId,
-            Reason = Reason,
-            Details = Details
-        };
-    }
-
-    private sealed record ExportLedger(string Source, string SourceKey, DateTime SourceUpdatedUtc, DateTime ImportedUtc);
-
-    private sealed record ExportLedgerRow(string Source, string SourceKey, Guid RatingId);
 }

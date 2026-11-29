@@ -94,7 +94,7 @@ public class BookmarksClipsController : ControllerBase
         => Ok(_clips.GetStatus(GetCurrentUser(), ids));
 
     /// <summary>
-    /// Gets what a video's page needs to show some of the current user's clips as cards (since 1.6.0 / 2.4.0): for each clip
+    /// Gets what a video's page needs to show some of the current user's clips as cards: for each clip
     /// whose file is there, the Jellyfin library item that file is (a clip folder that is a library), when the user can open
     /// it, and the clip's artwork files. Ids that are no clip of the user are left out.
     /// </summary>
@@ -109,7 +109,7 @@ public class BookmarksClipsController : ControllerBase
         => Ok(_clips.GetMedia(GetCurrentUser(), ids));
 
     /// <summary>
-    /// Gets one of the current user's clip's artwork images (since 1.6.0 / 2.4.0): the video's images Bookmarks puts beside a
+    /// Gets one of the current user's clip's artwork images: the video's images Bookmarks puts beside a
     /// clip in a Home Videos library (<c>&lt;clip&gt;-poster</c>, <c>-fanart</c>, <c>-thumb</c>). Kept by the browser for a day;
     /// the URL carries the tag GET /Bookmarks/Clips/Media gave, which changes with the file.
     /// </summary>

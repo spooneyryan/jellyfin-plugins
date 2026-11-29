@@ -15,8 +15,8 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Kit.Storage;
 
 /// <summary>
-/// A plugin's data in one JSON file, the kit's default storage engine (generalised from Bookmarks 1.0's
-/// <c>JsonBookmarkStore</c>). The whole document lives in memory as an immutable snapshot, so reads never block.
+/// A plugin's data in one JSON file, the kit's default storage engine. The whole document lives in memory as an
+/// immutable snapshot, so reads never block.
 /// </summary>
 /// <remarks>
 /// <para><b>Load</b> (lazily, on first use). A file that reads is the data, even with no records. A missing file falls
@@ -31,7 +31,7 @@ namespace Jellyfin.Plugin.Kit.Storage;
 /// or <c>.bak</c> is left in place and the store is read-only (<see cref="StoreStatus.ReadOnlyDataUnreadable"/>), and
 /// so it is when snapshots that may hold data exist but none can be used
 /// (<see cref="StoreStatus.ReadOnlyDataMissing"/>), until an admin restores a snapshot or starts empty
-/// (<see cref="RecoverAsync"/>). It starts empty only when nothing held data: no file (a fresh install,
+/// (<see cref="RecoverAsync(string, bool, CancellationToken)"/>). It starts empty only when nothing held data: no file (a fresh install,
 /// <see cref="StoreStatus.Ok"/>) or empty ones moved aside (<see cref="StoreStatus.RecoveredEmpty"/>), and no snapshot
 /// that holds data. A load that moved an empty file aside and then failed (a 503, below) remembers it for the next
 /// attempt; one that moved an unreadable file aside and then failed to put the data in its place moves it back. A file
@@ -52,7 +52,7 @@ namespace Jellyfin.Plugin.Kit.Storage;
 /// <c>StoreConformanceTests</c> against it.</para>
 /// </remarks>
 /// <typeparam name="TDoc">The document type.</typeparam>
-internal sealed class JsonDocumentStore<TDoc> : IDisposable
+internal sealed partial class JsonDocumentStore<TDoc> : IDisposable
     where TDoc : class, IVersionedDocument
 {
     /// <summary>The suffix of <see cref="KeepSnapshotsMarkerPath"/>.</summary>
@@ -126,13 +126,13 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     /// unreadable (<see cref="SnapshotDirectory"/>); <c>snapshots</c> next to the file by default.</param>
     /// <param name="afterRestoreAtLoad">The plugin's step for data restored from a snapshot at load
     /// (<see cref="StoreStatus.RestoredFromSnapshot"/>), the one its admin <i>Restore snapshot</i> runs after
-    /// <see cref="RestoreSnapshotAsync"/>, such as Bookmarks ending the clip jobs the snapshot held queued or being made. It
+    /// <see cref="RestoreSnapshotAsync(string, CancellationToken)"/>, such as Bookmarks ending the clip jobs the snapshot held queued or being made. It
     /// gets the restored document at <paramref name="currentVersion"/>, runs under the load lock before the document is
     /// saved, and returns the document to save (the same instance for no change); it must not use the store. If it throws,
     /// or returns no document or one at another version, an Error says so and the restored document is saved as it is.
     /// None by default.</param>
     /// <param name="recoveryPage">Whether the plugin's settings page offers an admin the recovery
-    /// (<see cref="RecoverAsync"/>) while the data is missing or unreadable: the banner and the Error say how to go on
+    /// (<see cref="RecoverAsync(string, bool, CancellationToken)"/>) while the data is missing or unreadable: the banner and the Error say how to go on
     /// accordingly (false for <c>kit-users.json</c> of a plugin without such a page). True by default.</param>
     public JsonDocumentStore(
         string file,
@@ -216,8 +216,9 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     /// <summary>
     /// Gets the snapshot folder the store looks in when it loads and its file is missing, empty or unreadable with no usable
     /// <c>.bak</c> (<see cref="StoreStatus.RestoredFromSnapshot"/>): <c>&lt;folder of the file&gt;/snapshots</c> unless the constructor
-    /// was given another. The snapshot methods take their folder as an argument; pass this one (a Warning says so once
-    /// otherwise), or the restore at load can't see the snapshots.
+    /// was given another. The snapshot methods without a folder argument use it, and those are the ones plugin code
+    /// calls. The overloads that take a folder exist for a folder elsewhere (tests); a Warning says so once when it
+    /// isn't this one, since the restore at load can't see snapshots there.
     /// </summary>
     public string SnapshotDirectory { get; }
 
@@ -245,7 +246,7 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     /// <summary>
     /// Gets a value indicating whether the store refuses every write and snapshot: the file comes from a newer plugin
     /// version, upgrading it failed, or it is missing or unreadable with no snapshot to restore (until an admin recovers it,
-    /// <see cref="RecoverAsync"/>). Background writers (maintenance, reconciler, sweeps, workers) check it and stay idle.
+    /// <see cref="RecoverAsync(string, bool, CancellationToken)"/>). Background writers (maintenance, reconciler, sweeps, workers) check it and stay idle.
     /// </summary>
     public bool IsReadOnly => EnsureLoaded().IsReadOnly;
 
@@ -273,7 +274,7 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     public string KeepSnapshotsMarkerPath => FilePath + KeepSnapshotsMarkerSuffix;
 
     /// <summary>
-    /// Gets the marker file naming the snapshot restored last (by <see cref="RestoreSnapshotAsync"/> or at load) and when:
+    /// Gets the marker file naming the snapshot restored last (by <see cref="RestoreSnapshotAsync(string, CancellationToken)"/> or at load) and when:
     /// <c>&lt;file&gt;.last-restore</c>. A restore at load tries the snapshots taken since then first, then that snapshot,
     /// so the <c>restore</c> pre-operation snapshot, the state an admin replaced, isn't put back ahead of them.
     /// </summary>
@@ -286,10 +287,10 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     /// data (<see cref="StoreStatus.RecoveredFromBackup"/>), and no snapshot of those kept has been restored since. The
     /// snapshots there were then, daily and pre-operation, are the last good copies of the data: their names are
     /// recorded in <see cref="KeepSnapshotsMarkerPath"/>, and rotation keeps exactly those, across restarts, until
-    /// <see cref="RestoreSnapshotAsync"/> succeeds with one of them or an admin deletes the marker. The snapshots taken
+    /// <see cref="RestoreSnapshotAsync(string, CancellationToken)"/> succeeds with one of them or an admin deletes the marker. The snapshots taken
     /// since rotate as usual, so the kept ones never grow in number until the next incident records the snapshots there
     /// are then. The time is the later of the incident and the newest kept snapshot's time plus a second, so it is
-    /// later than every kept snapshot even after the clock moved back (it is what Bookmarks 1.1 reads from the marker).
+    /// later than every kept snapshot even after the clock moved back (earlier plugin versions keep by this time).
     /// <c>null</c> when nothing is kept.
     /// </summary>
     public DateTime? KeepSnapshotsBeforeUtc
@@ -305,7 +306,7 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     /// Gets how the data was found when the kept snapshots were recorded (<see cref="KeepSnapshotsBeforeUtc"/>):
     /// <see cref="StoreStatus.RecoveredEmpty"/> (it started empty), <see cref="StoreStatus.RestoredFromSnapshot"/> or
     /// <see cref="StoreStatus.RecoveredFromBackup"/>, so a page can say why they are kept; <c>null</c> when nothing is
-    /// kept, or the marker was written by an earlier version, which didn't say.
+    /// kept, or the marker is of the older shape, which doesn't say.
     /// </summary>
     public StoreStatus? KeptSnapshotsIncident
     {
@@ -317,7 +318,7 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     }
 
     /// <summary>
-    /// Gets when <see cref="SnapshotAsync"/> last wrote a snapshot in this process (UTC), or <c>null</c>.
+    /// Gets when <see cref="SnapshotAsync(int, CancellationToken)"/> last wrote a snapshot in this process (UTC), or <c>null</c>.
     /// </summary>
     public DateTime? LastSnapshotUtc
     {
@@ -329,7 +330,7 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     }
 
     /// <summary>
-    /// Gets a value indicating whether an admin can recover the data with <see cref="RecoverAsync"/>: it is missing or can't
+    /// Gets a value indicating whether an admin can recover the data with <see cref="RecoverAsync(string, bool, CancellationToken)"/>: it is missing or can't
     /// be read, and no snapshot could take its place (<see cref="StoreStatus.ReadOnlyDataMissing"/>,
     /// <see cref="StoreStatus.ReadOnlyDataUnreadable"/>).
     /// </summary>
@@ -347,7 +348,7 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
 
     /// <summary>
     /// Waits until the store can be written: at once while it can, else until an admin recovers the data
-    /// (<see cref="RecoverAsync"/>). A store that is read-only for another reason (a newer version's file, a failed upgrade)
+    /// (<see cref="RecoverAsync(string, bool, CancellationToken)"/>). A store that is read-only for another reason (a newer version's file, a failed upgrade)
     /// stays so until the plugin restarts, so the wait ends only with <paramref name="cancellationToken"/>. For a background
     /// writer that found the store read-only when it started, such as Bookmarks' clip worker.
     /// </summary>
@@ -405,7 +406,7 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
 
     /// <summary>
     /// Writes the current document once more, so that its <c>.bak</c> holds it too and no earlier version of the data is
-    /// left beside the file (since Bookmarks 1.2.1: after a deleted user's records go, the <c>.bak</c> the deletion's write
+    /// left beside the file (after a deleted user's records go, the <c>.bak</c> the deletion's write
     /// left would still hold them until the next write). Where the save can't keep a <c>.bak</c> (the plain overwrite's
     /// fallback), a <c>.bak</c> left from before is overwritten with the file's bytes, or deleted, so it holds no earlier
     /// version either; a Warning says so when neither can be done. Nothing is written while the store is read-only or before
@@ -446,6 +447,16 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     }
 
     /// <summary>
+    /// Takes the daily snapshot in the store's own <see cref="SnapshotDirectory"/> and rotates the oldest out
+    /// (<see cref="SnapshotAsync(string, int, CancellationToken)"/> has the rules).
+    /// </summary>
+    /// <param name="keep">How many snapshots to keep (<c>SnapshotsToKeep</c>); 0 disables snapshots.</param>
+    /// <param name="cancellationToken">Cancels waiting for another snapshot to finish.</param>
+    /// <returns>The new snapshot's path, or <c>null</c> when none was written.</returns>
+    public Task<string?> SnapshotAsync(int keep, CancellationToken cancellationToken)
+        => SnapshotAsync(SnapshotDirectory, keep, cancellationToken);
+
+    /// <summary>
     /// Writes the current document to <c>&lt;directory&gt;/&lt;store&gt;-&lt;yyyyMMdd-HHmmss&gt;.json</c> and deletes the
     /// store's oldest snapshots there, keeping <paramref name="keep"/>. Does nothing while the store is
     /// read-only, so empty snapshots never rotate the good ones out, and nothing when <paramref name="keep"/> is 0.
@@ -455,10 +466,10 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     /// choice) or was restored from a snapshot at load or by an admin (<see cref="StoreStatus.RestoredFromSnapshot"/>),
     /// or from a <c>.bak</c> older than a snapshot holding other data, the snapshots there were then are the last good
     /// copies of the data. Snapshots are still written, but only the ones taken since then are rotated; every one there
-    /// was then is kept, pre-operation ones too (<see cref="PreOpSnapshotAsync(string, string, CancellationToken)"/>).
+    /// was then is kept, pre-operation ones too (<see cref="PreOpSnapshotAsync(string, CancellationToken)"/>).
     /// Their names are recorded in the <see cref="KeepSnapshotsMarkerPath"/> marker, so the protection survives
     /// restarts (also once the store has been written again and loads as <see cref="StoreStatus.Ok"/>), until
-    /// <see cref="RestoreSnapshotAsync"/> succeeds with one of them or an admin deletes the marker (by name); one
+    /// <see cref="RestoreSnapshotAsync(string, CancellationToken)"/> succeeds with one of them or an admin deletes the marker (by name); one
     /// Warning per process says so. A snapshot dated more than a day after now is never rotated out
     /// (<see cref="SnapshotRotation.FutureTolerance"/>).
     /// </remarks>
@@ -492,9 +503,9 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
 
             ReleaseIfNoneIsLeft(directory);
             var kept = WarnOfKeptSnapshots(directory);
-            SnapshotRotation.Rotate(directory, StoreName, ".json", keep, _logger, nowUtc: utc, keepNames: kept?.Names);
+            var deleted = SnapshotRotation.Rotate(directory, StoreName, ".json", keep, _logger, nowUtc: utc, keepNames: kept?.Names);
             Interlocked.Exchange(ref _lastSnapshotTicks, utc.Ticks);
-            _logger.LogDebug("Wrote the snapshot {Snapshot} of {File}", path, FilePath);
+            _logger.LogInformation("Wrote the snapshot {Snapshot} of {File}; rotation deleted {Deleted} older snapshots", Path.GetFileName(path), FilePath, deleted.Count);
             return path;
         }
         finally
@@ -502,6 +513,28 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
             _snapshotLock.Release();
         }
     }
+
+    /// <summary>
+    /// Takes a pre-operation snapshot before a risky operation, in the <c>pre-op</c> sub-folder of the store's own
+    /// <see cref="SnapshotDirectory"/> (<see cref="PreOpSnapshotAsync(string, string, CancellationToken)"/> has the rules).
+    /// </summary>
+    /// <param name="operation">One of <see cref="SnapshotOperations.All"/>.</param>
+    /// <param name="cancellationToken">Cancels waiting for another snapshot to finish.</param>
+    /// <returns>The new snapshot's path, or <c>null</c> when none was written.</returns>
+    public Task<string?> PreOpSnapshotAsync(string operation, CancellationToken cancellationToken)
+        => PreOpSnapshotAsync(SnapshotDirectory, operation, spare: null, cancellationToken);
+
+    /// <summary>
+    /// Takes a pre-operation snapshot (<see cref="PreOpSnapshotAsync(string, CancellationToken)"/>) and gives its file
+    /// name, the form an owner's <c>SnapshotBeforeAsync</c> answers and a report shows.
+    /// </summary>
+    /// <param name="operation">One of <see cref="SnapshotOperations.All"/>.</param>
+    /// <param name="cancellationToken">Cancels waiting for another snapshot to finish.</param>
+    /// <returns>The new snapshot's file name, or <c>null</c> when none was written (a read-only store).</returns>
+    public async Task<string?> PreOpSnapshotNameAsync(string operation, CancellationToken cancellationToken)
+        => await PreOpSnapshotAsync(operation, cancellationToken).ConfigureAwait(false) is { } path
+            ? Path.GetFileName(path)
+            : null;
 
     /// <summary>
     /// Takes a pre-operation snapshot before a risky operation:
@@ -517,6 +550,13 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     /// <returns>The new snapshot's path, or <c>null</c> when none was written.</returns>
     public Task<string?> PreOpSnapshotAsync(string directory, string operation, CancellationToken cancellationToken)
         => PreOpSnapshotAsync(directory, operation, spare: null, cancellationToken);
+
+    /// <summary>
+    /// Lists the snapshots in the store's own <see cref="SnapshotDirectory"/>, daily and pre-operation ones, newest
+    /// first, for <c>GET /&lt;Route&gt;/Admin/Snapshots</c>.
+    /// </summary>
+    /// <returns>The snapshots.</returns>
+    public IReadOnlyList<StoreSnapshotInfo> ListSnapshots() => ListSnapshots(SnapshotDirectory);
 
     /// <summary>
     /// Lists the store's snapshots in a folder, daily and pre-operation ones, newest first, for <c>GET
@@ -580,6 +620,16 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     }
 
     /// <summary>
+    /// <i>Restore snapshot</i> in the running server, from the store's own <see cref="SnapshotDirectory"/>
+    /// (<see cref="RestoreSnapshotAsync(string, string, CancellationToken)"/> has the rules and the errors).
+    /// </summary>
+    /// <param name="name">A daily or pre-operation snapshot's file name, as <see cref="ListSnapshots()"/> gives it.</param>
+    /// <param name="cancellationToken">Cancels waiting for the store.</param>
+    /// <returns>What was restored, the safety snapshot, and whether earlier snapshots are still kept.</returns>
+    public Task<SnapshotRestoreResult> RestoreSnapshotAsync(string name, CancellationToken cancellationToken)
+        => RestoreSnapshotAsync(SnapshotDirectory, name, cancellationToken);
+
+    /// <summary>
     /// <i>Restore snapshot</i> in the running server: replaces the document with a snapshot's,
     /// after a pre-operation snapshot of the current state, whose rotation never deletes the snapshot being restored. An
     /// older snapshot goes through the store's migrations first. When the snapshot is one of those kept since the data was
@@ -589,7 +639,7 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     /// The restore is recorded in <see cref="LastRestoreMarkerPath"/>. The plugin then runs its verify sweep, if it has one.
     /// </summary>
     /// <param name="directory">The snapshot folder.</param>
-    /// <param name="name">A daily or pre-operation snapshot's file name, as <see cref="ListSnapshots"/> gives it.</param>
+    /// <param name="name">A daily or pre-operation snapshot's file name, as <see cref="ListSnapshots()"/> gives it.</param>
     /// <param name="cancellationToken">Cancels waiting for the store.</param>
     /// <returns>What was restored, the safety snapshot, and whether earlier snapshots are still kept.</returns>
     /// <exception cref="PluginException">404 no snapshot of this store has that name; 409 the snapshot is from a newer
@@ -637,11 +687,21 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     }
 
     /// <summary>
-    /// Reads a snapshot's document as <see cref="RestoreSnapshotAsync"/> would restore it (an older one upgraded), without
+    /// Reads a snapshot in the store's own <see cref="SnapshotDirectory"/> as a restore would, without restoring it
+    /// (<see cref="ReadSnapshotAsync(string, string, CancellationToken)"/> has the errors).
+    /// </summary>
+    /// <param name="name">A daily or pre-operation snapshot's file name, as <see cref="ListSnapshots()"/> gives it.</param>
+    /// <param name="cancellationToken">Cancels reading.</param>
+    /// <returns>The document, at the current version.</returns>
+    public Task<TDoc> ReadSnapshotAsync(string name, CancellationToken cancellationToken)
+        => ReadSnapshotAsync(SnapshotDirectory, name, cancellationToken);
+
+    /// <summary>
+    /// Reads a snapshot's document as <see cref="RestoreSnapshotAsync(string, CancellationToken)"/> would restore it (an older one upgraded), without
     /// restoring it: for a dry run, or for a plugin's check of what a restore would change.
     /// </summary>
     /// <param name="directory">The snapshot folder.</param>
-    /// <param name="name">A daily or pre-operation snapshot's file name, as <see cref="ListSnapshots"/> gives it.</param>
+    /// <param name="name">A daily or pre-operation snapshot's file name, as <see cref="ListSnapshots()"/> gives it.</param>
     /// <param name="cancellationToken">Cancels reading.</param>
     /// <returns>The document, at the current version.</returns>
     /// <exception cref="PluginException">404 no snapshot of this store has that name; 409 the snapshot is from a newer
@@ -651,6 +711,18 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
         ArgumentException.ThrowIfNullOrEmpty(directory);
         return (await ReadSnapshotFileAsync(directory, name, cancellationToken).ConfigureAwait(false)).Document;
     }
+
+    /// <summary>
+    /// An admin's way out of missing or unreadable data, with the snapshots of the store's own
+    /// <see cref="SnapshotDirectory"/> (<see cref="RecoverAsync(string, string, bool, CancellationToken)"/> has the
+    /// rules and the errors).
+    /// </summary>
+    /// <param name="snapshotName">A daily or pre-operation snapshot's file name, as <see cref="ListSnapshots()"/> gives it; <c>null</c> to start empty.</param>
+    /// <param name="startEmpty">Start empty instead of restoring a snapshot.</param>
+    /// <param name="cancellationToken">Cancels waiting for the store.</param>
+    /// <returns>What was restored, or that the data started empty, and what was moved aside.</returns>
+    public Task<StoreRecoveryResult> RecoverAsync(string? snapshotName, bool startEmpty, CancellationToken cancellationToken)
+        => RecoverAsync(SnapshotDirectory, snapshotName, startEmpty, cancellationToken);
 
     /// <summary>
     /// An admin's way out of <see cref="StoreStatus.ReadOnlyDataMissing"/> and
@@ -667,7 +739,7 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
     /// says what was done. The plugin then runs its verify sweep, if it has one.
     /// </summary>
     /// <param name="directory">The snapshot folder (<see cref="SnapshotDirectory"/>).</param>
-    /// <param name="snapshotName">A daily or pre-operation snapshot's file name, as <see cref="ListSnapshots"/> gives it; <c>null</c> to start empty.</param>
+    /// <param name="snapshotName">A daily or pre-operation snapshot's file name, as <see cref="ListSnapshots()"/> gives it; <c>null</c> to start empty.</param>
     /// <param name="startEmpty">Start empty instead of restoring a snapshot.</param>
     /// <param name="cancellationToken">Cancels waiting for the store.</param>
     /// <returns>What was restored, or that the data started empty, and what was moved aside.</returns>
@@ -1040,1390 +1112,6 @@ internal sealed class JsonDocumentStore<TDoc> : IDisposable
                 : string.Create(CultureInfo.InvariantCulture, $"it can't be read at schema {CurrentVersion}");
             _logger.LogWarning(ex, "{Source} for {File} couldn't be read: {What}", source, FilePath, what);
             throw new PluginException(unreadable, source + " couldn't be read: " + what + " (" + ex.Message + ")", ex);
-        }
-    }
-
-    // A pre-operation snapshot whose rotation never deletes the snapshot named spare (the one being restored).
-    private async Task<string?> PreOpSnapshotAsync(string directory, string operation, string? spare, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(directory);
-        SnapshotOperations.Require(operation);
-
-        var state = EnsureLoaded();
-        if (state.IsReadOnly)
-        {
-            _logger.LogDebug("Skipped the {Operation} snapshot of {File}: the store is read-only ({Status})", operation, FilePath, state.Status);
-            return null;
-        }
-
-        WarnUnlessSnapshotDirectory(directory);
-        await _snapshotLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var utc = _timeProvider.GetUtcNow().UtcDateTime;
-            var path = await WriteSnapshotFileAsync(
-                SnapshotRotation.PreOpDirectory(directory),
-                SnapshotRotation.NewPreOpPath(directory, StoreName, operation, ".json", utc)).ConfigureAwait(false);
-            SnapshotRotation.RotatePreOp(directory, StoreName, ".json", SnapshotOperations.ToKeep, _logger, spare, nowUtc: utc, keepNames: WarnOfKeptSnapshots(directory)?.Names);
-            _logger.LogInformation("Wrote the snapshot {Snapshot} of {File} before {Operation}", Path.GetFileName(path), FilePath, operation);
-            return path;
-        }
-        finally
-        {
-            _snapshotLock.Release();
-        }
-    }
-
-    // The kept snapshots for a rotation, daily or pre-operation, with one Warning per process (until a restore releases
-    // them) while there are any, so kept snapshots never pile up unmentioned.
-    private KeptSnapshots<StoreStatus>? WarnOfKeptSnapshots(string directory)
-    {
-        EnsureLoaded();
-        var kept = _kept;
-        if (kept is not null && Interlocked.Exchange(ref _keptSnapshotsLogged, 1) == 0)
-        {
-            _logger.LogWarning(
-                "{File} started empty, or was restored from a snapshot or its backup, after its data was missing or unreadable; the earlier snapshots in {Directory}, daily and pre-operation (the {Count} there were on {SinceUtc} UTC), are kept until one of them is restored or {Marker} is deleted",
-                FilePath,
-                directory,
-                kept.Names.Count,
-                kept.SinceUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                Path.GetFileName(KeepSnapshotsMarkerPath));
-        }
-
-        return kept;
-    }
-
-    // At the daily snapshot, just after it was written (so the folder is there and lists): a marker none of whose
-    // snapshots is in the folder any more (deleted by hand, or rotated out by an earlier version after a downgrade)
-    // keeps nothing, so it is released, with an Information, rather than kept for good with its Warning and its
-    // Diagnostics line (since Bookmarks 1.2.1; until then it stayed until a restore of one of them or an admin deleted
-    // it, which the SQLite database still follows). A kept snapshot put back after that rotates as any.
-    private void ReleaseIfNoneIsLeft(string directory)
-    {
-        EnsureLoaded();
-        var kept = _kept;
-        if (kept is null || !IsSnapshotDirectory(directory))
-        {
-            return;
-        }
-
-        var there = SnapshotRotation.List(directory, StoreName, ".json").Concat(SnapshotRotation.ListPreOp(directory, StoreName, ".json"));
-        if (there.Any(kept.Keeps))
-        {
-            return;
-        }
-
-        lock (_loadLock)
-        {
-            if (!ReferenceEquals(_kept, kept))
-            {
-                return;
-            }
-
-            _logger.LogInformation(
-                "None of the {Count} snapshots of {File} kept since {SinceUtc} UTC is in {Directory} any more; {Marker} is deleted and the snapshots rotate as usual",
-                kept.Names.Count,
-                FilePath,
-                kept.SinceUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                directory,
-                Path.GetFileName(KeepSnapshotsMarkerPath));
-            ReleaseKeptSnapshots(restored: false);
-        }
-    }
-
-    // Whether a folder is SnapshotDirectory, the one the kept snapshots' names are of.
-    private bool IsSnapshotDirectory(string directory)
-        => string.Equals(
-            Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)),
-            Path.TrimEndingDirectorySeparator(SnapshotDirectory),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-
-    // The restore at load looks only in SnapshotDirectory: say once if a plugin writes its snapshots somewhere else.
-    private void WarnUnlessSnapshotDirectory(string directory)
-    {
-        if (!IsSnapshotDirectory(directory)
-            && Interlocked.Exchange(ref _otherSnapshotDirectoryLogged, 1) == 0)
-        {
-            _logger.LogWarning(
-                "Snapshots of {File} are written to {Directory}, but the store restores from {SnapshotDirectory} when its file is missing; give the store the folder its snapshots go to",
-                FilePath,
-                directory,
-                SnapshotDirectory);
-        }
-    }
-
-    // Writes the current document to path through a .tmp file; directory is created first.
-    private async Task<string> WriteSnapshotFileAsync(string directory, string path)
-    {
-        Directory.CreateDirectory(directory);
-        var temp = path + ".tmp";
-        try
-        {
-            var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, WriteBufferSize, FileOptions.Asynchronous);
-            await using (stream.ConfigureAwait(false))
-            {
-                await JsonSerializer.SerializeAsync(stream, EnsureLoaded().Document, SerializerOptions, CancellationToken.None).ConfigureAwait(false);
-#pragma warning disable CA1849 // FlushAsync can't force the write through to disk.
-                stream.Flush(flushToDisk: true);
-#pragma warning restore CA1849
-            }
-
-            File.Move(temp, path);
-            return path;
-        }
-        catch
-        {
-            TryDelete(temp);
-            throw;
-        }
-    }
-
-    // Runs under _loadLock, once a load succeeded: reads the .keep-snapshots marker, and writes it when the store started
-    // empty now, was restored from a snapshot, or from a .bak older than a snapshot holding other data (KeepEverySnapshot).
-    // moved: this load (or an attempt of it that failed) moved a file aside. A new incident records the snapshots there are
-    // then, the earlier kept ones among them; a store still empty after a restart with nothing moved keeps the first record.
-    private void UpdateKeepSnapshotsMarker(LoadedState state, bool moved)
-    {
-        var existing = ReadKeepSnapshotsMarker();
-        var incident = state.Status == StoreStatus.RestoredFromSnapshot
-            || (state.Status == StoreStatus.RecoveredEmpty && (existing is null || moved))
-            || state.KeepsSnapshots;
-        if (!incident)
-        {
-            _kept = existing;
-            return;
-        }
-
-        KeepEverySnapshot(_timeProvider.GetUtcNow().UtcDateTime, state.Message, state.Status, existing);
-    }
-
-    // Runs under _loadLock: every snapshot there is now, daily and pre-operation, is kept from now on, by name (a
-    // snapshot taken after this, while the clock is behind, is dated before any time that covers the ones there are, so
-    // a time can't tell them apart). The marker also holds the later of now and the newest snapshot's time plus a
-    // second, never moved back, which Bookmarks 1.1 reads as "every snapshot dated before it". With no snapshot at all
-    // there is nothing to keep, and no marker. Returns that time, or null.
-    private DateTime? KeepEverySnapshot(DateTime now, string? reason, StoreStatus incident, KeptSnapshots<StoreStatus>? existing)
-    {
-        var snapshots = SnapshotRotation.List(SnapshotDirectory, StoreName, ".json").Concat(SnapshotRotation.ListPreOp(SnapshotDirectory, StoreName, ".json")).ToList();
-        var kept = KeepSnapshotsMarker.Record(snapshots, now, incident, existing);
-        if (kept is null)
-        {
-            ReleaseKeptSnapshots(restored: false);
-            return null;
-        }
-
-        _kept = kept;
-        Interlocked.Exchange(ref _keptSnapshotsLogged, 0);
-        if (KeepSnapshotsMarker.Write(KeepSnapshotsMarkerPath, kept, reason, SerializerOptions, _logger, FilePath))
-        {
-            _logger.LogInformation("Recorded in {Marker} that the {Count} snapshots of {File} there are now are to be kept", KeepSnapshotsMarkerPath, kept.Names.Count, FilePath);
-        }
-
-        return kept.BeforeUtc;
-    }
-
-    // The marker's kept snapshots, or null when there is none (KeepSnapshotsMarker.Read, shared with the SQLite
-    // database): the names; Bookmarks 1.1's {KeepSnapshotsBeforeUtc, Reason} and 1.2's first {KeepSnapshotsBeforeUtc,
-    // SinceUtc, Reason} recorded by name once, only one of them dated before the incident releasing them; a marker that
-    // can't be read left as it is and still protecting, by its own time, in this process.
-    private KeptSnapshots<StoreStatus>? ReadKeepSnapshotsMarker()
-        => KeepSnapshotsMarker.Read<StoreStatus>(KeepSnapshotsMarkerPath, FilePath, NamesDatedBefore, SerializerOptions, _logger, _timeProvider);
-
-    // The names of the snapshots there are, daily and pre-operation, dated before a time.
-    private HashSet<string> NamesDatedBefore(DateTime utc)
-        => SnapshotRotation.List(SnapshotDirectory, StoreName, ".json")
-            .Concat(SnapshotRotation.ListPreOp(SnapshotDirectory, StoreName, ".json"))
-            .Where(s => SnapshotRotation.IsBefore(s, utc))
-            .Select(s => s.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-    // Records the snapshot just restored (by an admin, or at load), so a later restore at load tries the snapshots taken
-    // since then first, then this one, before the rest (RecoveryCandidates).
-    private void RememberRestore(StoreSnapshot snapshot)
-    {
-        try
-        {
-            var marker = new JsonObject
-            {
-                ["Snapshot"] = snapshot.Name,
-                ["RestoredUtc"] = _timeProvider.GetUtcNow().UtcDateTime
-            };
-            File.WriteAllText(LastRestoreMarkerPath, marker.ToJsonString(SerializerOptions));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogWarning(ex, "Could not write {Marker}", LastRestoreMarkerPath);
-        }
-    }
-
-    private (string Name, DateTime Utc)? ReadLastRestore()
-    {
-        try
-        {
-            if (File.Exists(LastRestoreMarkerPath)
-                && JsonNode.Parse(File.ReadAllBytes(LastRestoreMarkerPath)) is JsonObject marker
-                && marker["Snapshot"] is JsonValue name
-                && name.TryGetValue<string>(out var snapshot)
-                && !string.IsNullOrWhiteSpace(snapshot)
-                && marker["RestoredUtc"] is JsonValue value
-                && value.TryGetValue<DateTime>(out var utc))
-            {
-                return (snapshot, utc.Kind == DateTimeKind.Utc ? utc : utc.ToUniversalTime());
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            _logger.LogWarning(ex, "Could not read {Marker}; the snapshots are tried newest first", LastRestoreMarkerPath);
-        }
-
-        return null;
-    }
-
-    // The snapshots a restore at load tries, daily and pre-operation ones, newest first; but after a restore, the ones
-    // taken since come first, then the restored one, then the rest: the "restore" pre-operation snapshot taken just
-    // before a restore holds the state that was replaced (the SQLite database's order). Snapshots whose names are dated
-    // more than SnapshotRotation.FutureTolerance after now come last, in the same order (future): the clock was wrong
-    // when they were taken, or is wrong now, so their names say nothing about how new their data is.
-    private List<StoreSnapshot> RecoveryCandidates(DateTime nowUtc, out List<StoreSnapshot> future)
-    {
-        var all = SnapshotRotation.List(SnapshotDirectory, StoreName, ".json")
-            .Concat(SnapshotRotation.ListPreOp(SnapshotDirectory, StoreName, ".json"))
-            .OrderByDescending(s => s.Utc)
-            .ThenByDescending(s => s.Sequence)
-            .ToList();
-        if (all.Count > 0 && ReadLastRestore() is { } last)
-        {
-            var second = new DateTime(last.Utc.Ticks - (last.Utc.Ticks % TimeSpan.TicksPerSecond), DateTimeKind.Utc);
-            all = all.Where(s => s.Utc > second)
-                .Concat(all.Where(s => string.Equals(s.Name, last.Name, StringComparison.OrdinalIgnoreCase)))
-                .Concat(all)
-                .Distinct()
-                .ToList();
-        }
-
-        future = all.Where(s => SnapshotRotation.IsFutureDated(s, nowUtc)).ToList();
-        return future.Count == 0 ? all : all.Where(s => !SnapshotRotation.IsFutureDated(s, nowUtc)).Concat(future).ToList();
-    }
-
-    // Runs under _loadLock, when neither the file nor its .bak gave the data (as for the SQLite database): deleted by
-    // hand, a manual restore half done, a backup of snapshots/ alone put back, or a file that can't be read. Reads
-    // only. reason says what happened. The first snapshot that reads and holds data (RecoveryCandidates' order) is
-    // chosen, its document upgraded to the current version. Snapshots of the empty document, or with no bytes or white
-    // space only, hold no data, so a fresh install that took snapshots before its first write still starts empty. Those
-    // that may hold data but can't be used (a newer schema, unreadable, no permission to read them) are Unusable. A
-    // snapshot that can't be read just now (in use) throws SnapshotUnavailableException: nothing is decided, Load
-    // answers 503, and the next use tries again.
-    private SnapshotChoice ChooseSnapshot(string reason)
-    {
-        var candidates = RecoveryCandidates(_timeProvider.GetUtcNow().UtcDateTime, out var future);
-        var passed = new List<string>();
-        var unusable = new List<string>();
-        var noData = new List<string>();
-        if (candidates.Count == 0)
-        {
-            return new SnapshotChoice(null, null, 0, passed, unusable, noData, future, 0);
-        }
-
-        var empty = JsonSerializer.SerializeToNode(CreateEmpty(), SerializerOptions);
-        foreach (var candidate in candidates)
-        {
-            byte[] bytes;
-            try
-            {
-                bytes = File.ReadAllBytes(candidate.Path);
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                // Deleted since it was listed.
-                continue;
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                // No permission to read it: unlike a lock, trying again at every use won't change that, so it is passed
-                // over like a snapshot that can't be read, and named in the banner.
-                _logger.LogWarning(ex, "Could not read the snapshot {Snapshot} of {File}: no permission to read it, so it is passed over", candidate.Path, FilePath);
-                unusable.Add(candidate.Name + " (no permission to read it)");
-                passed.Add(unusable[^1]);
-                continue;
-            }
-            catch (IOException ex)
-            {
-                // In use just now (a backup or another program has it open): never a reason to fall back to an older
-                // snapshot, or to nothing.
-                throw new SnapshotUnavailableException(candidate, reason, ex);
-            }
-
-            // No bytes, or white space only: as good as no snapshot.
-            if (IsBlank(bytes))
-            {
-                noData.Add(candidate.Name);
-                passed.Add(candidate.Name + " (holds no data)");
-                continue;
-            }
-
-            var utf8 = JsonStoreFormat.SkipByteOrderMark(bytes);
-            int version;
-            TDoc document;
-            try
-            {
-                version = JsonStoreFormat.ReadVersion(utf8) ?? 1;
-                if (version > CurrentVersion)
-                {
-                    unusable.Add(string.Create(CultureInfo.InvariantCulture, $"{candidate.Name} (schema {version}, from a newer plugin version)"));
-                    passed.Add(unusable[^1]);
-                    continue;
-                }
-
-                document = Upgrade(ParseObject(utf8), version, PluginErrorKind.Conflict, "The snapshot " + candidate.Name);
-            }
-            catch (Exception ex) when (ex is JsonException or PluginException)
-            {
-                _logger.LogDebug(ex, "The snapshot {Snapshot} of {File} can't be restored", candidate.Name, FilePath);
-                unusable.Add(candidate.Name + " (can't be read)");
-                passed.Add(unusable[^1]);
-                continue;
-            }
-
-            if (JsonNode.DeepEquals(JsonSerializer.SerializeToNode(document, SerializerOptions), empty))
-            {
-                noData.Add(candidate.Name);
-                passed.Add(candidate.Name + " (holds no data)");
-                continue;
-            }
-
-            return new SnapshotChoice(candidate, document, version, passed, unusable, noData, future, candidates.Count);
-        }
-
-        return new SnapshotChoice(null, null, 0, passed, unusable, noData, future, candidates.Count);
-    }
-
-    // ReadOnlyDataMissing: the file was missing or empty with no usable .bak, and snapshots that may hold the data exist but
-    // none can be used. Nothing is written, and no snapshot is touched.
-    private LoadedState DataMissing(string reason, SnapshotChoice choice)
-    {
-        var names = string.Join(", ", choice.Unusable);
-        _logger.LogError(
-            "{File}: {Reason}. Its snapshots may hold the data, but none of them could be restored ({Snapshots}); nothing was written and the data is read-only until {WayOut}",
-            FilePath,
-            reason,
-            names,
-            _recoveryPage ? "an admin restores a snapshot or starts empty, or a readable copy is put back and the server restarted" : "a readable copy is put back with the server stopped");
-        return new LoadedState(
-            CreateEmpty(),
-            StoreStatus.ReadOnlyDataMissing,
-            null,
-            null,
-            reason + ". Its snapshots may hold the data, but none of them could be restored: " + names + ". Nothing can be changed, and the snapshots are left as they are." + FutureNote(choice.Future)
-                + (_recoveryPage ? " To go on, restore a snapshot that can be read (put one back in " + SnapshotDirectory + " first if you have one), or start empty, on the plugin's settings page; or stop" : " To go on, stop")
-                + " the server, copy the snapshot you want over " + Path.GetFileName(FilePath)
-                + " (or put back another readable copy of it), or install the plugin version that wrote them, and start the server again.",
-            reason: reason);
-    }
-
-    // ReadOnlyDataUnreadable: the file, or the .bak beside a missing or empty file, holds something unreadable, and no
-    // readable .bak or snapshot that holds data could take its place. The data may be in what couldn't be read, so the store
-    // never starts empty on its own (the SQLite database's rule): what couldn't be read is left in place, nothing is
-    // written, and no snapshot is touched, so the next start finds the same (it would find the file missing, and start
-    // empty, had it been moved aside).
-    private LoadedState DataUnreadable(string reason, Slot file, Slot backup, SnapshotChoice choice)
-    {
-        var snapshots = choice.Count == 0 ? "There is no snapshot of it."
-            : choice.Unusable.Count > 0 ? "Its snapshots may hold the data, but none of them could be restored: " + string.Join(", ", choice.Unusable) + "."
-            : "None of its snapshots holds any data: " + string.Join(", ", choice.NoData) + ".";
-        var left = file.InPlace && backup.InPlace ? " the data file and its backup are left as they are"
-            : file.InPlace ? " the data file is left as it is"
-            : " its backup is left as it is";
-        var name = Path.GetFileName(FilePath);
-        var wayOut = !_recoveryPage
-            ? " To go on, stop the server, put a readable copy of " + name + " back (or move what couldn't be read aside, to start empty), and start the server again."
-            : (choice.Count == 0 ? " To go on, start empty on the plugin's settings page" : " To go on, restore one of the snapshots, or start empty, on the plugin's settings page")
-                + " (what couldn't be read is then kept as " + name + ".corrupt-<time>); or stop the server, put a readable copy of " + name + " back, and start the server again.";
-        _logger.LogError(
-            file.Error ?? backup.Error,
-            "{File}: {Reason}. {Snapshots} Nothing was changed, and the data is read-only until {WayOut}",
-            FilePath,
-            reason,
-            snapshots,
-            !_recoveryPage ? "a readable copy is put back, or what couldn't be read is moved aside, with the server stopped"
-                : choice.Count == 0 ? "an admin starts empty, or a readable copy is put back and the server restarted"
-                : "an admin restores a snapshot or starts empty, or a readable copy is put back and the server restarted");
-        return new LoadedState(
-            CreateEmpty(),
-            StoreStatus.ReadOnlyDataUnreadable,
-            null,
-            null,
-            reason + ". " + snapshots + " Nothing was changed:" + left + ", and the data is read-only." + FutureNote(choice.Future) + wayOut,
-            reason: reason);
-    }
-
-    // " Dated later than now (...), so tried last: a, b." for a read-only banner, or nothing.
-    private static string FutureNote(List<StoreSnapshot> future)
-        => future.Count == 0 ? string.Empty : " Dated later than now (the clock is wrong now, or was when they were taken), so tried last: " + string.Join(", ", future.Select(s => s.Name)) + ".";
-
-    // The same for a restore's banner: if the clock is wrong now (it moved back), they may be newer than the one restored.
-    private static string RestoredFutureNote(List<StoreSnapshot> future)
-        => future.Count == 0 ? string.Empty
-            : " Dated later than now, so tried last: " + string.Join(", ", future.Select(s => s.Name)) + ". If the clock is wrong now rather than when they were taken, they may hold newer data than the snapshot restored: they are kept too, so restore the one you want on the plugin's settings page.";
-
-    private LoadedState RestoredAtLoad(SnapshotChoice choice, string reason)
-    {
-        var snapshot = choice.Snapshot!;
-        var version = choice.Version;
-        var document = AfterRestoreAtLoad(choice.Document!, snapshot);
-        try
-        {
-            // Saved at once, as an upgrade is. If that fails, the restored data is still served, the next write saves it,
-            // and a restart before then restores it again.
-            Commit(document);
-        }
-        catch (PluginException)
-        {
-            // Commit logged the failure.
-        }
-
-        RememberRestore(snapshot);
-        _logger.LogWarning(
-            "Restored {File} from the snapshot {Snapshot} taken {SnapshotUtc} UTC (schema {Version}): {Reason}. Changes made after the snapshot are missing; the earlier snapshots, daily and pre-operation, are kept until one of them is restored or {Marker} is deleted",
-            FilePath,
-            snapshot.Name,
-            snapshot.Utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-            version,
-            reason,
-            Path.GetFileName(KeepSnapshotsMarkerPath));
-        var message = string.Create(
-            CultureInfo.InvariantCulture,
-            $"{reason}, so the data was restored from the snapshot {snapshot.Name} taken {snapshot.Utc:yyyy-MM-dd HH:mm} UTC; changes made after it are missing. The earlier snapshots, daily and pre-operation, are kept until you restore one of them (or delete {Path.GetFileName(KeepSnapshotsMarkerPath)}).");
-        if (choice.Passed.Count > 0)
-        {
-            message += " Passed over first: " + string.Join(", ", choice.Passed) + ".";
-        }
-
-        return new LoadedState(document, StoreStatus.RestoredFromSnapshot, version, version < CurrentVersion ? version : null, message + RestoredFutureNote(choice.Future));
-    }
-
-    // An admin's chosen snapshot (RecoverAsync), read and checked: 404 gone, 409 unusable, 503 in use just now.
-    private (int Version, TDoc Document) ReadForRecovery(StoreSnapshot snapshot)
-    {
-        byte[] bytes;
-        try
-        {
-            bytes = File.ReadAllBytes(snapshot.Path);
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            throw PluginException.NotFound("No snapshot of this data has that name.");
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            _logger.LogWarning(ex, "Could not read the snapshot {Snapshot} to restore {File}: no permission to read it", snapshot.Path, FilePath);
-            throw PluginException.Conflict("The snapshot " + snapshot.Name + " can't be restored: the server has no permission to read it.");
-        }
-        catch (IOException ex)
-        {
-            _logger.LogWarning(ex, "Could not read the snapshot {Snapshot} to restore {File} just now", snapshot.Path, FilePath);
-            throw new PluginException(PluginErrorKind.Unavailable, "The snapshot " + snapshot.Name + " couldn't be read just now; try again in a moment. The server log has the details.", ex);
-        }
-
-        if (IsBlank(bytes))
-        {
-            throw PluginException.Conflict("The snapshot " + snapshot.Name + " holds no data. To start over, start empty instead.");
-        }
-
-        try
-        {
-            var utf8 = JsonStoreFormat.SkipByteOrderMark(bytes);
-            var version = JsonStoreFormat.ReadVersion(utf8) ?? 1;
-            return (version, Upgrade(ParseObject(utf8), version, PluginErrorKind.Conflict, "The snapshot " + snapshot.Name));
-        }
-        catch (JsonException ex)
-        {
-            throw PluginException.Conflict("The snapshot " + snapshot.Name + " couldn't be read: " + ex.Message);
-        }
-    }
-
-    // A snapshot read and upgraded to the current version, as a restore takes it.
-    private async Task<(StoreSnapshot Snapshot, int Version, TDoc Document)> ReadSnapshotFileAsync(string directory, string name, CancellationToken cancellationToken)
-    {
-        var snapshot = FindSnapshot(directory, name);
-
-        byte[] bytes;
-        try
-        {
-            bytes = await File.ReadAllBytesAsync(snapshot.Path, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogError(ex, "Could not read the snapshot {Snapshot}", snapshot.Path);
-            throw new PluginException(PluginErrorKind.Unavailable, "The snapshot couldn't be read. The server log has the details.", ex);
-        }
-
-        try
-        {
-            var utf8 = JsonStoreFormat.SkipByteOrderMark(bytes);
-            var version = JsonStoreFormat.ReadVersion(utf8) ?? 1;
-            return (snapshot, version, Upgrade(ParseObject(utf8), version, PluginErrorKind.Conflict, "The snapshot " + snapshot.Name));
-        }
-        catch (JsonException ex)
-        {
-            throw PluginException.Conflict("The snapshot " + snapshot.Name + " couldn't be read: " + ex.Message);
-        }
-    }
-
-    // A daily or pre-operation snapshot of this store by its file name (any case), or 404; anything else, a path included,
-    // isn't one.
-    private StoreSnapshot FindSnapshot(string directory, string? name)
-        => SnapshotRotation.List(directory, StoreName, ".json")
-            .Concat(SnapshotRotation.ListPreOp(directory, StoreName, ".json"))
-            .FirstOrDefault(s => string.Equals(s.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase))
-            ?? throw PluginException.NotFound("No snapshot of this data has that name.");
-
-    // Runs under _loadLock, for an admin's recovery, before anything is moved: the status says what was found at load,
-    // so the file and its .bak are read again. One that reads now (a readable copy put back while the server runs, at
-    // any schema version) is refused with 409: the recovery would move it aside as unreadable and start empty or
-    // restore an older snapshot over it. A restart loads it the usual way, the .bak and version rules included, which
-    // loading it here would have to repeat. One that can't be opened just now isn't refused: moving it fails the same
-    // way, and the recovery answers 503 with nothing changed.
-    private void ThrowIfReadableFileInPlace()
-    {
-        foreach (var path in new[] { FilePath, _backupPath })
-        {
-            byte[] bytes;
-            try
-            {
-                if (!File.Exists(path))
-                {
-                    continue;
-                }
-
-                bytes = File.ReadAllBytes(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                _logger.LogDebug(ex, "Could not read {Path} again before an admin's recovery of {File}", path, FilePath);
-                continue;
-            }
-
-            if (IsBlank(bytes) || Parse(bytes).Error is not null)
-            {
-                continue;
-            }
-
-            _logger.LogWarning(
-                "An admin's recovery of {File} was refused: {Path} can be read now (put back while the server runs?), so nothing was moved; restart the server to use it",
-                FilePath,
-                path);
-            throw PluginException.Conflict(StoreMessages.ReadableFileInPlace(Path.GetFileName(path)));
-        }
-    }
-
-    // Runs under _loadLock, for an admin's recovery: the document is written to .tmp and flushed, whatever is where the file
-    // and its .bak belong is moved aside as <file>.corrupt-<ts> (never overwritten), and only then is the .tmp put in place.
-    // A failure puts back what was moved and throws the 503 of a failed write: nothing changed. Returns the new names.
-    private List<string> CommitRecovery(TDoc document)
-    {
-        var moved = new List<(string From, string To)>();
-        try
-        {
-            CreateDirectory();
-            using (var stream = new FileStream(_tempPath, FileMode.Create, FileAccess.Write, FileShare.None, WriteBufferSize))
-            {
-                JsonSerializer.Serialize(stream, document, SerializerOptions);
-                stream.Flush(flushToDisk: true);
-            }
-
-            foreach (var path in new[] { FilePath, _backupPath })
-            {
-                if (File.Exists(path))
-                {
-                    moved.Add((path, MoveAside(path)));
-                }
-            }
-
-            File.Move(_tempPath, FilePath);
-            return moved.Select(m => m.To).ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            for (var i = moved.Count - 1; i >= 0; i--)
-            {
-                try
-                {
-                    File.Move(moved[i].To, moved[i].From);
-                }
-                catch (Exception back) when (back is IOException or UnauthorizedAccessException)
-                {
-                    _logger.LogError(back, "Could not move {Moved} back to {Path} after the recovery failed", moved[i].To, moved[i].From);
-                }
-            }
-
-            throw WriteFailed(ex);
-        }
-        catch
-        {
-            TryDelete(_tempPath);
-            throw;
-        }
-    }
-
-    // The plugin's afterRestoreAtLoad step on the restored document; a step that fails leaves it as it was, with an Error.
-    private TDoc AfterRestoreAtLoad(TDoc document, StoreSnapshot snapshot)
-    {
-        if (_afterRestoreAtLoad is null)
-        {
-            return document;
-        }
-
-        try
-        {
-            var after = _afterRestoreAtLoad(document);
-            if (after is not null && after.Version == CurrentVersion)
-            {
-                return after;
-            }
-
-            _logger.LogError(
-                "The plugin's step after restoring {File} from {Snapshot} at load returned {What}; the restored data is saved as it is",
-                FilePath,
-                snapshot.Name,
-                after is null ? "no document" : string.Create(CultureInfo.InvariantCulture, $"a document at version {after.Version}"));
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            _logger.LogError(ex, "The plugin's step after restoring {File} from {Snapshot} at load failed; the restored data is saved as it is", FilePath, snapshot.Name);
-        }
-
-        return document;
-    }
-
-    // After a restore of a kept snapshot (restored): the data is back, the kept snapshots rotate normally again. Else an
-    // incident with no snapshot at all: there is nothing to keep.
-    private void ReleaseKeptSnapshots(bool restored = true)
-    {
-        if (Interlocked.Exchange(ref _kept, null) is null && !File.Exists(KeepSnapshotsMarkerPath))
-        {
-            return;
-        }
-
-        try
-        {
-            File.Delete(KeepSnapshotsMarkerPath);
-            Interlocked.Exchange(ref _keptSnapshotsLogged, 0);
-            if (restored)
-            {
-                _logger.LogInformation("A snapshot of {File} was restored; its earlier snapshots rotate normally again", FilePath);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogWarning(ex, "Could not delete {Marker}; the earlier snapshots stay protected after a restart", KeepSnapshotsMarkerPath);
-        }
-    }
-
-    private LoadedState EnsureLoaded()
-    {
-        var state = _state;
-        if (state is not null)
-        {
-            return state;
-        }
-
-        lock (_loadLock)
-        {
-            return _state ??= Load();
-        }
-    }
-
-    private TDoc CreateEmpty()
-    {
-        var empty = _createEmpty() ?? throw new InvalidOperationException("The store's empty-document factory returned null.");
-        if (empty.Version != CurrentVersion)
-        {
-            throw new InvalidOperationException(
-                $"The store's empty document is at version {empty.Version}; this store writes version {CurrentVersion}.");
-        }
-
-        return empty;
-    }
-
-    private string Timestamp() => _timeProvider.GetUtcNow().UtcDateTime.ToString(FileTimestampFormat, CultureInfo.InvariantCulture);
-
-    // Runs under _loadLock.
-    private LoadedState Load()
-    {
-        LoadedState state;
-        try
-        {
-            state = LoadFromDisk();
-            UpdateKeepSnapshotsMarker(state, moved: _movedFile is not null || _movedBackup is not null);
-        }
-        catch (SnapshotUnavailableException ex)
-        {
-            // The file is missing (or was empty) and the snapshot to restore is in use just now: nothing is restored,
-            // and the next use tries again. As below, only the first failure is an Error, naming the snapshot, not the
-            // missing file; the 503 names the snapshot's file only.
-            if (_readFailureLogged)
-            {
-                _logger.LogDebug(ex.Inner, "Still could not read the snapshot {Snapshot} of {File}", ex.Snapshot.Path, FilePath);
-            }
-            else
-            {
-                _readFailureLogged = true;
-                _logger.LogError(
-                    ex.Inner,
-                    "{File}: {Reason}, and its snapshot {Snapshot} couldn't be read just now; nothing was restored, and the data is unavailable until it can be read (the next use tries again)",
-                    FilePath,
-                    ex.Reason,
-                    ex.Snapshot.Path);
-            }
-
-            throw new PluginException(PluginErrorKind.Unavailable, StoreMessages.SnapshotReadFailed(ex.Snapshot.Name), ex.Inner);
-        }
-        catch (LoadStepFailedException ex)
-        {
-            // A step of putting the data back failed: moving what couldn't be read aside, or writing the copy kept
-            // before an upgrade. What this attempt had moved is back in place (LoadFromDisk), and the next use tries
-            // again; logged as above, worded for what failed.
-            if (_readFailureLogged)
-            {
-                _logger.LogDebug(ex.InnerException, "Still could not load {File}: {What}", FilePath, ex.What);
-            }
-            else
-            {
-                _readFailureLogged = true;
-                _logger.LogError(ex.InnerException, "{File}: {What}; the data is unavailable until that works (the next use tries again)", FilePath, ex.What);
-            }
-
-            throw new PluginException(PluginErrorKind.Unavailable, ex.Message, ex.InnerException);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Not corruption: nothing is moved or replaced, and the next use tries again. Any signed-in user's request
-            // can cause that retry, so only the first failure is an Error; the rest are Debug until a load succeeds.
-            if (_readFailureLogged)
-            {
-                _logger.LogDebug(ex, "Still could not read {File}", FilePath);
-            }
-            else
-            {
-                _readFailureLogged = true;
-                _logger.LogError(ex, "Could not read {File}; the data is unavailable until it can be read", FilePath);
-            }
-
-            throw new PluginException(PluginErrorKind.Unavailable, StoreMessages.ReadFailed, ex);
-        }
-
-        _movedFile = null;
-        _movedBackup = null;
-        if (_readFailureLogged)
-        {
-            _readFailureLogged = false;
-            _logger.LogInformation("{File} could be read again", FilePath);
-        }
-
-        return state;
-    }
-
-    // Runs under _loadLock: the file, else its .bak, else the snapshots (the class's remarks; the kit's README has the table of
-    // every case).
-    private LoadedState LoadFromDisk()
-    {
-        var file = Slot.Missing;
-        if (File.Exists(FilePath))
-        {
-            var bytes = File.ReadAllBytes(FilePath);
-            if (IsBlank(bytes))
-            {
-                // No data: moved aside all the same (so a restore never turns it into the .bak), then as good as missing.
-                file = _movedFile = new Slot(Found.Blank, MoveAsideOrFail(isBackup: false));
-                _logger.LogWarning("{File} was empty; moved it to {CorruptFile}", FilePath, file.MovedTo);
-            }
-            else
-            {
-                var parsed = Parse(bytes);
-                if (parsed.Error is null)
-                {
-                    return Use(FilePath, bytes, parsed, recovery: null);
-                }
-
-                // Left in place until something takes its place (below).
-                file = new Slot(Found.Unreadable, Error: parsed.Error);
-            }
-        }
-        else if (_movedFile is { } earlier)
-        {
-            // An earlier attempt of this load moved it aside and then failed: say what it was.
-            file = earlier;
-        }
-
-        var backup = Slot.Missing;
-        if (File.Exists(_backupPath))
-        {
-            var bytes = File.ReadAllBytes(_backupPath);
-            if (IsBlank(bytes))
-            {
-                backup = _movedBackup = new Slot(Found.Blank, MoveAsideOrFail(isBackup: true));
-                _logger.LogWarning("The backup {Backup} of {File} was empty; moved it to {CorruptFile}", _backupPath, FilePath, backup.MovedTo);
-            }
-            else
-            {
-                var parsed = Parse(bytes);
-                if (parsed.Error is null)
-                {
-                    // The .bak takes the file's place: an unreadable file goes aside first, so a save never makes it the .bak.
-                    var fileInPlace = file.InPlace;
-                    var backupUtc = LastWriteUtc(_backupPath);
-                    file = MoveAsideIfUnreadable(file, isBackup: false);
-                    if (file.Kind == Found.Missing)
-                    {
-                        _logger.LogWarning("{File} is missing; using its backup {Backup}", FilePath, _backupPath);
-                    }
-
-                    LoadedState used;
-                    try
-                    {
-                        used = Use(_backupPath, bytes, parsed, FileReason(file));
-                    }
-                    catch (LoadStepFailedException) when (fileInPlace)
-                    {
-                        // The .bak's copy from before its upgrade couldn't be written: the file goes back, so that the
-                        // next attempt, or a restart, finds what this one found.
-                        PutBack(file, isBackup: false);
-                        throw;
-                    }
-
-                    LogMovedAside(file, fileInPlace, isBackup: false);
-                    return used.Status == StoreStatus.RecoveredFromBackup ? NoteNewerSnapshot(used, backupUtc) : used;
-                }
-
-                backup = new Slot(Found.Unreadable, Error: parsed.Error);
-            }
-        }
-        else if (_movedBackup is { } earlier)
-        {
-            backup = earlier;
-        }
-
-        // A fresh install, or the data is gone or unreadable: with snapshots of it there, never start empty beside them, or
-        // the daily rotation would delete the last copies of the data within SnapshotsToKeep days.
-        var reason = FileReason(file) + BackupReason(backup, file);
-        var choice = ChooseSnapshot(reason);
-        if (choice.Snapshot is not null)
-        {
-            // What couldn't be read goes aside first (never overwritten, never deleted): the restored data is saved as
-            // the file, and a later save would otherwise make the file the .bak, or overwrite the .bak. When the .bak
-            // can't be moved, the file goes back, as an admin's recovery does: otherwise the next start would find only
-            // the .bak, and never name the file moved aside.
-            var fileInPlace = file.InPlace;
-            var backupInPlace = backup.InPlace;
-            file = MoveAsideIfUnreadable(file, isBackup: false);
-            try
-            {
-                backup = MoveAsideIfUnreadable(backup, isBackup: true);
-            }
-            catch (LoadStepFailedException) when (fileInPlace)
-            {
-                PutBack(file, isBackup: false);
-                throw;
-            }
-
-            LogMovedAside(file, fileInPlace, isBackup: false);
-            LogMovedAside(backup, backupInPlace, isBackup: true);
-            return RestoredAtLoad(choice, FileReason(file) + BackupReason(backup, file));
-        }
-
-        if (file.Kind == Found.Unreadable || backup.Kind == Found.Unreadable)
-        {
-            return DataUnreadable(reason, file, backup, choice);
-        }
-
-        if (choice.Unusable.Count > 0)
-        {
-            return DataMissing(reason, choice);
-        }
-
-        if (file.Kind == Found.Missing && backup.Kind == Found.Missing)
-        {
-            _logger.LogDebug("{File} doesn't exist yet, and none of its {Count} snapshots holds data; starting empty", FilePath, choice.Count);
-            return new LoadedState(CreateEmpty(), StoreStatus.Ok, null, null, null);
-        }
-
-        // Only files that held no data, moved aside: nothing is lost, so the data starts empty, and the banner says so.
-        _logger.LogError("{File}: {Reason}; no snapshot holds data, so it starts with an empty document", FilePath, reason);
-        return new LoadedState(CreateEmpty(), StoreStatus.RecoveredEmpty, null, null, reason + ", so the data starts empty.");
-    }
-
-    // The banner's first words on the file: "The data file was missing" or what was found and where it went.
-    private static string FileReason(Slot file) => file.Kind switch
-    {
-        Found.Blank => "The data file was empty and was moved to " + Path.GetFileName(file.MovedTo),
-        Found.Unreadable when file.MovedTo is not null => "The data file couldn't be read and was moved to " + Path.GetFileName(file.MovedTo),
-        Found.Unreadable => "The data file couldn't be read",
-        _ => "The data file was missing"
-    };
-
-    // What follows on the .bak, when it gave nothing: none, or what was found and where it went.
-    private static string BackupReason(Slot backup, Slot file) => backup.Kind switch
-    {
-        Found.Blank => ", and its backup was empty and was moved to " + Path.GetFileName(backup.MovedTo),
-        Found.Unreadable when backup.MovedTo is not null => ", and its backup couldn't be read and was moved to " + Path.GetFileName(backup.MovedTo),
-        Found.Unreadable => file.Kind == Found.Unreadable ? ", and its backup couldn't be read either" : ", and its backup couldn't be read",
-        _ => " and there was no backup"
-    };
-
-    // No bytes, or only white space (after a byte order mark): no data at all, as good as a missing file.
-    private static bool IsBlank(byte[] bytes)
-    {
-        foreach (var b in JsonStoreFormat.SkipByteOrderMark(bytes))
-        {
-            if (b is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    // Moves the file or its .bak aside as <file>.corrupt-<ts>, a name no file has (UniquePath): never overwritten, never
-    // deleted, and listed with the kept files.
-    private string MoveAside(string path)
-    {
-        var target = UniquePath(FilePath + ".corrupt-" + Timestamp());
-        File.Move(path, target);
-        return target;
-    }
-
-    // MoveAside for a load: the file or its .bak, a failure as the 503 of a step that failed (LoadStepFailedException),
-    // so that it isn't taken for a file that can't be read.
-    private string MoveAsideOrFail(bool isBackup)
-    {
-        try
-        {
-            return MoveAside(isBackup ? _backupPath : FilePath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new LoadStepFailedException(
-                isBackup ? "its backup " + _backupPath + " couldn't be moved aside to put the data back in its place" : "it couldn't be moved aside to put its backup or a snapshot in its place",
-                StoreMessages.MoveAsideFailed,
-                ex);
-        }
-    }
-
-    // An unreadable file or .bak still in place goes aside, remembered in case this attempt fails; anything else stays.
-    // Logged by LogMovedAside once the step it is part of has worked: one that fails puts it back (PutBack).
-    private Slot MoveAsideIfUnreadable(Slot slot, bool isBackup)
-    {
-        if (!slot.InPlace)
-        {
-            return slot;
-        }
-
-        var moved = slot with { MovedTo = MoveAsideOrFail(isBackup) };
-        if (isBackup)
-        {
-            _movedBackup = moved;
-        }
-        else
-        {
-            _movedFile = moved;
-        }
-
-        return moved;
-    }
-
-    // The Error of an unreadable file or .bak this attempt moved aside (MoveAsideIfUnreadable), now that it stays there.
-    private void LogMovedAside(Slot slot, bool movedNow, bool isBackup)
-    {
-        if (!movedNow || slot.MovedTo is null)
-        {
-            return;
-        }
-
-        if (isBackup)
-        {
-            _logger.LogError(slot.Error, "Could not read the backup {Backup} of {File}; moved it to {CorruptFile}", _backupPath, FilePath, slot.MovedTo);
-        }
-        else
-        {
-            _logger.LogError(slot.Error, "Could not read {File}; moved it to {CorruptFile}", FilePath, slot.MovedTo);
-        }
-    }
-
-    // Puts back what this attempt of a load moved aside when a later step of it failed, so the next attempt, or a restart,
-    // finds what this one found (the way an admin's recovery puts back what it moved). If that fails too, the slot stays
-    // remembered (_movedFile, _movedBackup), so the next attempt still names it, and an Error says where it is.
-    private void PutBack(Slot slot, bool isBackup)
-    {
-        var path = isBackup ? _backupPath : FilePath;
-        if (slot.MovedTo is not { } movedTo)
-        {
-            return;
-        }
-
-        try
-        {
-            File.Move(movedTo, path);
-            if (isBackup)
-            {
-                _movedBackup = null;
-            }
-            else
-            {
-                _movedFile = null;
-            }
-
-            _logger.LogDebug("Moved {Moved} back to {Path}: the rest of the load failed", movedTo, path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogError(ex, "Could not move {Moved} back to {Path} after the load failed; it stays where it is, and the banner names it", movedTo, path);
-        }
-    }
-
-    private DateTime? LastWriteUtc(string path)
-    {
-        try
-        {
-            return File.GetLastWriteTimeUtc(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger.LogDebug(ex, "Could not read the time of {Path}", path);
-            return null;
-        }
-    }
-
-    // RecoveredFromBackup: the .bak is the data before the last write, or older (a write that couldn't refresh it, as
-    // ReplaceFile's fallback says). When the newest snapshot that holds data (RecoveryCandidates' order) was taken
-    // after the .bak was written and holds other data, it may hold changes the .bak lacks: the banner names it, and the
-    // snapshots there are now are kept (the marker), or they would rotate out within SnapshotsToKeep days. Reads only;
-    // a snapshot that can't be read is passed over.
-    private LoadedState NoteNewerSnapshot(LoadedState state, DateTime? backupUtc)
-    {
-        if (backupUtc is null)
-        {
-            return state;
-        }
-
-        var backupSecond = new DateTime(backupUtc.Value.Ticks - (backupUtc.Value.Ticks % TimeSpan.TicksPerSecond), DateTimeKind.Utc);
-        JsonNode? empty = null;
-        foreach (var candidate in RecoveryCandidates(_timeProvider.GetUtcNow().UtcDateTime, out _))
-        {
-            byte[] bytes;
-            try
-            {
-                bytes = File.ReadAllBytes(candidate.Path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                _logger.LogDebug(ex, "Could not read the snapshot {Snapshot} to compare it with the backup of {File}", candidate.Path, FilePath);
-                continue;
-            }
-
-            if (IsBlank(bytes))
-            {
-                continue;
-            }
-
-            JsonNode? node;
-            try
-            {
-                var utf8 = JsonStoreFormat.SkipByteOrderMark(bytes);
-                var version = JsonStoreFormat.ReadVersion(utf8) ?? 1;
-                if (version > CurrentVersion)
-                {
-                    continue;
-                }
-
-                node = JsonSerializer.SerializeToNode(Upgrade(ParseObject(utf8), version, PluginErrorKind.Conflict, "The snapshot " + candidate.Name), SerializerOptions);
-            }
-            catch (Exception ex) when (ex is JsonException or PluginException)
-            {
-                continue;
-            }
-
-            empty ??= JsonSerializer.SerializeToNode(CreateEmpty(), SerializerOptions);
-            if (JsonNode.DeepEquals(node, empty))
-            {
-                continue;
-            }
-
-            // The newest snapshot that holds data.
-            if (candidate.Utc < backupSecond || JsonNode.DeepEquals(node, JsonSerializer.SerializeToNode(state.Document, SerializerOptions)))
-            {
-                return state;
-            }
-
-            _logger.LogWarning(
-                "{File} was restored from its backup, written {BackupUtc} UTC, but its snapshot {Snapshot} taken {SnapshotUtc} UTC holds other data, maybe changes the backup lacks; every snapshot is kept until one of them is restored or {Marker} is deleted",
-                FilePath,
-                backupUtc.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                candidate.Name,
-                candidate.Utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                Path.GetFileName(KeepSnapshotsMarkerPath));
-            return state.WithNote(
-                string.Create(CultureInfo.InvariantCulture, $" A newer snapshot from {candidate.Utc:yyyy-MM-dd HH:mm} UTC exists ({candidate.Name}); restore it on the plugin's settings page if it holds changes the backup lacks. The snapshots, daily and pre-operation, are kept until you restore one of them (or delete {Path.GetFileName(KeepSnapshotsMarkerPath)})."),
-                keepsSnapshots: true);
-        }
-
-        return state;
-    }
-
-    // Reads the version and, at the current version, the document: Error is set when the file isn't one JSON object with a
-    // valid Version, or doesn't deserialize at the current version. An older or newer file is only versioned here.
-    private Parsed Parse(byte[] bytes)
-    {
-        try
-        {
-            var declared = JsonStoreFormat.ReadVersion(JsonStoreFormat.SkipByteOrderMark(bytes));
-            var version = declared ?? 1;
-            return version == CurrentVersion ? new Parsed(version, DeserializeCurrent(bytes, versionMissing: declared is null), null) : new Parsed(version, null, null);
-        }
-        catch (JsonException ex)
-        {
-            return new Parsed(0, null, ex);
-        }
-    }
-
-    // The data at its version: read as it is, upgraded and saved, or a newer version's served read-only. recovery is null for
-    // the file itself, else why its .bak is used instead.
-    private LoadedState Use(string path, byte[] bytes, Parsed parsed, string? recovery)
-    {
-        if (parsed.Version > CurrentVersion)
-        {
-            return LoadNewer(path, bytes, parsed.Version);
-        }
-
-        if (parsed.Version < CurrentVersion)
-        {
-            return Migrate(path, bytes, parsed.Version, recovery);
-        }
-
-        if (recovery is null)
-        {
-            _logger.LogInformation("Loaded {File} (schema version {Version})", path, parsed.Version);
-            return new LoadedState(parsed.Document!, StoreStatus.Ok, parsed.Version, null, null);
-        }
-
-        _logger.LogWarning("Restored {File} from its backup {Backup}; the most recent change may be missing", FilePath, path);
-        return new LoadedState(
-            parsed.Document!,
-            StoreStatus.RecoveredFromBackup,
-            parsed.Version,
-            null,
-            recovery + "; the backup copy was used, so the most recent change may be missing.");
-    }
-
-    private TDoc DeserializeCurrent(byte[] bytes, bool versionMissing)
-    {
-        var utf8 = JsonStoreFormat.SkipByteOrderMark(bytes);
-        if (!versionMissing)
-        {
-            return JsonSerializer.Deserialize<TDoc>(utf8, SerializerOptions)
-                ?? throw new JsonException("The file holds no document.");
-        }
-
-        // A file without a Version is version 1, which is current here: give the document its version explicitly.
-        var root = ParseObject(utf8);
-        root[JsonStoreFormat.VersionProperty] = CurrentVersion;
-        return root.Deserialize<TDoc>(SerializerOptions) ?? throw new JsonException("The file holds no document.");
-    }
-
-    private LoadedState LoadNewer(string path, byte[] bytes, int version)
-    {
-        // Show what this version can read, but never write: the file stays exactly as the newer version left it.
-        TDoc document;
-        try
-        {
-            document = JsonSerializer.Deserialize<TDoc>(JsonStoreFormat.SkipByteOrderMark(bytes), SerializerOptions) ?? CreateEmpty();
-        }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
-        {
-            _logger.LogWarning(ex, "{File} can't be shown by this version either; serving no data", path);
-            document = CreateEmpty();
-        }
-
-        _logger.LogError(
-            "{File} was written by a newer plugin version (schema {Version}; this version reads up to {CurrentVersion}). The data is read-only until that version is installed again or an export is restored",
-            path,
-            version,
-            CurrentVersion);
-        return new LoadedState(
-            document,
-            StoreStatus.ReadOnlyNewerVersion,
-            version,
-            null,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"The data was written by a newer plugin version (schema {version}; this version reads up to {CurrentVersion}), so it is read-only. Install that version or restore an export."),
-            newerFile: bytes);
-    }
-
-    private LoadedState Migrate(string path, byte[] bytes, int fromVersion, string? recovery)
-    {
-        string copyPath;
-        try
-        {
-            copyPath = KeepPreUpgradeCopy(path, bytes, fromVersion);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Nothing is upgraded without its copy; not a file that can't be read.
-            throw new LoadStepFailedException(
-                string.Create(CultureInfo.InvariantCulture, $"the copy of {path} kept before its upgrade from schema {fromVersion} couldn't be written"),
-                StoreMessages.UpgradeCopyFailed,
-                ex);
-        }
-
-        var step = fromVersion;
-        TDoc document;
-        try
-        {
-            var root = ParseObject(JsonStoreFormat.SkipByteOrderMark(bytes));
-            for (; step < CurrentVersion; step++)
-            {
-                _migrations[step].Apply(root);
-                root[JsonStoreFormat.VersionProperty] = step + 1;
-            }
-
-            document = root.Deserialize<TDoc>(SerializerOptions) ?? throw new JsonException("The upgraded file holds no document.");
-            if (document.Version != CurrentVersion)
-            {
-                throw new JsonException(
-                    string.Create(CultureInfo.InvariantCulture, $"The upgraded document reads as version {document.Version}."));
-            }
-        }
-        catch (Exception ex)
-        {
-            // Never the corrupt-file path: the file stays as it is, and so does .bak.
-            var failedStep = step < CurrentVersion
-                ? string.Create(CultureInfo.InvariantCulture, $"the migration from version {step} to {step + 1}")
-                : "reading the upgraded data";
-            _logger.LogError(
-                ex,
-                "Could not upgrade {File} from schema {FromVersion} to {ToVersion}: {FailedStep} failed. Nothing was changed; the data is read-only until the previous plugin version is installed or an export is restored",
-                path,
-                fromVersion,
-                CurrentVersion,
-                failedStep);
-            return new LoadedState(
-                CreateEmpty(),
-                StoreStatus.ReadOnlyMigrationFailed,
-                fromVersion,
-                null,
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"The data couldn't be upgraded from schema {fromVersion} to {CurrentVersion} ({failedStep} failed); nothing was changed. Install the previous plugin version or restore an export."));
-        }
-
-        try
-        {
-            // Persist at once. If that fails, the upgraded data is still served and the next write saves it.
-            Commit(document);
-            _logger.LogInformation(
-                "Upgraded {File} from schema {FromVersion} to {ToVersion}; the previous file was copied to {Copy}",
-                FilePath,
-                fromVersion,
-                CurrentVersion,
-                copyPath);
-        }
-        catch (PluginException)
-        {
-            // Commit logged the failure.
-        }
-
-        var upgraded = string.Create(
-            CultureInfo.InvariantCulture,
-            $"The data was upgraded from schema {fromVersion} to {CurrentVersion}; the previous file was kept as {Path.GetFileName(copyPath)}.");
-        return recovery is null
-            ? new LoadedState(document, StoreStatus.Migrated, fromVersion, fromVersion, upgraded)
-            : new LoadedState(
-                document,
-                StoreStatus.RecoveredFromBackup,
-                fromVersion,
-                fromVersion,
-                recovery + "; the backup copy was used, so the most recent change may be missing. " + upgraded);
-    }
-
-    // Keeps the file as it was before touching anything, as .v<N>-<ts>: the bytes the upgrade read, the original's
-    // exactly. They are written to <copy>.tmp and flushed to disk before the copy gets its name, so a kill or a power
-    // cut never leaves a partial file under a name ListKeptFiles lists and the downgrade procedure restores; a .tmp a
-    // killed copy left is never reused and is deleted here. While an upgrade keeps failing, every start loads the same
-    // file again: an identical earlier copy is reused rather than adding one more full copy per restart (the copies
-    // stay until an admin deletes them).
-    private string KeepPreUpgradeCopy(string path, byte[] bytes, int fromVersion)
-    {
-        var filePrefix = Path.GetFileName(FilePath) + ".";
-        var prefix = string.Create(CultureInfo.InvariantCulture, $"{filePrefix}v{fromVersion}-");
-        var directory = Path.GetDirectoryName(FilePath)!;
-        string? reusable = null;
-        var leftovers = new List<string>();
-        foreach (var candidate in Directory.EnumerateFiles(directory, prefix + "*"))
-        {
-            var name = Path.GetFileName(candidate);
-            if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var rest = name.AsSpan(filePrefix.Length);
-            if (rest.EndsWith(CopyTempSuffix, StringComparison.OrdinalIgnoreCase)
-                && TryParseKeptName(rest[..^CopyTempSuffix.Length], out _, out _, out _))
-            {
-                leftovers.Add(candidate);
-            }
-            else if (reusable is null && TryParseKeptName(rest, out _, out _, out _) && HasContent(candidate, bytes))
-            {
-                reusable = candidate;
-            }
-        }
-
-        foreach (var leftover in leftovers)
-        {
-            _logger.LogInformation("Deleting {Copy}, a copy of {File} that an earlier upgrade attempt didn't finish", leftover, path);
-            TryDelete(leftover);
-        }
-
-        if (reusable is not null)
-        {
-            _logger.LogInformation("Reusing {Copy}, an identical copy of {File} from an earlier upgrade attempt", reusable, path);
-            return reusable;
-        }
-
-        var copyPath = UniquePath(string.Create(CultureInfo.InvariantCulture, $"{FilePath}.v{fromVersion}-{Timestamp()}"));
-        var copyTempPath = copyPath + CopyTempSuffix;
-        try
-        {
-            using (var stream = new FileStream(copyTempPath, FileMode.Create, FileAccess.Write, FileShare.None, WriteBufferSize))
-            {
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-
-            File.Move(copyTempPath, copyPath);
-        }
-        catch
-        {
-            TryDelete(copyTempPath);
-            throw;
-        }
-
-        return copyPath;
-    }
-
-    private bool HasContent(string file, byte[] bytes)
-    {
-        try
-        {
-            return new FileInfo(file).Length == bytes.LongLength && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // An unreadable old copy doesn't stop the upgrade; a new copy is made instead.
-            _logger.LogDebug(ex, "Could not compare {Copy}", file);
-            return false;
         }
     }
 

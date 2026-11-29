@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace Jellyfin.Plugin.Bookmarks.Api.Models;
 
 /// <summary>
-/// What exporting a playlist to the clip folder would make (since 1.5.0 / 2.3.0,
-/// <c>GET /Bookmarks/Playlists/{playlistId}/Export</c>): shown in the export dialog before it starts.
+/// What exporting a playlist to the clip folder would make
+/// (<c>GET /Bookmarks/Playlists/{playlistId}/Export</c>): shown in the export dialog before it starts.
 /// </summary>
 public sealed class BookmarkPlaylistExportEstimateDto
 {

@@ -28,7 +28,7 @@ namespace Jellyfin.Plugin.AccessRoles.Sync;
 /// </remarks>
 internal sealed class LibraryStructureFilter : IAsyncActionFilter
 {
-    /// <summary>The order it runs at: the global filter's −10000, inside <c>AccessRulesActionFilter</c> since 0.9.5.</summary>
+    /// <summary>The order it runs at: the global filter's −10000, inside <c>AccessRulesActionFilter</c>.</summary>
     public const int Order = -10000;
 
     /// <summary>The controller whose actions it watches.</summary>

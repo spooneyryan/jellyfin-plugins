@@ -15,7 +15,7 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// <remarks>
 /// <para><b>Jellyfin 12</b> hides alternate versions (<c>PrimaryVersionId</c> set) and owned items that aren't extras from
 /// every <c>InternalItemsQuery</c> unless it sets <c>IncludeAlternateVersions</c> / <c>IncludeOwnedItems</c>
-/// (<c>BaseItemRepository.TranslateQuery.cs:798-812</c> at v12.4), <c>ILibraryManager.FindByPath</c> included. On 10.11
+/// (<c>v12.4:Jellyfin.Server.Implementations/Item/BaseItemRepository.TranslateQuery.cs:798-812</c>), <c>ILibraryManager.FindByPath</c> included. On 10.11
 /// nothing was hidden. The kit's lookups keep 10.11's answers on both lines: <see cref="IncludeEveryVersion"/> on its
 /// queries, <see cref="FindAnyByPath"/> instead of <c>FindByPath</c>.</para>
 /// </remarks>
@@ -55,7 +55,7 @@ internal static class KitItemQueries
     /// <summary>
     /// The newest item at a path, of any kind, versions and owned items included: what <c>ILibraryManager.FindByPath</c>
     /// answers on 10.11. On 12 core's <c>FindByPath</c> never returns an alternate version or an owned item, so the
-    /// same query is run with both flags. A blank path finds nothing (10.11.5's <c>FindByPath</c> has no path filter for
+    /// same query is run with both flags. A blank path finds nothing (core's <c>FindByPath</c> has no path filter for
     /// one and answers with the newest item of the library).
     /// </summary>
     /// <param name="library">The library manager.</param>

@@ -1,6 +1,6 @@
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
-/// <summary>How an auto-collection's collection looks.</summary>
+/// <summary>How a dynamic collection's collection looks.</summary>
 public sealed class SmartSearchAutoCollectionPresentationDto
 {
     /// <summary>

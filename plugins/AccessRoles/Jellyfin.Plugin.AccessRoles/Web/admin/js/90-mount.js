@@ -40,15 +40,6 @@ function arRememberTab(name) {
     }
 }
 
-// Settles a promise into { ok, value | error } (Promise.allSettled is ES2020).
-function arSettle(promise) {
-    return promise.then(function (value) {
-        return { ok: true, value: value };
-    }, function (error) {
-        return { ok: false, error: error };
-    });
-}
-
 function mount(view, params) {
     kit.injectStyles();
     const page = view;
@@ -64,7 +55,11 @@ function mount(view, params) {
         users: [],
         libraries: [],
         diagnostics: null,
+        // The parts of Diagnostics it couldn't read: { Name: error }.
+        failedParts: {},
         settings: null,
+        // A status has been read and the last one was (false while it loads and after it couldn't be loaded).
+        statusRead: false,
         readOnly: false,
         driftPolicy: '',
         selected: [],
@@ -93,7 +88,7 @@ function mount(view, params) {
     // A library's name: the server's list, then a role's reference (its name when it was picked), then the id.
     function libraryName(id) {
         const library = ctx.libraries.filter(function (l) {
-            return arSameId(l.Id, id);
+            return kit.sameId(l.Id, id);
         })[0];
         if (library) {
             return library.Name + (library.State === 'Orphaned' ? ' (deleted)' : '');
@@ -101,14 +96,14 @@ function mount(view, params) {
 
         for (let i = 0; i < ctx.roles.length; i++) {
             const ref = ((ctx.roles[i].Libraries && ctx.roles[i].Libraries.Refs) || []).filter(function (r) {
-                return arSameId(r.Id, id);
+                return kit.sameId(r.Id, id);
             })[0];
             if (ref && (ref.Name || ref.NameAtSelection)) {
                 return (ref.Name || ref.NameAtSelection) + (ref.Orphaned ? ' (deleted)' : '');
             }
         }
 
-        return 'Library ' + arId(id);
+        return 'Library ' + kit.id(id);
     }
 
     const banners = arEl('div', { id: 'AccessRolesBanners', class: arClass('banners') });
@@ -226,7 +221,7 @@ function mount(view, params) {
     let inertView = null;
 
     function failure(tab, what, result) {
-        arClear(loadErrors[tab]);
+        kit.clear(loadErrors[tab]);
         if (!result.ok) {
             loadErrors[tab].appendChild(arBanner('The ' + what + ' couldn\'t be loaded: ' + arErrorText(result.error) + ' Refresh on the Overview tab to try again.', 'error'));
         }
@@ -256,11 +251,19 @@ function mount(view, params) {
             return;
         }
 
-        arClear(banners);
+        kit.clear(banners);
+        ctx.statusRead = !!d.ok;
         if (d.ok) {
-            ctx.diagnostics = d.value || {};
-            ctx.readOnly = !!(ctx.diagnostics.Store && ctx.diagnostics.Store.ReadOnly);
+            // A part Diagnostics couldn't read is left out (each tab then shows it as not reported) and named in a banner.
+            ctx.failedParts = arFailedParts(d.value);
+            ctx.diagnostics = arReadableParts(d.value, ctx.failedParts);
+            ctx.readOnly = arStoreReadOnly(ctx.diagnostics);
             ctx.driftPolicy = (ctx.diagnostics.LibrarySync && ctx.diagnostics.LibrarySync.DriftPolicy) || '';
+            const partsBanner = arFailedPartsBanner(ctx.failedParts);
+            if (partsBanner) {
+                banners.appendChild(partsBanner);
+            }
+
             arBanners(ctx.diagnostics).forEach(function (banner) {
                 banners.appendChild(banner);
             });
@@ -270,6 +273,8 @@ function mount(view, params) {
 
             firstStatus = false;
         } else {
+            // Without the status nothing says the data can be changed: the controls that change it stay off until it loads.
+            ctx.readOnly = true;
             overview.failed();
             diagnosticsTab.failed();
             dataTab.failed();
@@ -303,7 +308,9 @@ function mount(view, params) {
             dataTab.render();
         }
 
-        if (wasInside && !app.contains(document.activeElement)) {
+        // A focused control the re-render turned off counts as lost too: the browser moves that focus to the body later.
+        const now = document.activeElement;
+        if (wasInside && (!now || !app.contains(now) || now.disabled)) {
             const again = keep ? app.querySelector('[data-ar-focus="' + keep + '"]') : null;
             const target = again && !again.disabled && !again.closest('[hidden]') ? again : buttons[current];
             target.focus();
@@ -316,10 +323,10 @@ function mount(view, params) {
     function load() {
         lastStart = Date.now();
         return Promise.all([
-            arSettle(arAdmin.diagnostics()),
-            arSettle(arAdmin.roles()),
-            arSettle(arAdmin.users()),
-            arSettle(arAdmin.libraries())
+            kit.settle(arAdmin.diagnostics()),
+            kit.settle(arAdmin.roles()),
+            kit.settle(arAdmin.users()),
+            kit.settle(arAdmin.libraries())
         ]).then(apply);
     }
 

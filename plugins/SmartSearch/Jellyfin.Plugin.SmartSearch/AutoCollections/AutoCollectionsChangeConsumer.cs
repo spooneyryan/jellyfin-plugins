@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// The auto-collections' share of the kit's library-change monitor: the full pass inside a scan only asks for a pass
+/// The dynamic collections' share of the kit's library-change monitor: the full pass inside a scan only asks for a pass
 /// (which waits for the scan to end) and returns at once; a batch of changes outside scans asks for a run of every
 /// definition whose item kinds it touches.
 /// </summary>
@@ -132,7 +132,7 @@ internal sealed class AutoCollectionsChangeConsumer : ILibraryChangeConsumer
 
     private void Observe(Task task)
         => task.ContinueWith(
-            t => _logger.LogDebug(t.Exception, "An auto-collection run asked for by library changes was refused."),
+            t => _logger.LogDebug(t.Exception, "A run of a dynamic collection asked for by library changes was refused"),
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);

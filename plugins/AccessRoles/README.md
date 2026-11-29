@@ -80,15 +80,89 @@ Everything is on the *Settings* tab, and you see what a change means before you 
   roles instead, or leave that user out of Access Roles. A banner on the user page reminds you.
 - **Some settings live on the device.** *Display (this device)* and *Controls* are kept in the browser or app, so those
   two are hidden in the web client but can't be enforced.
-- **Locked out?** Sign in as an admin and leave the user out or override the lock. If the plugin itself misbehaves, stop
-  the server, create an empty file named `SAFE-MODE` in `data/accessroles/` inside Jellyfin's data folder, and start it
-  again. Nothing is enforced until you delete the file and restart.
-- **Removing the plugin.** Don't use *Disable* on the Plugins page. While Access Roles is still enabled, press
-  *Release all locks* on the *Overview* tab (tick the box to give users back the library access they had before), then
-  uninstall and restart.
+- **Locked out?** Sign in as an admin and leave the user out or override the lock. If the plugin itself misbehaves, see
+  [Stopping Access Roles in an emergency](#stopping-access-roles-in-an-emergency).
+- **Removing the plugin.** Don't use *Disable* on the Plugins page. See
+  [Before you remove Access Roles](#before-you-remove-access-roles).
 - **Your data stays on your server.** Roles, the audit log and snapshots are kept in `data/accessroles/` in Jellyfin's
   data folder, and Access Roles talks to nothing but your own server. On the *Data* tab you can export, import and
   restore them.
+
+## Lockout and recovery
+
+Administrators are never restricted by Access Roles, so an admin can always open its page and fix things there. This
+section is for the rare times when Access Roles itself has to be stopped or removed.
+
+### Stopping Access Roles in an emergency
+
+If Access Roles misbehaves and you can't fix it from its page, you can stop it from the server:
+
+1. Stop the Jellyfin server.
+2. Create an empty file named `SAFE-MODE` in Access Roles' data folder. Or, in its settings file, set
+   `<EnforcementEnabled>false</EnforcementEnabled>`.
+3. Start the server.
+
+Access Roles then does nothing at all. Its page only tells you which of the two stopped it. Your roles are kept, and
+users keep the access Access Roles last gave them. To turn it back on, delete the file (or set the setting back to
+`true`) and restart.
+
+Where the files are:
+
+- Windows: `C:\ProgramData\Jellyfin\Server\data\accessroles\SAFE-MODE` and
+  `C:\ProgramData\Jellyfin\Server\plugins\configurations\Jellyfin.Plugin.AccessRoles.xml`
+- Linux packages: `/var/lib/jellyfin/data/accessroles/SAFE-MODE` and
+  `/var/lib/jellyfin/plugins/configurations/Jellyfin.Plugin.AccessRoles.xml`
+- Docker (the `/config` volume): `/config/data/accessroles/SAFE-MODE` and
+  `/config/plugins/configurations/Jellyfin.Plugin.AccessRoles.xml`
+
+### When Access Roles can't trust its data
+
+If its data file is missing, empty or can't be read when the server starts, Access Roles uses the newest copy it has,
+and the *Overview* tab says what it did:
+
+- Its backup, `accessroles.json.bak`, if there is one. A file that couldn't be read is moved aside first.
+- Otherwise its newest snapshot. Access Roles then changes nobody's library access until you press *Preview the sync*
+  and *Confirm and resume the sync* on the *Overview* tab, even if you put the original file back in the meantime.
+
+A copy can be older than the file it replaces. If the file was there but couldn't be read, anyone it managed and the
+copy doesn't stays locked, so a broken file never quietly unlocks anyone. The *Overview* tab lists them. Once you have
+checked, press *Stop locking them* there. A missing file leaves nothing to compare the copy with: Access Roles uses the
+copy as it is, so check your users' access after such a start.
+
+With no copy to use, Access Roles goes into *Degraded mode*: the users it managed stay locked, and the *Overview* tab
+lists them.
+
+- If the file was empty, Access Roles starts with no roles. Once you have checked, press *Stop locking them* there.
+- If the file can't be read, nothing can be changed until it is put right: stop the server, put a readable copy of
+  `accessroles.json` back (or move the unreadable one aside, to start with no roles), and start the server again.
+
+### Before you remove Access Roles
+
+Do this while Access Roles is still enabled:
+
+1. On the *Overview* tab, press *Release all locks*. Tick the box to give each user back the library access they had
+   before Access Roles.
+2. Uninstall Access Roles on the Plugins page, and restart the server.
+
+Don't press *Disable* first: a disabled plugin can't put anything back.
+
+### If Access Roles was deleted with preference access still off
+
+The setting *Also turn native preference access off* takes away a managed user's preference access in every app. If
+Access Roles was deleted without *Release all locks* while it was on, those users can't change their own preferences,
+watched states or favourites, and nothing of Access Roles is left to give it back. You can give it back yourself:
+
+1. In the Dashboard, open *API Keys* and create a key.
+2. On the server, run these two lines in PowerShell, with your server's address, the key and the path of Access Roles'
+   data file (`data/accessroles/accessroles.json` in Jellyfin's data folder, which deleting the plugin leaves in place).
+   For each user whose preference access Access Roles turned off, they turn it back on and change nothing else.
+
+```powershell
+$server = 'http://localhost:8096'; $key = '<API key>'; $data = 'C:\ProgramData\Jellyfin\Server\data\accessroles\accessroles.json'
+$h = @{ Authorization = "MediaBrowser Token=`"$key`"" }; foreach ($id in (Get-Content $data -Raw -Encoding UTF8 | ConvertFrom-Json).PreferenceMirror.PSObject.Properties.Name) { $p = (Invoke-RestMethod "$server/Users/$id" -Headers $h).Policy; $p.EnableUserPreferenceAccess = $true; Invoke-RestMethod -Method Post "$server/Users/$id/Policy" -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($p | ConvertTo-Json -Depth 10))) }
+```
+
+3. Delete the API key.
 
 ## License
 

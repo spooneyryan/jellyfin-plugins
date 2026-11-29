@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Jellyfin.Plugin.Kit.Storage;
 
 namespace Jellyfin.Plugin.SmartSearch.Storage;
 
@@ -14,12 +15,7 @@ internal sealed class UtcDateTimeConverter : JsonConverter<DateTime>
     /// <summary>Gets a time as UTC: converted when it has a zone, taken as UTC when it has none.</summary>
     /// <param name="value">The time.</param>
     /// <returns>The time, with <see cref="DateTimeKind.Utc"/>.</returns>
-    public static DateTime Utc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-    };
+    public static DateTime Utc(DateTime value) => KitTime.ToUtc(value);
 
     /// <inheritdoc />
     public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

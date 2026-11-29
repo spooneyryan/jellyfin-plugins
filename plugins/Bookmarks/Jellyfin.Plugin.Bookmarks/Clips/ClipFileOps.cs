@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -34,7 +35,7 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// <para><b>Stale <c>.partial</c> files</b> are the janitor's: it lists the clip folders
 /// (<see cref="ListClipFolder"/>) and deletes with <see cref="DeleteStalePartialAsync"/>, which refuses any name but a clip
 /// being written (<see cref="ClipNamePattern"/>).</para>
-/// <para><b>Never a file another record names</b> (Bookmarks 1.1.3, a defence in depth): every delete (a request's, a bulk
+/// <para><b>Never a file another record names</b> (a defence in depth): every delete (a request's, a bulk
 /// delete's, an automatic one) leaves a clip file alone while a record other than the ones letting go of it still names it,
 /// its owner's or another user's, a live bookmark or a tombstone. The delete then counts as done for the caller's record
 /// (<see cref="ClipFileOutcome.NamedByAnotherRecord"/>, <see cref="ClipFileResult.IsGone"/>), which lets go of the file, and
@@ -69,7 +70,7 @@ internal sealed partial class ClipFileOps
     public const string NotInClipFoldersMessage = "The clip file isn't in this server's clip folders, so it can't be used.";
 
     /// <summary>
-    /// The 409 message an admin gets for a clip file outside the clip folders (the admin clip routes of 1.2.0).
+    /// The 409 message an admin gets for a clip file outside the clip folders (the admin clip routes).
     /// </summary>
     public const string OutsideClipFoldersMessage = "The clip file is outside the clip folders; nothing was changed.";
 
@@ -97,7 +98,7 @@ internal sealed partial class ClipFileOps
 
     /// <summary>
     /// The 503 message of a rename, and the error of a clip that couldn't be planned, when the clip folder answered a look-up
-    /// of a name with an error (since 1.2.0: a drive that isn't ready, a share that doesn't answer;
+    /// of a name with an error (a drive that isn't ready, a share that doesn't answer;
     /// <see cref="ClipFolderUnreachableException"/>).
     /// </summary>
     public const string FolderUnreachableMessage = "The clip folder can't be reached right now (a drive that isn't ready, or a share that doesn't answer); nothing was changed. Try again later.";
@@ -117,8 +118,6 @@ internal sealed partial class ClipFileOps
 
     private const int SharingViolation = unchecked((int)0x80070020);
     private const int LockViolation = unchecked((int)0x80070021);
-    private const int FileExists = unchecked((int)0x80070050);
-    private const int AlreadyExists = unchecked((int)0x800700B7);
 
     private readonly IBookmarkStore _store;
     private readonly BackgroundWriteGate _gate;
@@ -193,7 +192,7 @@ internal sealed partial class ClipFileOps
     /// there. Nothing changed in any case.
     /// </summary>
     /// <param name="result">The operation's result; it didn't succeed.</param>
-    /// <param name="forAdmin">Whether an admin route asked (since 1.2.0).</param>
+    /// <param name="forAdmin">Whether an admin route asked.</param>
     /// <returns>The exception to throw.</returns>
     public static PluginException ToRequestError(ClipFileResult result, bool forAdmin = false)
     {
@@ -569,7 +568,7 @@ internal sealed partial class ClipFileOps
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PluginException)
         {
-            _logger.LogWarning("Could not write the marker file ({File}) of a clip folder: {Error}", ClipRootMarker.FileName, ex.GetType().Name);
+            _logger.LogWarning("Could not write the marker file ({File}) of a clip folder: {Error} (the clip folder {RootId}: {Reason})", ClipRootMarker.FileName, ex.GetType().Name, ClipRootPaths.RootId(root), ClipFiles.DescribeFolderError(ex, root));
             _logger.LogDebug(ex, "Could not write the marker file of the clip folder {Folder}", root);
             return ClipRootMarking.Failed;
         }
@@ -646,7 +645,7 @@ internal sealed partial class ClipFileOps
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
             {
-                _logger.LogWarning("Could not make a clip folder again: {Error}", ex.GetType().Name);
+                _logger.LogWarning("Could not make a clip folder again: {Error} (the clip folder {RootId}: {Reason})", ex.GetType().Name, ClipRootPaths.RootId(root), ClipFiles.DescribeFolderError(ex, root));
                 _logger.LogDebug(ex, "Could not make the clip folder {Folder} again", root);
                 return new ClipFolderConfirmation(root, false, false, ClipRootMarking.Failed, before, 0, ClipFolderConfirmation.NotMadeMessage);
             }
@@ -792,7 +791,7 @@ internal sealed partial class ClipFileOps
     /// <summary>
     /// Moves a clip file within the clip folders, never over an existing file: up to <see cref="Attempts"/> attempts
     /// <see cref="RetryDelay"/> apart. The worker moves a finished clip from its <c>.partial</c> into place with it; the
-    /// My Clips page's <i>Rename file</i> (1.2.0) renames with it.
+    /// My Clips page's <i>Rename file</i> renames with it.
     /// </summary>
     /// <param name="source">The file (a clip's <c>.partial</c> is accepted).</param>
     /// <param name="destination">Its new path, which must not exist.</param>
@@ -835,6 +834,7 @@ internal sealed partial class ClipFileOps
                 // gone is there now).
                 _states?.Forget(from.FullPath);
                 _states?.Forget(to.FullPath);
+                _logger.LogDebug("Moved the clip file of bookmark {BookmarkId} from {Source} to {Destination} (attempt {Attempt})", bookmarkId, from.FullPath, to.FullPath, attempt);
                 return new ClipFileResult(ClipFileOutcome.Done, from, attempt);
             }
             catch (FileNotFoundException)
@@ -849,7 +849,7 @@ internal sealed partial class ClipFileOps
                     continue;
                 }
 
-                var error = ex.HResult is FileExists or AlreadyExists
+                var error = IoErrors.IsAlreadyExists(ex)
                     ? "A file with the clip's name exists already."
                     : ClipFiles.RedactForLog(ex.Message, from.FullPath, to.FullPath, source, destination);
                 return Fail(new ClipFileResult(IsInUse(ex) ? ClipFileOutcome.InUse : ClipFileOutcome.Failed, from, attempt, error, HResult: ex.HResult), "move", bookmarkId, ex, source);
@@ -858,7 +858,7 @@ internal sealed partial class ClipFileOps
     }
 
     /// <summary>
-    /// Replaces a clip's own file with its remake, finished in its <c>.partial</c> (since Bookmarks 1.2.1: a remake keeps its
+    /// Replaces a clip's own file with its remake, finished in its <c>.partial</c> (a remake keeps its
     /// file's name, <see cref="ReusableOwnPath"/>): the <c>.partial</c> is moved over the file, or into place when the file
     /// is gone, up to <see cref="Attempts"/> attempts <see cref="RetryDelay"/> apart, as <see cref="MoveAsync"/>. A file
     /// still in use after that (watched, downloaded) is <see cref="ClipFileOutcome.InUse"/>, and the worker puts the clip
@@ -896,6 +896,7 @@ internal sealed partial class ClipFileOps
                 _states?.Forget(from.FullPath);
                 _states?.Forget(to.FullPath);
                 ForgetRenamesOf(bookmarkId, to.FullPath);
+                _logger.LogDebug("Replaced the clip file of bookmark {BookmarkId} at {Destination} with {Source} (attempt {Attempt})", bookmarkId, to.FullPath, from.FullPath, attempt);
                 return new ClipFileResult(ClipFileOutcome.Done, from, attempt);
             }
             catch (FileNotFoundException)
@@ -930,6 +931,7 @@ internal sealed partial class ClipFileOps
     /// <returns>What the pass did.</returns>
     public async Task<PendingFileDeleteRetry> RetryPendingDeletesAsync(BackgroundWriter writer, CancellationToken cancellationToken)
     {
+        var started = Stopwatch.GetTimestamp();
         if (!_gate.MayWrite(writer) || _store.PendingFileDeletes.Count == 0)
         {
             return PendingFileDeleteRetry.None;
@@ -991,12 +993,13 @@ internal sealed partial class ClipFileOps
 
         var retry = new PendingFileDeleteRetry(deleted, gone, refused, stillReferenced, kept);
         _logger.LogInformation(
-            "Retried the clip files waiting to be deleted: {Deleted} deleted, {Gone} already gone, {Refused} outside the clip folders and {Referenced} in use by a clip again (dropped), {Kept} still waiting",
+            "Retried the clip files waiting to be deleted: {Deleted} deleted, {Gone} already gone, {Refused} outside the clip folders and {Referenced} in use by a clip again (dropped), {Kept} still waiting, in {Elapsed} ms",
             retry.Deleted,
             retry.Gone,
             retry.Refused,
             retry.Referenced,
-            retry.Kept);
+            retry.Kept,
+            (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return retry;
     }
 
@@ -1030,8 +1033,8 @@ internal sealed partial class ClipFileOps
     }
 
     // The guard's part of a delete: the result when the file is gone already, may not be touched, or can't be reached (each
-    // logged as such), or when a record other than those letting go of it (null: any record) still names it (Bookmarks
-    // 1.1.3, with a Warning); null when the file may be deleted.
+    // logged as such), or when a record other than those letting go of it (null: any record) still names it (with a
+    // Warning); null when the file may be deleted.
     private ClipFileResult? Prepare(string? path, Guid? bookmarkId, bool allowPartial, IReadOnlySet<Guid>? lettingGo, out ClipPathCheck check)
     {
         if (string.IsNullOrEmpty(path))
@@ -1067,7 +1070,7 @@ internal sealed partial class ClipFileOps
     }
 
     /// <summary>
-    /// Gets a record other than <paramref name="self"/> that names a clip file's full path (since 1.2.0: a rename
+    /// Gets a record other than <paramref name="self"/> that names a clip file's full path (a rename
     /// must not move a file away from another record that still names it, as two records could
     /// before 1.1.3), compared as clip paths are; called under the store's lock, so the records are the ones the write sees.
     /// </summary>
@@ -1080,8 +1083,8 @@ internal sealed partial class ClipFileOps
         return NamedBy(fullPath, new HashSet<Guid> { self });
     }
 
-    // The record, other than those letting go of it (null: none), that names a clip file's full path, or null (Bookmarks
-    // 1.1.3). The file names are compared first, so a long list costs little.
+    // The record, other than those letting go of it (null: none), that names a clip file's full path, or null.
+    // The file names are compared first, so a long list costs little.
     private Bookmark? NamedBy(string fullPath, IReadOnlySet<Guid>? lettingGo)
     {
         var name = Path.GetFileName(fullPath.AsSpan());
@@ -1111,6 +1114,7 @@ internal sealed partial class ClipFileOps
         {
             _fileSystem.DeleteFile(check.FullPath!);
             _states?.Forget(check.FullPath);
+            _logger.LogDebug("Deleted {Path} (bookmark {BookmarkId}, attempt {Attempt})", check.FullPath, bookmarkId, attempt);
             return new ClipFileResult(ClipFileOutcome.Done, check, attempt);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -1146,11 +1150,11 @@ internal sealed partial class ClipFileOps
         }
 
         _logger.LogWarning(
-            "Refused to {Operation} a clip file of bookmark {BookmarkId}: {Verdict}; nothing was touched",
+            "Refused to {Operation:l} a clip file of bookmark {BookmarkId}: {Verdict}; nothing was touched",
             operation,
             bookmarkId?.ToString() ?? "(none)",
             check.Verdict);
-        _logger.LogDebug("Refused to {Operation} {Path}: {Verdict}", operation, path, check.Verdict);
+        _logger.LogDebug("Refused to {Operation:l} {Path}: {Verdict}", operation, path, check.Verdict);
         return new ClipFileResult(ClipFileOutcome.Refused, check);
     }
 
@@ -1159,15 +1163,15 @@ internal sealed partial class ClipFileOps
         var id = bookmarkId?.ToString() ?? "(none)";
         if (result.Outcome == ClipFileOutcome.InUse)
         {
-            _logger.LogInformation("Could not {Operation} a clip file of bookmark {BookmarkId}: it is in use ({Attempts} attempts)", operation, id, result.Attempts);
+            _logger.LogInformation("Could not {Operation:l} a clip file of bookmark {BookmarkId}: it is in use ({Attempts} attempts)", operation, id, result.Attempts);
         }
         else
         {
-            _logger.LogWarning("Could not {Operation} a clip file of bookmark {BookmarkId}: {Error}", operation, id, result.Error);
+            _logger.LogWarning("Could not {Operation:l} a clip file of bookmark {BookmarkId}: {Error}", operation, id, result.Error);
         }
 
         // The exception's message names the file, so it is logged whole at Debug only.
-        _logger.LogDebug(exception, "Could not {Operation} {Path}", operation, path);
+        _logger.LogDebug(exception, "Could not {Operation:l} {Path}", operation, path);
         return result;
     }
 

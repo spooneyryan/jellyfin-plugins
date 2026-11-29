@@ -29,7 +29,6 @@ namespace Jellyfin.Plugin.AccessRoles.Api;
 [KitAbiGate]
 [AccessRolesInertGate]
 [PluginExceptionFilter]
-[AccessRolesProblemFilter]
 [StrictEnumQuery]
 public class AccessRolesRolesController : ControllerBase
 {

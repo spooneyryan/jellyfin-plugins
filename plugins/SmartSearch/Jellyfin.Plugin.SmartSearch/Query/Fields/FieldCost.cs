@@ -5,9 +5,6 @@ namespace Jellyfin.Plugin.SmartSearch.Query.Fields;
 /// </summary>
 internal enum FieldCost
 {
-    /// <summary>Pushed down into SQL only.</summary>
-    Sql,
-
     /// <summary>Item fields, evaluated in memory over each candidate.</summary>
     Row,
 

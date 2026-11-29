@@ -80,6 +80,10 @@ public sealed class SqliteIntegrityTests : IDisposable
         Assert.Equal(SnapshotOperations.ToKeep, snapshots.Count(s => s.Kind == SnapshotKind.PreOp));
         Assert.Equal(["userratings-20261020-032000.db", "userratings-20261021-032000.db", "userratings-20261022-032000.db"], snapshots.Where(s => s.Kind == SnapshotKind.Daily).Select(s => s.Name).Order(StringComparer.Ordinal));
         Assert.DoesNotContain("userratings-import-20261023-032000.db", snapshots.Select(s => s.Name));
+
+        // The fourth daily snapshot rotated the first out: the count at Information, the file name at Debug.
+        Assert.Contains(_fx.Logger.At(LogLevel.Information), e => e.Message == "Wrote the snapshot userratings-20261022-032000.db of " + _fx.File + "; rotation deleted 1 older snapshots");
+        Assert.Contains(_fx.Logger.At(LogLevel.Debug), e => e.Message == "Deleted the old snapshot userratings-20261019-032000.db");
     }
 
     [Fact]

@@ -54,9 +54,9 @@ public class LibraryMaintenanceController : ControllerBase
 
     /// <summary>
     /// Gets the web client's script: the kit and the plugin's <c>Web/js</c> in one IIFE, which
-    /// the kit's middleware adds to <c>index.html</c> while <c>EnableWebUi</c> is on. It adds Move's entry to the item "⋮"
-    /// menu of administrators and opens its dialog. Anonymous and static (the login page loads it too): it holds no data;
-    /// every value it shows comes from the <c>RequiresElevation</c> API.
+    /// the kit's middleware adds to <c>index.html</c> while <c>EnableWebUi</c> is on and the server is Windows. It adds
+    /// Move's entry to the item "⋮" menu of administrators and opens its dialog. Anonymous and static (the login page loads
+    /// it too): it holds no data; every value it shows comes from the <c>RequiresElevation</c> API.
     /// </summary>
     /// <response code="200">The script, <c>text/javascript</c>.</response>
     /// <response code="304">The browser's copy is current.</response>

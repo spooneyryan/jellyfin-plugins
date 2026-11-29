@@ -1,7 +1,7 @@
 namespace Jellyfin.Plugin.Bookmarks.Api.Models;
 
 /// <summary>
-/// A playlist entry an export leaves out (since 1.5.0 / 2.3.0).
+/// A playlist entry an export leaves out.
 /// </summary>
 public sealed class BookmarkPlaylistExportSkippedDto
 {

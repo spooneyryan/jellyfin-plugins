@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// What a playlist export is expected to take (since 1.5.0 / 2.3.0): its file's size, which the free-space guard checks and
+/// What a playlist export is expected to take: its file's size, which the free-space guard checks and
 /// keeps as clip jobs' estimates are, and the time to make it, both shown before it starts.
 /// </summary>
 /// <remarks>

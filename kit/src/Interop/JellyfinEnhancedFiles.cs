@@ -40,9 +40,6 @@ internal static class JellyfinEnhancedFiles
     /// <summary>The Plugin Pages id of JE's bookmarks page.</summary>
     public const string BookmarksPageId = "Jellyfin.Plugin.JellyfinEnhanced.BookmarksPage";
 
-    /// <summary>The Plugin Pages URL of JE's bookmarks page.</summary>
-    public const string BookmarksPageUrl = "/JellyfinEnhanced/bookmarksPage";
-
     /// <summary>
     /// The content of the Custom Tab JE creates for its bookmarks and renders them into (JE 12.8 to 12.12
     /// <c>configPage.html</c>, <c>CUSTOM_TAB_MANAGED_ENTRIES</c>, which recognises its own tab by this exact text).

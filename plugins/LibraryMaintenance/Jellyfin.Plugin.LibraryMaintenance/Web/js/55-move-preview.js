@@ -1,7 +1,7 @@
 // The Move dialog's preview: POST /Move/Plan for the chosen place, 400 ms after the admin's
 // last change (at once for a click), the older request cancelled. It shows the blockers (red) and warnings (amber) with
 // a title for each code and the server's own sentence, then From and To, how (an instant rename on the same drive, or a
-// copy to another drive, which v1 blocks with move.cross-volume-later), the files and bytes, the space needed on each
+// copy to another drive, which is blocked with move.cross-volume-later), the files and bytes, the space needed on each
 // drive, the folders it would create, what is kept (counted now, a preview: the move reads them again) and what is
 // regenerated. "Check again" plans again (a file in use, someone playing it). A plan is kept 15 minutes on the
 // server; once its time is up the preview says it is out of date and the next change, or "Preview again", plans anew.
@@ -42,32 +42,18 @@ function createMovePreview(session, host) {
         }
     }
 
-    function setMoveButton(plan) {
-        const button = session.moveButton;
-        if (!button) {
-            return;
-        }
-
-        const blocked = !plan || state.stale || (plan.Blockers || []).length > 0;
-        button.disabled = blocked;
-        const files = plan && plan.Units && plan.Units[0] ? plan.Units[0].Files : 0;
-        button.textContent = files > 0 ? 'Move ' + movePlural(files, 'file', 'files') : 'Move';
-    }
-
     function request(destination, immediate) {
         cancel();
         state.stale = false;
         if (!destination) {
             state.plan = null;
-            moveClear(output);
+            kit.clear(output);
             statusLine.textContent = 'This place can\'t be previewed; choose another.';
-            setMoveButton(null);
             return;
         }
 
         statusLine.textContent = 'Previewing…';
         output.setAttribute('aria-busy', 'true');
-        setMoveButton(null);
         state.timer = setTimeout(function () {
             run(destination);
         }, immediate ? 0 : MOVE_PREVIEW_DELAY_MS);
@@ -86,7 +72,6 @@ function createMovePreview(session, host) {
         state.abort = controller;
         statusLine.textContent = 'Previewing…';
         output.setAttribute('aria-busy', 'true');
-        setMoveButton(null);
         movePostPlan({ ItemIds: [session.itemId], Destination: destination }, controller ? controller.signal : undefined).then(function (plan) {
             if (seq !== state.seq || state.destroyed) {
                 return;
@@ -109,13 +94,12 @@ function createMovePreview(session, host) {
             state.abort = null;
             state.plan = null;
             output.removeAttribute('aria-busy');
-            moveClear(output);
+            kit.clear(output);
             output.append(moveErrorBox(error, function () {
                 run(destination);
             }));
             statusLine.textContent = 'No preview: ' + moveErrorInfo(error).title + '.';
             again.textContent = 'Check again';
-            setMoveButton(null);
             if (error && error.status === 409) {
                 moveRememberRefusal(session.itemId, error);
             }
@@ -138,12 +122,11 @@ function createMovePreview(session, host) {
             statusLine.textContent = 'This preview is out of date. Preview again to see what a move would do now.';
             output.classList.add(moveClass('stale'));
             again.textContent = 'Preview again';
-            setMoveButton(plan);
         }, Math.max(0, expires - Date.now()));
     }
 
     function render(plan) {
-        moveClear(output);
+        kit.clear(output);
         output.classList.remove(moveClass('stale'));
         const blockers = Array.isArray(plan.Blockers) ? plan.Blockers : [];
         const warnings = Array.isArray(plan.Warnings) ? plan.Warnings : [];
@@ -151,8 +134,8 @@ function createMovePreview(session, host) {
         // "could" while this build can't move: the preview never says a move can happen.
         const can = session.caps && session.caps.CanMove ? 'It can move there' : 'It could move there';
         statusLine.textContent = blockers.length > 0
-            ? movePlural(blockers.length, 'blocker', 'blockers') + ': it can\'t move there now.'
-            : (warnings.length > 0 ? can + ', with ' + movePlural(warnings.length, 'warning', 'warnings') + '.' : can + ': nothing stands in the way.');
+            ? kit.format.count(blockers.length, 'blocker', 'blockers') + ': it can\'t move there now.'
+            : (warnings.length > 0 ? can + ', with ' + kit.format.count(warnings.length, 'warning', 'warnings') + '.' : can + ': nothing stands in the way.');
         again.textContent = blockers.length > 0 ? 'Check again' : 'Preview again';
         kit.append(output,
             moveIssues('Blockers', 'blocker', blockers),
@@ -160,7 +143,6 @@ function createMovePreview(session, host) {
             moveFacts(plan, unit),
             moveKept(plan.Preserved),
             moveList('Regenerated or lost', Array.isArray(plan.Regenerated) ? plan.Regenerated.map(moveShown) : []));
-        setMoveButton(plan);
     }
 
     return {
@@ -183,7 +165,7 @@ function moveIssues(label, kind, issues) {
     }
 
     const id = kit.cls('move-' + kind + 's-' + (++moveDialogs.sections));
-    return moveEl('div', { class: classesOf(moveClass('issues'), moveClass(kind + 's')) }, [
+    return moveEl('div', { class: kit.classes(moveClass('issues'), moveClass(kind + 's')) }, [
         moveEl('p', { id: id, class: moveClass('issues-label'), text: label }),
         moveEl('ul', { class: moveClass('issue-list'), 'aria-labelledby': id }, issues.map(function (issue) {
             const paths = Array.isArray(issue.Paths) ? issue.Paths : [];
@@ -225,11 +207,11 @@ function moveFacts(plan, unit) {
         moveFact('From', unit.From ? moveName(unit.From) : null),
         moveFact('To', unit.To ? moveName(unit.To) : null),
         moveFact('How', Object.prototype.hasOwnProperty.call(MOVE_METHOD_TEXT, plan.Method) ? MOVE_METHOD_TEXT[plan.Method] : plan.Method),
-        moveFact('Moves', typeof unit.Files === 'number' ? movePlural(unit.Files, 'file', 'files') + ', ' + kit.format.size(unit.Bytes || 0) : null),
+        moveFact('Moves', typeof unit.Files === 'number' ? kit.format.count(unit.Files, 'file', 'files') + ', ' + kit.format.size(unit.Bytes || 0) : null),
         moveFact('Space', space.length > 0 ? space.join('; ') : null),
         moveFact('Creates', created.length > 0 ? moveNames(created, '; ') : 'No new folder'),
         moveFact('Its own folder', unit.WrapFolderName ? moveName(unit.WrapFolderName) : null),
-        moveFact('Takes', typeof plan.EstimatedSeconds === 'number' ? 'About ' + movePlural(plan.EstimatedSeconds, 'second', 'seconds') : null)
+        moveFact('Takes', typeof plan.EstimatedSeconds === 'number' ? 'About ' + kit.format.count(plan.EstimatedSeconds, 'second', 'seconds') : null)
     ];
     const list = moveEl('dl', { class: moveClass('facts') });
     rows.forEach(function (row) {
@@ -247,16 +229,16 @@ function moveKept(kept) {
     }
 
     const lines = [];
-    lines.push('Watch state of ' + movePlural(kept.UserDataUsers || 0, 'user', 'users')
-        + ' (' + movePlural(kept.Favorites || 0, 'favourite', 'favourites') + ', ' + movePlural(kept.ResumePoints || 0, 'resume point', 'resume points') + ')');
+    lines.push('Watch state of ' + kit.format.count(kept.UserDataUsers || 0, 'user', 'users')
+        + ' (' + kit.format.count(kept.Favorites || 0, 'favourite', 'favourites') + ', ' + kit.format.count(kept.ResumePoints || 0, 'resume point', 'resume points') + ')');
     if (kept.DateCreated) {
         lines.push('Date added: ' + kit.format.date(kept.DateCreated));
     }
 
     const collections = Array.isArray(kept.Collections) ? kept.Collections : [];
     const playlists = Array.isArray(kept.Playlists) ? kept.Playlists : [];
-    lines.push(collections.length > 0 ? [movePlural(collections.length, 'collection', 'collections') + ': '].concat(moveNames(collections, ', ')) : 'No collections');
-    lines.push(playlists.length > 0 ? [movePlural(playlists.length, 'playlist', 'playlists') + ': '].concat(moveNames(playlists, ', ')) : 'No playlists');
+    lines.push(collections.length > 0 ? [kit.format.count(collections.length, 'collection', 'collections') + ': '].concat(moveNames(collections, ', ')) : 'No collections');
+    lines.push(playlists.length > 0 ? [kit.format.count(playlists.length, 'playlist', 'playlists') + ': '].concat(moveNames(playlists, ', ')) : 'No playlists');
     const locked = Array.isArray(kept.LockedFields) ? kept.LockedFields : [];
     lines.push('Metadata edits: ' + (Object.prototype.hasOwnProperty.call(MOVE_CARRY_OVER_TEXT, kept.CarryOverMode) ? MOVE_CARRY_OVER_TEXT[kept.CarryOverMode] : String(kept.CarryOverMode || '')) + (locked.length > 0 ? '; locked: ' + locked.join(', ') : ''));
     lines.push('Images kept by Jellyfin: ' + (kept.InternalImages || 0));
@@ -265,7 +247,7 @@ function moveKept(kept) {
     }
 
     if (typeof kept.TrickplayResolutions === 'number') {
-        lines.push('Trickplay: ' + movePlural(kept.TrickplayResolutions, 'resolution', 'resolutions'));
+        lines.push('Trickplay: ' + kit.format.count(kept.TrickplayResolutions, 'resolution', 'resolutions'));
     }
 
     const hooks = Array.isArray(kept.HookConsumers) ? kept.HookConsumers : [];

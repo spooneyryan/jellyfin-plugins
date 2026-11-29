@@ -1,7 +1,7 @@
 ---
 name: "Access Roles"
 guid: "7cbc1019-49a5-4b97-8aa2-279de946ef88"
-version: "1.0.4.0"
+version: "1.1.0.0"
 targetAbi: "10.11.5.0"
 framework: "net9.0"
 overview: "Give your users roles that lock their settings and pick which libraries they can open"
@@ -20,6 +20,23 @@ owner: "NoRepine"
 artifacts:
 - "Jellyfin.Plugin.AccessRoles.dll"
 changelog: |
+  1.1.0
+  - If the data file can't be saved during a library sync, the sync
+    carries on with the other users and nobody is refused at sign-in.
+    Diagnostics names the users it couldn't finish.
+  - Settings changed on Jellyfin's own plugin settings page are kept
+    in the audit log, with who changed them.
+  - The admin page says when it can't read its data or part of its
+    status, and allows no changes until it can.
+  - If the status can't be read, the Data tab says so and keeps Check
+    the file off, instead of calling the data file read-only.
+  - Up to 365 snapshots of the data file can be kept (was 100).
+  - On Linux, library folders that differ only in letter case are no
+    longer taken for the same library.
+  - For scripts: error replies spell the error field "code" (lower
+    case), not "Code".
+  - The server log names who did each admin action, and the README has
+    the steps for stopping, recovering and removing the plugin.
   1.0.4
   - Lock parts of a user's own settings, such as profile or playback.
   - Pick which libraries each role can open, and keep every user's

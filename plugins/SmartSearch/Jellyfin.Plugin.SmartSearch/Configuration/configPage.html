@@ -132,7 +132,7 @@
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="SearchTimeoutSeconds">Longest search (seconds)</label>
                         <input id="SearchTimeoutSeconds" name="SearchTimeoutSeconds" type="number" is="emby-input" min="1" max="300" step="1" />
-                        <div class="fieldDescription">A search that runs longer is stopped and refused. 20 by default.</div>
+                        <div class="fieldDescription">A search that runs longer is stopped and refused; it is checked between reads of the library, so one long read can run past it. The same limit applies to each update of a dynamic collection. 20 by default.</div>
                     </div>
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="MaxConcurrentSearches">Searches at once</label>
@@ -173,21 +173,21 @@
                     </div>
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="SnapshotsToKeep">Daily snapshots to keep</label>
-                        <input id="SnapshotsToKeep" name="SnapshotsToKeep" type="number" is="emby-input" min="0" max="100" step="1" />
-                        <div class="fieldDescription">Copies of the saved queries taken by the daily maintenance task. 7 by default; 0 takes none.</div>
+                        <input id="SnapshotsToKeep" name="SnapshotsToKeep" type="number" is="emby-input" min="0" max="365" step="1" />
+                        <div class="fieldDescription">Copies of the saved queries and of the dynamic collection definitions taken by the daily maintenance task. 7 by default; 0 takes none; at most 365.</div>
                     </div>
-                    <h3>Auto-collections</h3>
+                    <h3>Dynamic collections</h3>
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
                             <input is="emby-checkbox" type="checkbox" id="EnableAutoCollections" name="EnableAutoCollections" />
-                            <span>Keep auto-collections up to date</span>
+                            <span>Keep dynamic collections up to date</span>
                         </label>
-                        <div class="fieldDescription checkboxFieldDescription">Off, no auto-collection is created or updated; the collections stay as they are.</div>
+                        <div class="fieldDescription checkboxFieldDescription">Off, no dynamic collection is created or updated; the collections stay as they are.</div>
                     </div>
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
                             <input is="emby-checkbox" type="checkbox" id="ShowCollectionNote" name="ShowCollectionNote" />
-                            <span>Say on an auto-collection's page that it updates automatically</span>
+                            <span>Say on a dynamic collection's page that it updates automatically</span>
                         </label>
                         <div class="fieldDescription checkboxFieldDescription">Users who manage collections also get Edit and Refresh now there.</div>
                     </div>
@@ -199,12 +199,12 @@
                         <div class="fieldDescription checkboxFieldDescription">Once per collection, at its next update. A poster you remove or replace afterwards is left as it is, and turning this off removes none.</div>
                     </div>
                     <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="MaxAutoCollections">Most auto-collections</label>
+                        <label class="inputLabel inputLabelUnfocused" for="MaxAutoCollections">Most dynamic collections</label>
                         <input id="MaxAutoCollections" name="MaxAutoCollections" type="number" is="emby-input" min="1" max="1000" step="1" />
                         <div class="fieldDescription">100 by default.</div>
                     </div>
                     <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="MaxMembersPerCollection">Most items in one auto-collection</label>
+                        <label class="inputLabel inputLabelUnfocused" for="MaxMembersPerCollection">Most items in one dynamic collection</label>
                         <input id="MaxMembersPerCollection" name="MaxMembersPerCollection" type="number" is="emby-input" min="1" max="20000" step="1" />
                         <div class="fieldDescription">A collection keeps its items in one database row and in its collection.xml. 5,000 by default.</div>
                     </div>
@@ -276,7 +276,7 @@
                             <input is="emby-checkbox" type="checkbox" id="GuardBlockEmpty" name="GuardBlockEmpty" />
                             <span>Never empty a collection on its own</span>
                         </label>
-                        <div class="fieldDescription checkboxFieldDescription">A change that would remove every item waits for a review, unless the auto-collection allows being empty.</div>
+                        <div class="fieldDescription checkboxFieldDescription">A change that would remove every item waits for a review, unless the dynamic collection allows being empty.</div>
                     </div>
                     <div>
                         <button is="emby-button" type="submit" class="raised button-submit block"><span>Save</span></button>
@@ -318,7 +318,7 @@
                 <div id="SmartSearchImportReport" class="smartSearchReport" aria-live="polite"></div>
 
                 <h3>Snapshots</h3>
-                <div class="fieldDescription">The daily maintenance keeps copies of the saved queries (Daily snapshots to keep, above), and a copy is taken before every import, restore and other change of many queries at once. Restoring one makes the saved queries the snapshot's, after a copy of them as they are now. Check it first: the check changes nothing.</div>
+                <div class="fieldDescription">The daily maintenance keeps copies of the saved queries and of the dynamic collection definitions (Daily snapshots to keep, above), and a copy is taken before every import, restore and other change of many at once. Restoring one makes the saved queries, or the dynamic collection definitions, the snapshot's, after a copy of them as they are now; the other part stays as it is. Check it first: the check changes nothing. A dynamic collection that a restore changes or brings back holds any removal for a review the next time it updates.</div>
                 <div id="SmartSearchSnapshots"></div>
                 <div id="SmartSearchRestoreReport" class="smartSearchReport" aria-live="polite"></div>
 
@@ -379,7 +379,15 @@
 
                 function loadDiagnostics() {
                     return ApiClient.getJSON(ApiClient.getUrl('SmartSearch/Admin/Diagnostics')).then(function (diagnostics) {
-                        page.querySelector('#smartSearchDiagnostics').textContent = JSON.stringify(diagnostics, null, 2);
+                        // An entry the server couldn't describe arrives as { FailedEntry, Error }: one line in words.
+                        const shown = {};
+                        Object.keys(diagnostics || {}).forEach(function (key) {
+                            const entry = diagnostics[key];
+                            shown[key] = entry && entry.FailedEntry
+                                ? 'Couldn\'t be read' + (entry.Error ? ' (' + entry.Error + ')' : '') + '. The server log has the details.'
+                                : entry;
+                        });
+                        page.querySelector('#smartSearchDiagnostics').textContent = JSON.stringify(shown, null, 2);
                     }, function () {
                         page.querySelector('#smartSearchDiagnostics').textContent = 'The diagnostics could not be read.';
                     });
@@ -389,6 +397,20 @@
 
                 function find(id) {
                     return page.querySelector('#' + id);
+                }
+
+                // Gives a node the nodes listed (none: empties it), one child at a time, as the kit's kit.clear does on a
+                // browser without replaceChildren (Chrome before 86, the browser of many smart TVs). The kit isn't always
+                // beside this page, so the page has its own.
+                function setChildren(node, nodes) {
+                    while (node.firstChild) {
+                        node.removeChild(node.firstChild);
+                    }
+
+                    (nodes || []).forEach(function (child) {
+                        node.appendChild(child);
+                    });
+                    return node;
                 }
 
                 function element(tag, text, className) {
@@ -420,9 +442,10 @@
                     }
                 }
 
+                // The date and time in the browser's locale; '' for no value (new Date(null) is 1 January 1970).
                 function dateText(value) {
                     var date = new Date(value);
-                    return isNaN(date.getTime()) ? '' : date.toLocaleString();
+                    return value && !isNaN(date.getTime()) ? date.toLocaleString() : '';
                 }
 
                 function count(n, one, many) {
@@ -470,13 +493,99 @@
                     });
                 }
 
+                // ---------------------------------------------------------------- loading and saving the settings
+
+                // Save works only once the settings have been read into the form. A form that was never filled holds
+                // blanks, and saving it would switch every setting off.
+                var saveButton = form.querySelector('button[type="submit"]');
+                var settingsLoaded = false;
+                var settingsProblem = null;
+
+                function setSettingsLoaded(loaded) {
+                    settingsLoaded = loaded;
+                    setDisabled(saveButton, !loaded);
+                }
+
+                // Why a request failed, as a sentence: the server's own, else its status, else that it could not be reached.
+                function failureText(error) {
+                    return problemText(error, error && error.status ? 'The server returned an error (' + error.status + ').' : 'The server could not be reached.').then(function (r) {
+                        return r.text;
+                    });
+                }
+
+                // Says in the form why the settings could not be loaded (at its top, with "Try again") or saved (above
+                // Save). null takes the line away.
+                function showSettingsProblem(text, retry) {
+                    if (settingsProblem && settingsProblem.parentNode) {
+                        settingsProblem.parentNode.removeChild(settingsProblem);
+                    }
+
+                    settingsProblem = null;
+                    if (text === null) {
+                        return;
+                    }
+
+                    settingsProblem = warning(text, 'alert');
+                    settingsProblem.id = 'smartSearchSettingsProblem';
+                    if (retry) {
+                        settingsProblem.appendChild(document.createTextNode(' '));
+                        settingsProblem.appendChild(button('Try again', retry));
+                        form.insertBefore(settingsProblem, form.firstChild);
+                    } else {
+                        saveButton.parentNode.insertBefore(settingsProblem, saveButton);
+                    }
+                }
+
+                // An error in this page's own script (not a failed request): its message in brackets, for a sentence.
+                function errorDetail(error) {
+                    return error && error.message ? ' (' + error.message + ')' : '';
+                }
+
+                setSettingsLoaded(false);
+
+                // Each load has a number; only the latest one's answer counts (the page can be shown again while an
+                // earlier load is still on its way). A failed request and an error in filling the form are told apart.
+                var loadNumber = 0;
+                function loadConfig() {
+                    var number = ++loadNumber;
+                    Dashboard.showLoadingMsg();
+                    setSettingsLoaded(false);
+                    showSettingsProblem(null);
+                    return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        if (number !== loadNumber) {
+                            return;
+                        }
+
+                        Dashboard.hideLoadingMsg();
+                        try {
+                            fill(config);
+                        } catch (error) {
+                            showSettingsProblem('The settings were read, but this page couldn\'t show them' + errorDetail(error) + ', so they can\'t be saved yet.', loadConfig);
+                            return;
+                        }
+
+                        setSettingsLoaded(true);
+                    }, function (error) {
+                        if (number !== loadNumber) {
+                            return null;
+                        }
+
+                        Dashboard.hideLoadingMsg();
+                        return failureText(error).then(function (why) {
+                            if (number === loadNumber) {
+                                showSettingsProblem('The settings couldn\'t be loaded, so they can\'t be saved yet. ' + why, loadConfig);
+                            }
+                        });
+                    });
+                }
+
                 function postJson(path, query, body) {
                     return ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl(path) + (query ? '?' + query : ''), data: body === undefined ? '{}' : body, contentType: 'application/json', dataType: 'json' });
                 }
 
-                // The auto-collections a change would leave without their query, each with the server's reasons; and, when
+                // The dynamic collections a change would leave without their query, each with the server's reasons; and, when
                 // there are some, the check box a real run needs (force).
-                // The auto-collections a change breaks: before it (a dry run, a refusal), with the box to go on anyway; after
+                // The dynamic collections a change breaks: before it (a dry run, a refusal), with the box to go on anyway; after
                 // a forced run (done), what lost its query.
                 function brokenList(list, what, done) {
                     var parts = [];
@@ -484,7 +593,7 @@
                         return parts;
                     }
 
-                    parts.push(warning(count(list.length, 'auto-collection', 'auto-collections') + (done ? ' lost the saved query ' : ' would lose the saved query ') + (list.length === 1 ? 'it uses' : 'they use') + ':', 'alert'));
+                    parts.push(warning(count(list.length, 'dynamic collection', 'dynamic collections') + (done ? ' lost the saved query ' : ' would lose the saved query ') + (list.length === 1 ? 'it uses' : 'they use') + ':', 'alert'));
                     var ul = element('ul');
                     list.forEach(function (c) {
                         var li = element('li');
@@ -501,7 +610,7 @@
                     var box = element('input', null, 'smartSearchForce');
                     box.type = 'checkbox';
                     label.appendChild(box);
-                    label.appendChild(element('span', what + ' anyway: these auto-collections lose their query'));
+                    label.appendChild(element('span', what + ' anyway: these dynamic collections lose their query'));
                     parts.push(element('div', null, 'checkboxContainer'));
                     parts[parts.length - 1].appendChild(label);
                     return parts;
@@ -532,12 +641,12 @@
                             link.remove();
                             setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
                             Dashboard.hideLoadingMsg();
-                            status.replaceChildren(element('span', 'Exported as ' + name + '. It holds every user\'s saved queries, private ones too: keep it safe.'));
+                            setChildren(status, [element('span', 'Exported as ' + name + '. It holds every user\'s saved queries, private ones too: keep it safe.')]);
                         });
                     }).then(null, function (response) {
                         Dashboard.hideLoadingMsg();
                         return problemText(response, 'The export didn\'t work.').then(function (r) {
-                            status.replaceChildren(warning(String(r), 'alert'));
+                            setChildren(status, [warning(String(r), 'alert')]);
                         });
                     });
                 });
@@ -557,7 +666,7 @@
                 find('SmartSearchImportFile').addEventListener('change', function () {
                     var files = find('SmartSearchImportFile').files;
                     importFile = files && files.length ? files[0] : null;
-                    find('SmartSearchImportReport').replaceChildren();
+                    setChildren(find('SmartSearchImportReport'));
                     resetImport();
                 });
                 find('SmartSearchImportMode').addEventListener('change', resetImport);
@@ -579,7 +688,7 @@
                 };
 
                 // The import report, as text: the file, what happens to its queries, its users, the notes, the
-                // auto-collections it would break and the snapshot taken before.
+                // dynamic collections it would break and the snapshot taken before.
                 function renderImport(r) {
                     var c = r.Records || {};
                     var dry = r.DryRun !== false;
@@ -605,16 +714,16 @@
                     var ac = r.AutoCollections;
                     if (ac) {
                         var a = ac.Records || {};
-                        parts.push(element('p', 'Auto-collections in the file: ' + (a.Incoming || 0) + '. ' + (dry ? 'The import would add ' : 'Added ') + (a.Added || 0)
+                        parts.push(element('p', 'Dynamic collections in the file: ' + (a.Incoming || 0) + '. ' + (dry ? 'The import would add ' : 'Added ') + (a.Added || 0)
                             + ' (without collections), ' + (dry ? 'update ' : 'updated ') + (a.Updated || 0) + ', ' + (dry ? 'leave ' : 'left ') + (a.Unchanged || 0) + ' unchanged, '
                             + (dry ? 'keep ' : 'kept ') + (a.KeptNewer || 0) + ' newer here, and ' + (dry ? 'skip ' : 'skipped ') + ((a.Skipped || 0) + (a.SkippedUnknownUser || 0)) + '.'));
                         (ac.Notes || []).forEach(function (note) { parts.push(warning(note)); });
                         if (ac.SafetySnapshot) {
-                            parts.push(element('p', 'A snapshot of the auto-collections as they were was taken first: ' + ac.SafetySnapshot + '.'));
+                            parts.push(element('p', 'A snapshot of the dynamic collections as they were was taken first: ' + ac.SafetySnapshot + '.'));
                         }
                     }
 
-                    find('SmartSearchImportReport').replaceChildren.apply(find('SmartSearchImportReport'), parts);
+                    setChildren(find('SmartSearchImportReport'), parts);
                 }
 
                 function runImport(dryRun) {
@@ -638,7 +747,7 @@
                         Dashboard.hideLoadingMsg();
                         return problemText(response, 'The import didn\'t work.').then(function (r) {
                             var parts = [warning(String(r), 'alert')].concat(brokenList(r.problem.autoCollections || r.problem.AutoCollections, 'Import'));
-                            report.replaceChildren.apply(report, parts);
+                            setChildren(report, parts);
                         });
                     });
                 }
@@ -649,15 +758,19 @@
                 // The snapshots, newest first: each checked (a dry run of its restore), then restored from its report.
                 function renderRestore(snapshot, r, dryRun) {
                     var node = find('SmartSearchRestoreReport');
-                    var parts = [element('p', dryRun
-                        ? 'Checked, nothing was changed. Restoring ' + snapshot.Name + ' would make the saved queries its ' + count(r.Queries, 'query', 'queries') + ', after a snapshot of them as they are now.'
-                        : 'Restored ' + (r.RestoredFrom || snapshot.Name) + ': ' + count(r.Queries, 'query', 'queries') + '.')];
+                    var parts = [element('p', snapshot.definitions
+                        ? (dryRun
+                            ? 'Checked, nothing was changed. Restoring ' + snapshot.Name + ' would make the dynamic collection definitions its ' + count(r.AutoCollections, 'definition', 'definitions') + ', after a snapshot of them as they are now.'
+                            : 'Restored ' + (r.RestoredFrom || snapshot.Name) + ': ' + count(r.AutoCollections, 'dynamic collection definition', 'dynamic collection definitions') + '.')
+                        : (dryRun
+                            ? 'Checked, nothing was changed. Restoring ' + snapshot.Name + ' would make the saved queries its ' + count(r.Queries, 'query', 'queries') + ', after a snapshot of them as they are now.'
+                            : 'Restored ' + (r.RestoredFrom || snapshot.Name) + ': ' + count(r.Queries, 'query', 'queries') + '.'))];
                     parts = parts.concat(brokenList(r.BrokenAutoCollections, 'Restore', !dryRun));
                     if (dryRun) {
                         parts.push(restoreButton(snapshot));
                     }
 
-                    node.replaceChildren.apply(node, parts);
+                    setChildren(node, parts);
                 }
 
                 function restoreButton(snapshot) {
@@ -685,7 +798,7 @@
                                 parts.push(restoreButton(snapshot));
                             }
 
-                            node.replaceChildren.apply(node, parts);
+                            setChildren(node, parts);
                         });
                     });
                 }
@@ -703,21 +816,30 @@
                     moderate: 'a removal by a moderator',
                     migrate: 'an upgrade'
                 };
+                // One table of snapshots; definitions marks those of the dynamic collection definitions.
+                function snapshotTable(list, definitions) {
+                    return table(['Taken', 'Why', 'Size', ''], list.map(function (s) {
+                        var why = s.Kind === 'PreOp' ? snapshotKinds.PreOp + (s.Operation ? codeText(snapshotOperations, s.Operation) : 'a change') : (snapshotKinds[s.Kind] || s.Kind || '');
+                        var snapshot = { Name: s.Name, definitions: definitions };
+                        return [dateText(s.Utc), why, Math.max(1, Math.round((s.Size || 0) / 1024)) + ' KB', button('Check restore', function () { restore(snapshot, true); }, 'smartSearchRestoreCheck')];
+                    }));
+                }
+
                 function loadSnapshots() {
                     var node = find('SmartSearchSnapshots');
                     return ApiClient.getJSON(ApiClient.getUrl('SmartSearch/Admin/Snapshots')).then(function (r) {
                         var list = (r && r.Snapshots) || [];
-                        if (!list.length) {
-                            node.replaceChildren(element('p', 'No snapshots yet.'));
+                        var definitions = (r && r.AutoCollections && r.AutoCollections.Snapshots) || [];
+                        if (!list.length && !definitions.length) {
+                            setChildren(node, [element('p', 'No snapshots yet.')]);
                             return;
                         }
 
-                        node.replaceChildren(table(['Taken', 'Why', 'Size', ''], list.map(function (s) {
-                            var why = s.Kind === 'PreOp' ? snapshotKinds.PreOp + (s.Operation ? codeText(snapshotOperations, s.Operation) : 'a change') : (snapshotKinds[s.Kind] || s.Kind || '');
-                            return [dateText(s.Utc), why, Math.max(1, Math.round((s.Size || 0) / 1024)) + ' KB', button('Check restore', function () { restore(s, true); }, 'smartSearchRestoreCheck')];
-                        })));
+                        var parts = [element('h4', 'Saved queries'), list.length ? snapshotTable(list, false) : element('p', 'No snapshots yet.')];
+                        parts.push(element('h4', 'Dynamic collection definitions'), definitions.length ? snapshotTable(definitions, true) : element('p', 'No snapshots yet.'));
+                        setChildren(node, parts);
                     }, function () {
-                        node.replaceChildren(warning('The snapshots could not be read.', 'alert'));
+                        setChildren(node, [warning('The snapshots could not be read.', 'alert')]);
                     });
                 }
 
@@ -726,26 +848,47 @@
                 });
 
                 page.addEventListener('pageshow', function () {
-                    Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        fill(config);
-                        Dashboard.hideLoadingMsg();
-                    }, function () {
-                        Dashboard.hideLoadingMsg();
-                    });
+                    loadConfig();
                     loadDiagnostics();
                 });
 
                 form.addEventListener('submit', function (e) {
                     e.preventDefault();
+                    if (!settingsLoaded) {
+                        // The form holds no settings yet (they are being read, or could not be): nothing to save.
+                        return false;
+                    }
+
+                    showSettingsProblem(null);
                     Dashboard.showLoadingMsg();
+
+                    // Where it got to, so a failure says what is true: a request that failed, the page's own script
+                    // failing before anything was sent, or after the server saved the settings.
+                    var step = 'request';
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        return ApiClient.updatePluginConfiguration(pluginId, read(config)).then(function (result) {
-                            Dashboard.processPluginConfigurationUpdateResult(result);
-                            loadDiagnostics();
-                        });
-                    }).catch(function () {
+                        step = 'form';
+                        var updated = read(config);
+                        step = 'request';
+                        return ApiClient.updatePluginConfiguration(pluginId, updated);
+                    }).then(function (result) {
+                        step = 'saved';
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                        loadDiagnostics();
+                    }).then(null, function (error) {
                         Dashboard.hideLoadingMsg();
+                        if (step === 'form') {
+                            showSettingsProblem('Nothing was saved: this page couldn\'t read the form' + errorDetail(error) + '.');
+                            return null;
+                        }
+
+                        if (step === 'saved') {
+                            showSettingsProblem('The settings were saved, but this page couldn\'t show it' + errorDetail(error) + '.');
+                            return null;
+                        }
+
+                        return failureText(error).then(function (why) {
+                            showSettingsProblem('Nothing was saved. ' + why);
+                        });
                     });
                     return false;
                 });

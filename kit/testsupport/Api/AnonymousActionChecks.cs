@@ -20,7 +20,7 @@ internal static class AnonymousActionChecks
     public static readonly IReadOnlyList<string> AllowedAnonymousEndpoints = ["ClientScript", "AdminScript"];
 
     /// <summary>
-    /// The Jellyfin 10.11.5 policies that admit a caller without a token. <c>AnonymousLanAccessPolicy</c> and
+    /// The Jellyfin policies that admit a caller without a token (10.11.5; 12.4's <c>Jellyfin.Api/Auth</c> has the same policies). <c>AnonymousLanAccessPolicy</c> and
     /// <c>LocalAccessOrRequiresElevation</c> succeed for any LAN or loopback address without looking at the user (v10.11.5
     /// Jellyfin.Api/Auth/AnonymousLanAccessPolicy/AnonymousLanAccessHandler.cs:36-38,
     /// Jellyfin.Api/Auth/LocalAccessOrRequiresElevationPolicy/LocalAccessOrRequiresElevationHandler.cs:37-39). The three

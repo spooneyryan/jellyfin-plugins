@@ -1,11 +1,11 @@
 /*
- * Smart Search web client for jellyfin-web 10.11, on the shared kit. The kit's EmbeddedScript
+ * Smart Search web client, on the shared kit. The kit's EmbeddedScript
  * concatenates kit.js and the files of this folder in name order into one IIFE, served by GET /SmartSearch/ClientScript
  * and added to index.html by the kit's middleware. It provides one page, Advanced Search (#/jfss-search): the scope bar
  * (item types, library), the basic search (title, years, genres), and the results as a grid or a list with "Load more",
  * each with Open and Play; the user's saved queries (save, open, rename, duplicate, share, copy a link, delete) on its
  * second tab; an "Advanced search" button in jellyfin-web's header, next to its own search button (70-entrypoints.js);
- * and a note on an auto-collection's details page (85-collectionnote.js): the jellyfin-web elements it uses besides the
+ * and a note on a dynamic collection's details page (85-collectionnote.js): the jellyfin-web elements it uses besides the
  * kit's page host and nav (Web/anchors.json).
  *
  * This file: every user-facing text.
@@ -42,6 +42,7 @@ const SS_TEXT = Object.freeze({
     genreCount: '{name} ({count})',
     search: 'Search',
     reset: 'Reset',
+    whereDropped: 'This link\'s rules were too long or couldn\'t be read, so they were left out and nothing was searched. Save a search to keep long rules.',
 
     // Basic and advanced.
     modeLabel: 'Form',
@@ -189,19 +190,19 @@ const SS_TEXT = Object.freeze({
     renamed: 'Renamed to {name}.',
     duplicated: 'Saved a copy: {name}.',
     open: 'Open',
-    autoCollectionsUpdate: '{count} auto-collections will update to match.',
-    autoCollectionsUpdateOne: '1 auto-collection will update to match.',
+    autoCollectionsUpdate: '{count} dynamic collections will update to match.',
+    autoCollectionsUpdateOne: '1 dynamic collection will update to match.',
 
-    // A save refused because the query changed elsewhere, or because auto-collections use it.
+    // A save refused because the query changed elsewhere, or because dynamic collections use it.
     conflictTitle: 'Changed elsewhere',
     conflictMessage: '{name} was changed elsewhere since you opened it. Reload it to see the change, or keep your search as a new query.',
     reload: 'Reload',
-    autoCollectionsTitle: 'Auto-collections use this query',
+    autoCollectionsTitle: 'Dynamic collections use this query',
     confirmChange: 'Save anyway',
     detachAndSave: 'Detach these collections, then save',
-    detachAndSaveNote: 'Detached, each auto-collection keeps a copy of this query as it is saved now and no longer follows your changes.',
-    detachedOne: '1 auto-collection was detached and keeps the query as it was.',
-    detachedMany: '{count} auto-collections were detached and keep the query as it was.',
+    detachAndSaveNote: 'Detached, each dynamic collection keeps a copy of this query as it is saved now and no longer follows your changes.',
+    detachedOne: '1 dynamic collection was detached and keeps the query as it was.',
+    detachedMany: '{count} dynamic collections were detached and keep the query as it was.',
 
     // Sharing and deleting.
     shareTitle: 'Share this query',
@@ -216,8 +217,8 @@ const SS_TEXT = Object.freeze({
     deleteMessage: 'Delete {name}? This can\'t be undone.',
     delete: 'Delete',
     deleted: 'Deleted {name}.',
-    detachTitle: 'Auto-collections use this query',
-    detachMessage: 'These auto-collections use {name}: {list}. Detach them (they keep a copy of this query) and delete it?',
+    detachTitle: 'Dynamic collections use this query',
+    detachMessage: 'These dynamic collections use {name}: {list}. Detach them (they keep a copy of this query) and delete it?',
     detachAndDelete: 'Detach them and delete',
 
     // The Saved queries tab.
@@ -236,8 +237,8 @@ const SS_TEXT = Object.freeze({
     saveCurrent: 'Save the current search',
     savedLoadFailed: 'The saved queries couldn\'t be loaded: {message}',
     updated: 'Updated {date}',
-    usedBy: 'Used by {count} auto-collections',
-    usedByOne: 'Used by 1 auto-collection',
+    usedBy: 'Used by {count} dynamic collections',
+    usedByOne: 'Used by 1 dynamic collection',
     needsNewer: 'Needs a newer Smart Search',
     hasErrors: 'Has errors',
     renameName: 'Rename {name}',
@@ -250,24 +251,24 @@ const SS_TEXT = Object.freeze({
     copyLinkTitle: 'The link to this query',
     copyLinkNote: 'Select the link and copy it.',
 
-    // The Auto-collections tab.
-    tabCollections: 'Auto-collections',
-    acNew: 'New auto-collection',
+    // The Dynamic collections tab.
+    tabCollections: 'Dynamic collections',
+    acNew: 'New dynamic collection',
     acRefreshAll: 'Refresh all',
-    acRefreshAllDone: 'Every auto-collection will update.',
+    acRefreshAllDone: 'Every dynamic collection will update.',
     acFilterLabel: 'Show',
     acFilterAll: 'All',
     acFilterReview: 'Needs review',
     acFilterErrors: 'Errors',
-    acList: 'Auto-collections',
-    acCount: '{count} auto-collections',
-    acCountOne: '1 auto-collection',
+    acList: 'Dynamic collections',
+    acCount: '{count} dynamic collections',
+    acCountOne: '1 dynamic collection',
     acEmpty: 'Turn a saved search into a collection that keeps itself up to date.',
-    acEmptyFilter: 'No auto-collection has this status.',
+    acEmptyFilter: 'No dynamic collection has this status.',
     acNoQueries: 'Save a search first.',
     acGoSearch: 'Go to Search',
-    acOff: 'Auto-collections are turned off by your server admin.',
-    acLoadFailed: 'The auto-collections couldn\'t be loaded: {message}',
+    acOff: 'Dynamic collections are turned off by your server admin.',
+    acLoadFailed: 'The dynamic collections couldn\'t be loaded: {message}',
     acSource: 'From {query}',
     acSourceHidden: 'A private query of {owner}',
     acSourceSnapshot: 'Its own copy of a query',
@@ -291,8 +292,8 @@ const SS_TEXT = Object.freeze({
     acToastStatus: '{name}: {status}',
     acTurnedOn: '{name} is on.',
     acTurnedOff: '{name} is off.',
-    acCreateFromSearch: 'Create auto-collection…',
-    acCreateFromQuery: 'Create an auto-collection from {name}',
+    acCreateFromSearch: 'Create dynamic collection…',
+    acCreateFromQuery: 'Create a dynamic collection from {name}',
 
     // Status chips.
     acStatusOk: 'Up to date',
@@ -303,7 +304,7 @@ const SS_TEXT = Object.freeze({
     acStatusNotCreated: 'Not created yet',
     acStatusQueryMissing: 'Query missing',
     acStatusQueryInvalid: 'Query invalid',
-    acStatusEvaluationUserMissing: 'Evaluation user missing',
+    acStatusEvaluationUserMissing: 'Watch-state user deleted',
     acStatusCreatorMissing: 'Creator missing',
     acStatusNeedsNewerVersion: 'Needs a newer Smart Search',
     acStatusError: 'Error',
@@ -313,6 +314,10 @@ const SS_TEXT = Object.freeze({
     acGuardMessage: 'Would remove {count} of its items.',
     acGuardHidden: '{count} of them are in libraries you can\'t open.',
     acGuardHiddenOne: '1 of them is in a library you can\'t open.',
+    acGuardDeadLinks: '{count} of them are links to items no longer in the library. Links can\'t be kept, so Keep these items lets them go too.',
+    acGuardDeadLinksOne: '1 of them is a link to an item no longer in the library. A link can\'t be kept, so Keep these items lets it go too.',
+    acGuardDeadLinksOnly: 'They are all links to items no longer in the library. Links can\'t be kept; only Apply removals lets them go.',
+    acGuardDeadLinksOnlyOne: 'It is a link to an item no longer in the library. A link can\'t be kept; only Apply removals lets it go.',
     acGuardApproved: 'The removals are approved and go with the next update.',
     acGuardApply: 'Apply removals',
     acGuardKeep: 'Keep these items',
@@ -329,25 +334,30 @@ const SS_TEXT = Object.freeze({
     acGuardReasonLocationUnreachable: 'A library folder can\'t be reached.',
     acGuardReasonCandidateDrop: 'The query finds less than half as many items as last time.',
     acGuardReasonStartupPass: 'The server has just started.',
-    acTetherMessage: 'The collection with this id no longer carries the Smart Search mark. It may have been replaced by a new collection with the same folder name, which stays as it is.',
+    acGuardReasonNoBaseline: 'There is no earlier update to compare with, so items the rules no longer find can\'t be told apart from items someone added by hand. Apply removals takes them out; Keep these items keeps them as pinned items.',
+    acTetherMessage: 'This collection is no longer the one Smart Search made. It may have been replaced by a new collection with the same folder name, which stays as it is.',
     acRecreate: 'Recreate',
     acCreate: 'Create the collection',
     acStopManaging: 'Stop managing',
     acRecreated: 'The collection of {name} is made.',
     acRecreateQueued: 'The collection of {name} is on its way.',
-    acOrphanedMessage: 'The collection was deleted. Recreate it, or delete this auto-collection.',
+    acOrphanedMessage: 'The collection was deleted. Recreate it, or delete this dynamic collection.',
     acNotCreatedMessage: 'Its collection isn\'t made yet.',
     acChooseQuery: 'Choose another query',
     acCreatorMissingMessage: 'The user who made it was deleted. Give it to another user, who then manages it; its saved query moves with it.',
+    acCreatorMissingMessageCopy: 'The user who made it was deleted. Give it to another user, who then manages it.',
     acReassignLabel: 'New creator',
     acReassignPick: 'Choose a user',
     acReassign: 'Give to this user',
     acReassigned: '{name} now belongs to {user}.',
+    acReassignTitle: 'Give to another user',
+    acReassignConfirm: 'Give {name} to {user}? Its saved query moves to them too, with the deleted user\'s other dynamic collections that follow it. This can\'t be undone here.',
+    acReassignConfirmCopy: 'Give {name} to {user}? This can\'t be undone here.',
     acLastError: 'Last error: {message}',
 
     // The editor.
-    acNewTitle: 'New auto-collection',
-    acEditTitle: 'Edit auto-collection',
+    acNewTitle: 'New dynamic collection',
+    acEditTitle: 'Edit dynamic collection',
     acNameLabel: 'Collection name',
     acNameChecking: 'Checking the name…',
     acNameFree: 'The name is free.',
@@ -362,7 +372,7 @@ const SS_TEXT = Object.freeze({
     acSourceCurrent: 'The current query',
     acSourceNone: 'Choose a saved query',
     acOpenInSearch: 'Open in search',
-    acCreatorOnly: 'Only its creator or an administrator can change the name, the query, the evaluation user and whether it is on.',
+    acCreatorOnly: 'Only its creator or an administrator can change the name, the query, whose watch state it reads and whether it is on.',
     acEvaluationLabel: 'Whose watch state',
     acEvaluationMe: 'Me',
     acEvaluationWarning: 'Everyone who can see this collection will see which items {user} has or hasn\'t watched.',
@@ -406,19 +416,22 @@ const SS_TEXT = Object.freeze({
     acCreated: 'Created {name}.',
     acCreating: '{name} is saved; its collection is on its way.',
     acPreviewStale: 'The members changed since the preview. Check the new preview, then save again.',
-    acChanged: 'Someone changed this auto-collection since you opened it. Close and open it again.',
+    acChanged: 'Someone changed this dynamic collection since you opened it. Close and open it again.',
 
     // Delete and history.
-    acDeleteTitle: 'Delete auto-collection',
-    acDeleteMessage: 'Delete the auto-collection {name}?',
+    acDeleteTitle: 'Delete dynamic collection',
+    acDeleteMessage: 'Delete the dynamic collection {name}?',
+    acDeleteGoes: 'Its pinned and excluded items and its history are deleted too and can\'t be brought back.',
+    acStopTitle: 'Stop managing',
+    acStopMessage: 'Stop managing {name}? The collection found under its id isn\'t the one Smart Search made, and it stays as it is.',
     acDeleteKeep: 'Keep the collection as a normal collection',
     acDeleteToo: 'Delete the collection too',
     acDeleted: 'Deleted {name}.',
     acHistoryTitle: 'History',
     acHistoryEmpty: 'No update has run yet.',
     acHistoryLine: '{date} · {reason} · +{added} −{removed} · {outcome} · {ms} ms',
-    acHistoryDead: '{count} dead links dropped',
-    acHistoryDeadOne: '1 dead link dropped',
+    acHistoryDead: '{count} links to deleted items removed',
+    acHistoryDeadOne: '1 link to a deleted item removed',
     acHistoryEdits: 'Manual changes: {pinned} pinned, {excluded} excluded, {reverted} put back',
     acHistoryRemoved: 'Removed by the last change: {count} items',
     acHistoryRemovedOne: 'Removed by the last change: 1 item',
@@ -441,7 +454,7 @@ const SS_TEXT = Object.freeze({
     acOutcomeStopped: 'stopped',
     acOutcomeFailed: 'failed',
 
-    // The note on an auto-collection's details page (85-collectionnote.js).
+    // The note on a dynamic collection's details page (85-collectionnote.js).
     acNoteUpdated: 'Updates automatically from a saved search · updated {ago}',
     acNoteNotUpdated: 'Updates automatically from a saved search · not updated yet',
     acNoteUpdating: 'Updates automatically from a saved search · updating…',
@@ -451,6 +464,9 @@ const SS_TEXT = Object.freeze({
     acNoteStillQueued: 'The update is still waiting; the page shows it once done.',
     acNoteRefreshFailed: 'The collection couldn\'t be refreshed: {message}'
 });
+
+// The table is the kit's too: kit.t(key, vars) fills a text's {name} placeholders, kit.tNodes puts a node in one.
+kit.addStrings(SS_TEXT);
 
 // The item kinds the server knows (BaseItemKind names), as the scope bar shows them.
 const SS_KIND_LABELS = Object.freeze({

@@ -124,6 +124,21 @@ public sealed class KitAbiGuardTests
         Assert.False(status.IsActive);
         Assert.Equal("unknown", status.Target);
         Assert.Contains("No metadata.", status.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            "Kit Test couldn't check the server's Jellyfin version (InvalidOperationException: No metadata.), so the plugin is inactive. "
+            + "Restart the server. If you see this again after the restart, reinstall Kit Test from the plugin catalog.",
+            status.Message);
+    }
+
+    [Fact]
+    public void ARegistrationThatFails_IsAnErrorThatSaysWhatToDo()
+    {
+        Assert.Equal(
+            "Kit Test couldn't register its services (InvalidOperationException: Broken.), so the plugin is inactive. "
+            + "Restart the server. If you see this again after the restart, reinstall Kit Test from the plugin catalog.",
+            KitAbiGuard.RegistrationFailedMessage("Kit Test", new InvalidOperationException("Broken.")));
+        Assert.StartsWith("A plugin couldn't register", KitAbiGuard.RegistrationFailedMessage(null, new InvalidOperationException()), StringComparison.Ordinal);
+        Assert.EndsWith("reinstall the plugin from the plugin catalog.", KitAbiGuard.RegistrationFailedMessage(null, new InvalidOperationException()), StringComparison.Ordinal);
     }
 
     [Fact]

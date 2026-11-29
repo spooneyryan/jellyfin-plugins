@@ -272,39 +272,6 @@ public sealed class SqliteRatingsStoreTests : IDisposable
         Assert.Equal(new RatingsStoreCounts(2, 1, 1, 2, 1, 1, 0), _fx.Store.Count());
     }
 
-    [Fact]
-    public async Task Counts_TheDetachedJeRatingsWhoseTmdbIdKeepsASeasonOrEpisodeSuffix_AsOnly0321KeptThem()
-    {
-        // The 0.3.21 sanity check: 0.3.21 kept JE 12.14's season and episode reviews detached under JE's whole TMDb
-        // key ("1399:s1:e2") as the series' id, which never attaches; since 0.3.22 the series' id alone, with the numbers.
-        Assert.Equal(0, _fx.Store.Count().DetachedJeWithKeySuffix);
-        RatingRecord Je(string kind, Dictionary<string, string>? ids, Dictionary<string, string>? seriesIds, int? season = null, int? episode = null, string origin = RatingValues.Origin.JellyfinEnhanced)
-            => StoreFixture.Movie(Alex, Guid.NewGuid()) with
-            {
-                Origin = origin,
-                DetachedUtc = StoreFixture.T0,
-                DetachReason = RatingValues.DetachReason.Missing,
-                Identity = new IdentitySnapshot { ItemId = Guid.NewGuid(), Kind = kind, Name = "TMDb 1399", ProviderIds = ids ?? [], SeriesProviderIds = seriesIds, Season = season, Episode = episode }
-            };
-
-        await _fx.Store.UpsertManyAsync(
-        [
-            Je("Series", new() { ["Tmdb"] = "1399:s1:e2" }, null), // 0.3.21's episode
-            Je("Series", new() { ["tmdb"] = "1399:S2" }, null), // 0.3.21's season, any case
-            Je("Episode", null, new() { ["Tmdb"] = "1399:s1:e3" }, 1, 3), // in the series' ids
-            Je("Episode", null, new() { ["Tmdb"] = "1399" }, 1, 2), // as 0.3.22 keeps it
-            Je("Season", null, new() { ["Tmdb"] = "1399" }, 0), // Specials
-            Je("Movie", new() { ["Tmdb"] = "603", ["Imdb"] = "tt0133093:s1" }, null), // only the Tmdb id counts
-            Je("Series", new() { ["Tmdb"] = "1399:s1:e9" }, null, origin: RatingValues.Origin.User), // not JE's
-            StoreFixture.Movie(Alex, Matrix, tmdb: "1399:s1") with { Origin = RatingValues.Origin.JellyfinEnhanced }, // attached
-        ], Ct);
-
-        Assert.Equal(3, _fx.Store.Count().DetachedJeWithKeySuffix);
-        Assert.Equal(7, _fx.Store.Count().Detached);
-        using var services = new ServiceCollection().AddSingleton<IRatingsStore>(_fx.Store).BuildServiceProvider();
-        Assert.Equal(3L, PluginServiceRegistrator.DescribeRecords(services)["DetachedJeWithKeySuffix"]);
-    }
-
     // --------------------------------------------------------------------------------------------------------- validation
 
     public static TheoryData<string> InvalidRecords => new()

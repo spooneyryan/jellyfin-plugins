@@ -16,6 +16,7 @@ using Jellyfin.Plugin.AccessRoles.Storage;
 using Jellyfin.Plugin.AccessRoles.Sync;
 using Jellyfin.Plugin.AccessRoles.Tests.TestSupport;
 using MediaBrowser.Model.Users;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 using static Jellyfin.Plugin.AccessRoles.Tests.TestSupport.AccessFixtures;
@@ -281,6 +282,8 @@ public sealed class LibrarySyncTests : IDisposable
         Assert.True(Assert.Single(confirmed.Users).Wrote);
         Assert.Equal([Kids.Id], _h.Server.Cached(admin.Id).GetPreferenceValues<Guid>(PreferenceKind.EnabledFolders));
         Assert.NotNull(_h.Store.Current.Assignments[0].ConfirmedNoFullAdminUtc);
+        var line = Assert.Single(_h.Audit.Read(0, 50, null, AuditActions.LockoutGuardConfirmed, null).Items);
+        Assert.Equal([admin.Id.ToString("N")], ((System.Text.Json.JsonElement)line.Details!["Users"]!).EnumerateArray().Select(u => u.GetString()));
 
         // The confirmation stays on record: the admin's own edit on the Dashboard is re-applied.
         _h.Server.AdminPost(admin.Id, p => p.EnableAllFolders = true);
@@ -1000,6 +1003,210 @@ public sealed class LibrarySyncTests : IDisposable
         Assert.True(_h.Server.Stored(second.Id).HasPermission(PermissionKind.EnableAllFolders));
         Assert.Equal(first.Id, Assert.Single(_h.Lines(AuditActions.PolicySynced)).TargetUserId);
         Assert.Equal([Kids.Id], _h.Store.Current.Ledger[first.Id].LastWrite!.EnabledFolders);
+    }
+
+    [Fact]
+    public async Task ADataFileSaveThatFailsAfterAWrite_KeepsTheRunGoing_AndEveryWriteIsAudited()
+    {
+        // The policy of the first user is written, then the data file can't be saved (a disk full, a locked file): the run
+        // goes on with the next user, and both writes get their line.
+        var first = _h.Server.Add("a-first", allFolders: true);
+        var second = _h.Server.Add("b-second", allFolders: true);
+        var role = Role(1, "Kid", mode: AccessRolesRoleLibraryMode.Only, refs: [Kids]);
+        await SaveAsync([role], [Assign(SyncHarness.Read(first), [role]), Assign(SyncHarness.Read(second), [role])], captureLedgerFor: [first, second]);
+        var blocker = _h.Store.Documents.FilePath + ".tmp";
+        _h.Server.DuringSave = id =>
+        {
+            if (id.Equals(first.Id))
+            {
+                Directory.CreateDirectory(blocker);
+            }
+            else
+            {
+                Directory.Delete(blocker);
+            }
+        };
+
+        var report = await _h.RunAsync(SyncTrigger.Manual);
+
+        Assert.All(report.Users, u => Assert.True(u.Wrote));
+        Assert.Equal([Kids.Id], _h.Server.Stored(first.Id).GetPreferenceValues<Guid>(PreferenceKind.EnabledFolders));
+        Assert.Equal([Kids.Id], _h.Server.Stored(second.Id).GetPreferenceValues<Guid>(PreferenceKind.EnabledFolders));
+        var lines = _h.Lines(AuditActions.PolicySynced);
+        Assert.Equal(new[] { first.Id, second.Id }.Order(), lines.Select(l => l.TargetUserId!.Value).Order());
+        Assert.Equal("true", SyncHarness.Detail(lines.Single(l => l.TargetUserId == first.Id), "DataFileNotSaved"));
+        Assert.Null(SyncHarness.Detail(lines.Single(l => l.TargetUserId == second.Id), "DataFileNotSaved"));
+        Assert.Null(_h.Store.Current.Ledger[first.Id].LastWrite);
+        Assert.Equal([Kids.Id], _h.Store.Current.Ledger[second.Id].LastWrite!.EnabledFolders);
+        // Diagnostics: the run couldn't finish for one user, whose write isn't recorded yet; the sync's last error says so.
+        Assert.Equal((1, 1, 2), (report.FailedUsers, report.WrittenNotRecorded, report.Written));
+        var status = _h.Status.Describe(null, "Reapply", 5, 0, 0, 0);
+        var lastRun = (IDictionary<string, object?>)status["LastRun"]!;
+        Assert.Equal((1, 1), ((int)lastRun["FailedUsers"]!, (int)lastRun["WrittenNotRecorded"]!));
+        Assert.StartsWith("The library sync couldn't finish for 1 user (the next run tries again): ", (string)status["LastError"]!, StringComparison.Ordinal);
+        Assert.Equal(1, ((IDictionary<string, object?>)status["Totals"]!)["Errors"]);
+        Assert.Equal(1, ((IDictionary<string, object?>)status["Totals"]!)["WrittenNotRecorded"]);
+
+        // One Error for the run, with the count (the store logged the failed save with its exception); the user's at Debug.
+        var error = Assert.Single(_h.Log.At(LogLevel.Error));
+        Assert.Contains("couldn't finish for 1 users", error.Message, StringComparison.Ordinal);
+        Assert.Null(error.Exception);
+        Assert.Contains(_h.Log.At(LogLevel.Debug), e => e.Message.Contains(first.Id.ToString(), StringComparison.Ordinal) && e.Exception is null);
+        _h.Server.DuringSave = null;
+
+        // The next run finds the first user in sync and records the write.
+        await _h.RunAsync(SyncTrigger.Retry);
+
+        Assert.Equal([Kids.Id], _h.Store.Current.Ledger[first.Id].LastWrite!.EnabledFolders);
+        Assert.Equal(0, (int)((IDictionary<string, object?>)_h.Status.Describe(null, "Reapply", 5, 0, 0, 0)["LastRun"]!)["FailedUsers"]!);
+    }
+
+    [Fact]
+    public async Task ASaveThatFailsForAUserInSync_IsShownInDiagnostics_AndLoggedOncePerRun()
+    {
+        // Only bookkeeping: the user's access is right, but recording it as the last write fails, run after run.
+        var kid = _h.Server.Add("kid", allFolders: false, folders: [Kids.Id]);
+        var role = Role(1, "Kid", mode: AccessRolesRoleLibraryMode.Only, refs: [Kids]);
+        await SaveAsync([role], [Assign(SyncHarness.Read(kid), [role])], captureLedgerFor: [kid]);
+
+        // A first run records the libraries it knows; then the last write is taken away again, and the file blocked.
+        await _h.RunAsync();
+        await _h.SaveAsync(d => d with { Ledger = new Dictionary<Guid, LedgerEntry>(d.Ledger) { [kid.Id] = d.Ledger[kid.Id] with { LastWrite = null } } });
+        var blocker = _h.Store.Documents.FilePath + ".tmp";
+        Directory.CreateDirectory(blocker);
+
+        var first = await _h.RunAsync();
+        var second = await _h.RunAsync(SyncTrigger.Retry);
+
+        Assert.Empty(first.Users);
+        Assert.Equal((1, 1), (first.FailedUsers, second.FailedUsers));
+        Assert.Null(_h.Store.Current.Ledger[kid.Id].LastWrite);
+        Assert.StartsWith("The library sync couldn't finish for 1 user", (string)_h.Status.Describe(null, "Reapply", 5, 0, 0, 0)["LastError"]!, StringComparison.Ordinal);
+        Assert.Equal(2, _h.Log.At(LogLevel.Error).Count());
+        Directory.Delete(blocker);
+
+        await _h.RunAsync(SyncTrigger.Retry);
+        Assert.Equal([Kids.Id], _h.Store.Current.Ledger[kid.Id].LastWrite!.EnabledFolders);
+    }
+
+    [Fact]
+    public async Task ASignInWhoseBookkeepingFails_IsNotRefused_AndTheFailureIsShownInDiagnostics()
+    {
+        var kid = _h.Server.Add("kid", allFolders: false, folders: [Kids.Id]);
+        var role = Role(1, "Kid", mode: AccessRolesRoleLibraryMode.Only, refs: [Kids]);
+        await SaveAsync([role], [Assign(SyncHarness.Read(kid), [role])], captureLedgerFor: [kid]);
+        var blocker = _h.Store.Documents.FilePath + ".tmp";
+        Directory.CreateDirectory(blocker);
+
+        var correction = await _h.Sync.CorrectUserAsync(kid.Id, SyncTrigger.SignIn, TimeSpan.FromSeconds(5), null, TestContext.Current.CancellationToken);
+
+        Assert.False(correction.Failed);
+        Assert.Null(correction.Result);
+        Assert.StartsWith("The library sync couldn't finish for 1 user", (string)_h.Status.Describe(null, "Reapply", 5, 0, 0, 0)["LastError"]!, StringComparison.Ordinal);
+        Directory.Delete(blocker);
+    }
+
+    [Fact]
+    public async Task AReleaseWhoseDropCantBeSaved_IsAuditedAsWritten_AndTheNextRunDropsIt()
+    {
+        var solo = _h.Server.Add("solo", allFolders: false, folders: [Kids.Id]);
+        var entry = Ledger(false, Movies) with
+        {
+            Release = new LedgerRelease { Choice = AccessRolesUnmanageChoice.Restore, RequestedUtc = _h.Now, EnabledFolders = [Movies.Id], Baseline = new LedgerAccess { EnabledFolders = [Kids.Id] } }
+        };
+        await _h.SaveAsync(d => d with { Ledger = new Dictionary<Guid, LedgerEntry> { [solo.Id] = entry } });
+        var blocker = _h.Store.Documents.FilePath + ".tmp";
+        _h.Server.DuringSave = _ => Directory.CreateDirectory(blocker);
+
+        var report = await _h.RunAsync();
+
+        var release = Assert.Single(report.Users);
+        Assert.Equal((SyncActionKind.Release, true), (release.Kind, release.Wrote));
+        Assert.NotNull(release.DataFileError);
+        Assert.Equal((1, 1), (report.FailedUsers, report.WrittenNotRecorded));
+        Assert.Equal([Movies.Id], _h.Server.Cached(solo.Id).GetPreferenceValues<Guid>(PreferenceKind.EnabledFolders));
+        Assert.NotNull(_h.Store.Current.Ledger[solo.Id].Release);
+        var line = Assert.Single(_h.Lines(AuditActions.LibraryAccessRestored));
+        Assert.Equal(("true", "true"), (SyncHarness.Detail(line, "PolicyWritten"), SyncHarness.Detail(line, "DataFileNotSaved")));
+        _h.Server.DuringSave = null;
+        Directory.Delete(blocker);
+
+        var next = await _h.RunAsync(SyncTrigger.Retry);
+
+        Assert.Equal((SyncActionKind.DropRelease, SyncReasons.AlreadyApplied), (Assert.Single(next.Users).Kind, next.Users[0].Reason));
+        Assert.Empty(_h.Store.Current.Ledger);
+    }
+
+    [Fact]
+    public async Task ADropOfAReleaseThatCantBeSaved_IsAFailedWrite_ThatWroteNothing()
+    {
+        var edited = _h.Server.Add("edited", allFolders: false, folders: [Horror.Id]);
+        var entry = Ledger(false, Movies) with
+        {
+            Release = new LedgerRelease { Choice = AccessRolesUnmanageChoice.Restore, RequestedUtc = _h.Now, EnabledFolders = [Movies.Id], Baseline = new LedgerAccess { EnabledFolders = [Kids.Id] } }
+        };
+
+        // A first run records the libraries it knows, so the blocked run saves nothing before the drop.
+        await _h.RunAsync();
+        await _h.SaveAsync(d => d with { Ledger = new Dictionary<Guid, LedgerEntry> { [edited.Id] = entry } });
+        var blocker = _h.Store.Documents.FilePath + ".tmp";
+        Directory.CreateDirectory(blocker);
+
+        var report = await _h.RunAsync();
+
+        var drop = Assert.Single(report.Users);
+        Assert.Equal((SyncActionKind.Skip, SyncReasons.WriteFailed, (PolicyWriteOutcome?)null), (drop.Kind, drop.Reason, drop.Outcome));
+        Assert.NotNull(drop.DataFileError);
+        Assert.Equal(1, report.FailedUsers);
+        Assert.Empty(_h.Server.Writes);
+        Assert.NotNull(_h.Store.Current.Ledger[edited.Id].Release);
+        Directory.Delete(blocker);
+    }
+
+    [Fact]
+    public async Task AnUnexpectedFailureAfterAWrite_IsAuditedAsWritten_NotAsNothingWritten()
+    {
+        // Not a failed save the store reports (a PluginException) but something else thrown after the policy was written:
+        // the line says the access was written and the bookkeeping wasn't saved.
+        var kid = _h.Server.Add("kid", allFolders: true);
+        var role = Role(1, "Kid", mode: AccessRolesRoleLibraryMode.Only, refs: [Kids]);
+        await SaveAsync([role], [Assign(SyncHarness.Read(kid), [role])], captureLedgerFor: [kid]);
+        _h.Server.DuringSave = _ => _h.Store.Dispose();
+
+        var report = await _h.RunAsync(SyncTrigger.Manual);
+
+        var write = Assert.Single(report.Users);
+        Assert.True(write.Wrote);
+        Assert.NotNull(write.DataFileError);
+        Assert.Equal([Kids.Id], _h.Server.Stored(kid.Id).GetPreferenceValues<Guid>(PreferenceKind.EnabledFolders));
+        Assert.Equal("true", SyncHarness.Detail(Assert.Single(_h.Lines(AuditActions.PolicySynced)), "DataFileNotSaved"));
+        Assert.Empty(_h.Lines(AuditActions.SyncSkipped));
+        Assert.Contains(_h.Log.At(LogLevel.Error), e => e.Exception is ObjectDisposedException);
+    }
+
+    [Fact]
+    public async Task ADataFileSaveThatFailsBeforeAWrite_SkipsThatUser_AndWritesNothingForThem()
+    {
+        // The second user's original access can't be kept in the ledger, so their policy isn't written (Restore would have
+        // nothing to put back); the first user's write is still audited.
+        var first = _h.Server.Add("a-first", allFolders: true);
+        var second = _h.Server.Add("b-second", allFolders: true);
+        var role = Role(1, "Kid", mode: AccessRolesRoleLibraryMode.Only, refs: [Kids]);
+        await SaveAsync([role], [Assign(SyncHarness.Read(first), [role]), Assign(SyncHarness.Read(second), [role])], captureLedgerFor: [first]);
+        var blocker = _h.Store.Documents.FilePath + ".tmp";
+        _h.Server.DuringSave = _ => Directory.CreateDirectory(blocker);
+
+        var report = await _h.RunAsync(SyncTrigger.Manual);
+
+        var skipped = report.Users.Single(u => u.User.Id.Equals(second.Id));
+        Assert.Equal((SyncActionKind.Skip, SyncReasons.WriteFailed), (skipped.Kind, skipped.Reason));
+        Assert.True(_h.Server.Stored(second.Id).HasPermission(PermissionKind.EnableAllFolders));
+        Assert.Equal([Kids.Id], _h.Server.Stored(first.Id).GetPreferenceValues<Guid>(PreferenceKind.EnabledFolders));
+        Assert.Equal(first.Id, Assert.Single(_h.Lines(AuditActions.PolicySynced)).TargetUserId);
+        var line = Assert.Single(_h.Lines(AuditActions.SyncSkipped));
+        Assert.Equal((second.Id, "true"), (line.TargetUserId, SyncHarness.Detail(line, "DataFileNotSaved")));
+        Assert.False(_h.Store.Current.Ledger.ContainsKey(second.Id));
+        Directory.Delete(blocker);
     }
 
     [Fact]

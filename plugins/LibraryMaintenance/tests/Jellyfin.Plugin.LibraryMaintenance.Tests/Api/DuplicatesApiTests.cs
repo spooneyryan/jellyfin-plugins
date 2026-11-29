@@ -87,6 +87,32 @@ public sealed class DuplicatesApiTests
     }
 
     [Fact]
+    public async Task ChosenLibrariesThatAreGone_AreCounted_SoThePageCanSayWhyTheIndexReadsNone()
+    {
+        // Every included id is a library that was deleted or added again under a new id: the index reads no library.
+        var library = new DuplicatesLibrary();
+        library.Add("Heat", 1995);
+        library.Configuration = new PluginConfiguration { IncludedLibraryIds = [Guid.NewGuid(), Guid.NewGuid()] };
+        await using var host = await StartAsync(library);
+
+        await host.Services.GetRequiredService<MovieIndexService>().Rebuild().WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        using var response = await host.SendAsync(HttpMethod.Get, Index, As("admin"));
+        var body = await Json(response);
+
+        Assert.Equal(0, body.GetProperty("Movies").GetInt32());
+        Assert.Empty(body.GetProperty("Libraries").EnumerateArray());
+        Assert.Equal(2, body.GetProperty("MissingLibraries").GetInt32());
+
+        // Back to every library: the index reads them again, and nothing is missing.
+        library.Configuration = new PluginConfiguration();
+        await host.Services.GetRequiredService<MovieIndexService>().Rebuild().WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        using var again = await host.SendAsync(HttpMethod.Get, Index, As("admin"));
+        var after = await Json(again);
+        Assert.NotEmpty(after.GetProperty("Libraries").EnumerateArray());
+        Assert.Equal(0, after.GetProperty("MissingLibraries").GetInt32());
+    }
+
+    [Fact]
     public async Task TheIndex_CountsOnlyTheLibrariesTheCallerCanOpen_AndDiagnosticsHideTheServerWideNumbers()
     {
         // The counts are the caller's libraries'. Movies: Blade Runner merged (2 movies, 1 entry). More Movies: Heat. Across both: Alien, one

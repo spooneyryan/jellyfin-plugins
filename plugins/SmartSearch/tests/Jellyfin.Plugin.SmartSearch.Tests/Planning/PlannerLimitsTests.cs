@@ -18,6 +18,21 @@ namespace Jellyfin.Plugin.SmartSearch.Tests.Planning;
 public sealed class PlannerLimitsTests
 {
     [Fact]
+    public void EpisodeSeries_ReadsOnePastTheCap_AndDeclines()
+    {
+        var library = new Moq.Mock<MediaBrowser.Controller.Library.ILibraryManager>();
+        MediaBrowser.Controller.Entities.InternalItemsQuery? asked = null;
+        library.Setup(l => l.GetItemIds(Moq.It.IsAny<MediaBrowser.Controller.Entities.InternalItemsQuery>()))
+            .Callback((MediaBrowser.Controller.Entities.InternalItemsQuery q) => asked = q)
+            .Returns(() => Enumerable.Range(0, LoadedLookups.MaxEpisodes + 1).Select(_ => Guid.NewGuid()).ToList());
+
+        var pairs = new LoadedLookups(library.Object).EpisodeSeries(PlannerWorld.NewUser("viewer"), [Guid.NewGuid()], false, TestContext.Current.CancellationToken);
+
+        Assert.Null(pairs);
+        Assert.Equal(LoadedLookups.MaxEpisodes + 1, asked!.Limit);
+    }
+
+    [Fact]
     public void Plan_WithACancelledToken_ReadsNothing()
     {
         var world = World(out _);

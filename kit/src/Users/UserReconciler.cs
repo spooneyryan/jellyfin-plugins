@@ -25,8 +25,10 @@ namespace Jellyfin.Plugin.Kit.Users;
 /// <see cref="ApplyPolicyAsync"/>. An unknown id found later is not one: after a server is rebuilt and a data folder
 /// restored, every stored id is unknown, and a policy applied then would wipe everything before the admin could remap.</para>
 /// <para><b>The reconciler</b> (<see cref="ReconcileAsync"/>, run by the plugin's maintenance) compares the stored user ids
-/// with <see cref="KitUsers.GetAll"/> and marks unknown ids as orphans (<c>kit-users.json</c>): admin-visible, excluded
-/// from user views and aggregates (<see cref="IsOrphan"/>), and listed in Diagnostics with their last seen names. It
+/// with <see cref="KitUsers.GetAll"/> and marks unknown ids as orphans (<c>kit-users.json</c>): admin-visible (<see cref="IsOrphan"/>)
+/// and listed in Diagnostics with their last seen names. The mark hides nothing: no plugin reads it, and what an unknown
+/// id's records show is each plugin's own choice (a user's own views list only that user's records; admin pages and
+/// shared lists name such an owner "Deleted user" or "Former member"). It
 /// never changes a record. <b>Guard</b>: when more than one id, or more than 10 % of the records, would become orphans in
 /// one run, it changes nothing at all (no marks, no names), logs a Warning, and Diagnostics shows "Stored users don't match
 /// this server" until the admin remaps or applies the policy. Ids marked before (users deleted on this server while
@@ -38,13 +40,16 @@ namespace Jellyfin.Plugin.Kit.Users;
 /// records (User Ratings while its archive can't be read), the user is still marked deleted and the owner is recorded
 /// in the mark (<see cref="OrphanMark.PolicyPending"/>); every reconciliation applies the policy (the setting as it is
 /// then) to it again, after the owner's pre-operation snapshot, until it succeeds. Diagnostics counts them
-/// (<c>PolicyPending</c>). A read-only owner is left for the admin, as before. Since User Ratings 1.0.1 a pending
+/// (<c>PolicyPending</c>). A read-only owner is left for the admin. A pending
 /// policy is applied only while the server still doesn't know the id: a user who is back (Jellyfin's database restored
 /// with them in it) keeps every record, and their mark goes; while the server's user list can't be read or is empty,
 /// nothing pending is applied. A mark of any kind goes once the server knows its id.</para>
 /// </remarks>
 internal sealed class UserReconciler : IDisposable
 {
+    /// <summary>The 400 for a <i>Remap</i> that asks for another way to match than by name.</summary>
+    public const string ByMessage = "by must be Name.";
+
     /// <summary>The Diagnostics banner while the guard holds unknown ids back.</summary>
     public const string MismatchBanner = "Stored users don't match this server; was data restored from another server? Nothing was changed. Use Remap by name, or apply the deleted-user policy to users that were really deleted.";
 
@@ -57,6 +62,15 @@ internal sealed class UserReconciler : IDisposable
 
     /// <summary>The 409 of a bound remap whose plan changed since its dry run (<c>Changed</c>).</summary>
     public const string PlanChangedMessage = "Changed: the users to remap, their records, or the conflicts the remap would make, changed since the dry run. Nothing was written; run the dry run again and check it.";
+
+    /// <summary>The most user ids one <see cref="ApplyPolicyAsync"/> takes.</summary>
+    public const int MaxPolicyUserIds = 1000;
+
+    /// <summary>The guard: a run may mark at most this many new unknown ids, else it changes nothing.</summary>
+    public const int GuardMaxNewOrphanIds = 1;
+
+    /// <summary>The guard: a run may mark at most this share of the records, in percent, else it changes nothing.</summary>
+    public const int GuardMaxOrphanRecordsPercent = 10;
 
     private readonly Func<IReadOnlyDictionary<Guid, string>> _serverUsers;
     private readonly Func<IReadOnlyList<IUserDataOwner>> _owners;
@@ -161,17 +175,12 @@ internal sealed class UserReconciler : IDisposable
     }
 
     /// <summary>
-    /// Tells whether a user id is marked as an orphan: its records are left out of views and aggregates.
+    /// Tells whether a user id is marked as an orphan (a stored id the server doesn't know). The mark is for the admin and
+    /// Diagnostics: it hides no record.
     /// </summary>
     /// <param name="userId">The user id.</param>
     /// <returns><c>true</c> when marked.</returns>
     public bool IsOrphan(Guid userId) => _marks.Current.ContainsKey(userId);
-
-    /// <summary>
-    /// Lists the stored ids the server doesn't know, with their names, records and marks, without changing anything.
-    /// </summary>
-    /// <returns>The unknown users, most records first.</returns>
-    public IReadOnlyList<OrphanUser> FindUnknownUsers() => Survey().Unknown;
 
     /// <summary>
     /// The maintenance run (see the remarks): marks unknown ids as orphans and refreshes the owners' names, unless the guard
@@ -236,9 +245,9 @@ internal sealed class UserReconciler : IDisposable
     public async Task<UserPolicyReport> ApplyPolicyAsync(IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(userIds);
-        if (userIds.Count == 0 || userIds.Count > 1000)
+        if (userIds.Count == 0 || userIds.Count > MaxPolicyUserIds)
         {
-            throw PluginException.Invalid("Give between 1 and 1000 user ids.");
+            throw PluginException.Invalid(string.Create(CultureInfo.InvariantCulture, $"Give between 1 and {MaxPolicyUserIds} user ids."));
         }
 
         if (userIds.Any(id => id.Equals(Guid.Empty)))
@@ -284,6 +293,20 @@ internal sealed class UserReconciler : IDisposable
         finally
         {
             _lock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Checks the <c>by</c> of <c>POST /&lt;Route&gt;/Admin/Users/Remap</c>: users are remapped by name only, so it is
+    /// <c>Name</c> (in any case) or left out.
+    /// </summary>
+    /// <param name="by">The query value.</param>
+    /// <exception cref="PluginException">400 (<see cref="ByMessage"/>): another way to match was asked for.</exception>
+    public static void RequireByName(string? by)
+    {
+        if (!string.IsNullOrWhiteSpace(by) && !string.Equals(by.Trim(), "Name", StringComparison.OrdinalIgnoreCase))
+        {
+            throw PluginException.Invalid(ByMessage);
         }
     }
 
@@ -684,7 +707,7 @@ internal sealed class UserReconciler : IDisposable
 
     // Runs under _lock: the policies that failed when Jellyfin reported a deletion (OrphanMark.PolicyPending), applied
     // again to each owner that can be read and written now, after its pre-operation snapshot; one that succeeds is no
-    // longer pending, one that fails again stays. Since User Ratings 1.0.1: only to ids the server still doesn't know.
+    // longer pending, one that fails again stays. Only to ids the server still doesn't know:
     // An id that is a user of this server again (Jellyfin's database restored with the user in it) is that user's:
     // nothing of theirs is changed, and their mark goes. While the server's user list can't be read, or is empty,
     // nothing is applied at all (fail closed: such a user can't be told from one who is gone).
@@ -767,7 +790,7 @@ internal sealed class UserReconciler : IDisposable
         var unknownIds = survey.Unknown.Select(u => u.UserId).ToList();
         var fresh = survey.Unknown.Where(u => u.Mark is null).ToList();
         var freshRecords = fresh.Sum(u => u.Records);
-        var tripped = fresh.Count > 1 || (survey.Records > 0 && freshRecords * 10L > survey.Records);
+        var tripped = fresh.Count > GuardMaxNewOrphanIds || (survey.Records > 0 && freshRecords * 100L > survey.Records * (long)GuardMaxOrphanRecordsPercent);
 
         if (tripped)
         {
@@ -781,7 +804,7 @@ internal sealed class UserReconciler : IDisposable
         {
             // An owner left out of the run (read-only, unreadable) may still hold records of ids marked before; their marks
             // stay until it is back, or the server knows the id again, so its orphans don't count as new then. A mark of an id
-            // the server knows again goes whatever made it (since User Ratings 1.0.1): the user is back, so it is done.
+            // the server knows again goes whatever made it: the user is back, so it is done.
             Func<Guid, bool>? canUnmark = survey.SkippedOwners.Count == 0 ? null : survey.ServerUsers.ContainsKey;
             await _marks.SetReconciledAsync(unknownIds, canUnmark, survey.ServerUsers.ContainsKey, cancellationToken).ConfigureAwait(false);
             foreach (var owner in survey.Active)

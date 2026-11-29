@@ -6,7 +6,8 @@ using Jellyfin.Plugin.SmartSearch.Api.Models;
 namespace Jellyfin.Plugin.SmartSearch.Query.Planning;
 
 /// <summary>
-/// What the planner did with one rule, for tests, logs and the plan's explanation.
+/// What the planner did with one rule. Built for every plan, but read only by the tests for now: it is for a plan
+/// explanation (an Explain view or a Debug log line), which would show <see cref="ForExplain"/>, never the raw steps.
 /// </summary>
 /// <param name="Path">The rule's place in the query, such as <c>Where.Children[1].Children[0]</c>.</param>
 /// <param name="Field">The field's id.</param>
@@ -16,7 +17,7 @@ namespace Jellyfin.Plugin.SmartSearch.Query.Planning;
 /// <param name="Properties">
 /// The <c>InternalItemsQuery</c> properties the mapping sets, empty when declined. Its id lists can hold ids the planner
 /// resolved itself with a server-wide read (a series name's series ids, read from every episode in the user's folders,
-/// including ones parental controls hide), so they stay in tests and logs at Debug; see <see cref="ForExplain"/>.
+/// including ones parental controls hide), so they must never reach a user as they are; see <see cref="ForExplain"/>.
 /// </param>
 /// <param name="Reason">Why a rule is Superset or Declined, or <c>null</c>.</param>
 /// <param name="LeftResidual">Whether the final query implies the rule, so it left the residual.</param>

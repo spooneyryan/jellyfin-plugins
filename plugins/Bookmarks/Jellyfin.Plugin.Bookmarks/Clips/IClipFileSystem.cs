@@ -31,7 +31,7 @@ internal interface IClipFileSystem : IClipPathProbe
     void MoveFile(string source, string destination);
 
     /// <summary>
-    /// Moves a file over another, replacing it, or into place when there is none (since Bookmarks 1.2.1: a remade clip over
+    /// Moves a file over another, replacing it, or into place when there is none (a remade clip over
     /// its own file).
     /// </summary>
     /// <param name="source">The file's full path.</param>
@@ -51,7 +51,7 @@ internal interface IClipFileSystem : IClipPathProbe
     void CopyFile(string source, string destination) => PhysicalClipFileSystem.CopyKeepingTime(source, destination);
 
     /// <summary>
-    /// Sets a file's last write time (since 1.7.0 / 2.5.0: a clip's first frame, written with its clip file's time, so
+    /// Sets a file's last write time (a clip's first frame, written with its clip file's time, so
     /// <see cref="ClipArtwork"/> tells a frame of the clip file there now from one of an earlier file).
     /// </summary>
     /// <param name="path">The file's full path.</param>

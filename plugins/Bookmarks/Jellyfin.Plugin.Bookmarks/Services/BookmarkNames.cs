@@ -164,8 +164,8 @@ internal static class BookmarkNames
     }
 
     /// <summary>
-    /// The text a bookmark's own title shows its owner: its name, else its note, else nothing. Since Bookmarks 1.2.0
-    /// no clip file name or clip title metadata takes it (<see cref="ClipFileLabel"/>): those are seen by admins.
+    /// The text a bookmark's own title shows its owner: its name, else its note, else nothing.
+    /// No clip file name or clip title metadata takes it (<see cref="ClipFileLabel"/>): those are seen by admins.
     /// </summary>
     /// <param name="bookmark">The bookmark.</param>
     /// <returns>The label, or <c>null</c>.</returns>

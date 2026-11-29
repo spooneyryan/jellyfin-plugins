@@ -4,7 +4,9 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Bookmarks.Services;
 using Jellyfin.Plugin.Kit.Hosting;
@@ -38,7 +40,14 @@ public sealed class ClientScriptTests
         var assembly = typeof(Plugin).Assembly;
 
         Assert.Equal(
-            ["Web.js.10-selectors.js", "Web.js.20-api.js", "Web.js.30-editor.js", "Web.js.35-lists.js", "Web.js.36-name-dialog.js", "Web.js.40-player.js", "Web.js.41-timeline.js", "Web.js.42-frames.js", "Web.js.50-detail.js", "Web.js.52-detail-rows.js", "Web.js.60-page-bookmarks.js", "Web.js.60-pagedemo.js", "Web.js.70-page-clips.js", "Web.js.72-playlist-export.js", "Web.js.75-page-clips-admin.js", "Web.js.90-main.js"],
+            new[]
+            {
+                "Web.js.10-selectors.js", "Web.js.20-api.js", "Web.js.30-editor.js", "Web.js.35-lists.js", "Web.js.36-name-dialog.js", "Web.js.40-player.js", "Web.js.41-timeline.js", "Web.js.42-frames.js", "Web.js.50-detail.js", "Web.js.52-detail-rows.js", "Web.js.60-page-bookmarks.js",
+#if KIT_DEMOS
+                "Web.js.60-pagedemo.js",
+#endif
+                "Web.js.70-page-clips.js", "Web.js.72-playlist-export.js", "Web.js.75-page-clips-admin.js", "Web.js.90-main.js"
+            },
             EmbeddedScript.ResourceNames(assembly, EmbeddedScript.ScriptFolder, ".js"));
         Assert.Equal(["Web.css.bookmarks.css"], EmbeddedScript.ResourceNames(assembly, EmbeddedScript.CssFolder, ".css"));
 
@@ -66,6 +75,33 @@ public sealed class ClientScriptTests
     {
         Assert.Empty(WebCouplingChecks.CheckPluginScripts(typeof(Plugin).Assembly));
         Assert.Empty(WebCouplingChecks.CheckPluginStyles(typeof(Plugin).Assembly));
+    }
+
+    [Fact]
+    public void TheWebFilesAndTheSettingsPage_NeverCallReplaceChildren()
+    {
+        // Chrome before 86, the browser of many smart TVs, has no replaceChildren: the scripts empty a node with kit.clear,
+        // and the settings page (where the kit may not be loaded) with its own setChildren, which work there too.
+        var assembly = typeof(Plugin).Assembly;
+        var sources = assembly.GetManifestResourceNames()
+            .Where(n => n.StartsWith(EmbeddedScript.ScriptFolder, StringComparison.Ordinal) && n.EndsWith(".js", StringComparison.Ordinal))
+            .Select(n => (Name: n, Text: ReadResource(assembly, n)))
+            .ToList();
+        var page = ReadResource(assembly, "Jellyfin.Plugin.Bookmarks.Configuration.configPage.html");
+        var inline = Regex.Match(page, "<script type=\"text/javascript\">(?<code>.*?)</script>", RegexOptions.Singleline, TimeSpan.FromSeconds(5));
+        Assert.True(inline.Success, "the settings page has its inline script");
+        sources.Add(("configPage.html", inline.Groups["code"].Value));
+
+        Assert.True(sources.Count > 10);
+        Assert.Empty(sources.Where(s => JsSource.Parse(s.Text).Code.Contains("replaceChildren", StringComparison.Ordinal)).Select(s => s.Name));
+        Assert.Contains("setChildren(", JsSource.Parse(inline.Groups["code"].Value).Code, StringComparison.Ordinal);
+    }
+
+    private static string ReadResource(Assembly assembly, string name)
+    {
+        using var stream = assembly.GetManifestResourceStream(name) ?? throw new InvalidOperationException("no resource " + name);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     [Fact]

@@ -13,6 +13,7 @@ using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Querying;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 
@@ -807,7 +808,7 @@ public sealed class SmartSearchEngineTests
         Assert.Equal(6, refused.CandidateCount);
         Assert.Equal(PluginErrorKind.Invalid, refused.Kind);
 
-        // The auto-collections' evaluation is held to the same limit.
+        // The dynamic collections' evaluation is held to the same limit.
         await Assert.ThrowsAsync<SmartSearchRefusedException>(() => harness.Engine.EvaluateAllAsync(query, null, EvaluationPurpose.AutoCollection, TestContext.Current.CancellationToken));
     }
 
@@ -830,6 +831,26 @@ public sealed class SmartSearchEngineTests
         harness.Settings = new EngineSettings(MaxCandidates: 5);
         var refused = await Assert.ThrowsAsync<SmartSearchRefusedException>(() => harness.Search(query, world.Admin));
         Assert.Equal(SmartSearchRefusedException.QueryTooBroadCode, refused.Code);
+    }
+
+    [Fact]
+    public async Task PastTheTimeout_ADynamicCollectionsEvaluation_IsLoggedAtDebug_ItsRunnerLogsTheStop()
+    {
+        var world = new PlannerWorld();
+        using var harness = new EngineHarness(world);
+        for (var i = 0; i < 2500; i++)
+        {
+            Movie(world, "Film " + i);
+        }
+
+        harness.Settings = new EngineSettings(SearchTimeoutSeconds: 5);
+        world.Core.OnQuery = _ => harness.Clock.Advance(TimeSpan.FromSeconds(6));
+
+        var refused = await Assert.ThrowsAsync<SmartSearchRefusedException>(() => harness.Engine.EvaluateAllAsync(harness.Read(Q(InMemory)), new EvaluationContext(EvaluationPurpose.AutoCollection, world.Admin), TestContext.Current.CancellationToken));
+
+        Assert.Equal(SmartSearchRefusedException.TimeoutCode, refused.Code);
+        Assert.Empty(harness.Log.At(LogLevel.Warning));
+        Assert.Contains(harness.Log.At(LogLevel.Debug), e => e.Message.Contains("stopped after 5 s (SearchTimeoutSeconds)", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -859,6 +880,9 @@ public sealed class SmartSearchEngineTests
         Assert.Equal(2, batches);
         Assert.Equal(0, harness.Cache.Count);
         Assert.Equal(harness.Slots.Searches, harness.Slots.FreeSearchSlots);
+        var warning = Assert.Single(harness.Log.At(LogLevel.Warning));
+        Assert.Contains("stopped after 5 s (SearchTimeoutSeconds)", warning.Message, StringComparison.Ordinal);
+        Assert.Contains(world.Admin.Id.ToString(), warning.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -917,6 +941,11 @@ public sealed class SmartSearchEngineTests
         Assert.Equal(SmartSearchRefusedException.BusyCode, busy.Code);
         Assert.Equal(PluginErrorKind.Unavailable, busy.Kind);
         await Assert.ThrowsAsync<SmartSearchRefusedException>(() => harness.Engine.EvaluateAllAsync(query, world.Kid, EvaluationPurpose.Preview, TestContext.Current.CancellationToken));
+
+        // One Warning for the first refusal; the second, within the minute, at Debug.
+        var busyWarning = Assert.Single(harness.Log.At(LogLevel.Warning));
+        Assert.Contains("refused as busy", busyWarning.Message, StringComparison.Ordinal);
+        Assert.Single(harness.Log.At(LogLevel.Debug), e => e.Message.Contains("refused as busy", StringComparison.Ordinal));
         var auto = await harness.Engine.EvaluateAllAsync(query, null, EvaluationPurpose.AutoCollection, TestContext.Current.CancellationToken);
         Assert.Single(auto.OrderedIds);
 

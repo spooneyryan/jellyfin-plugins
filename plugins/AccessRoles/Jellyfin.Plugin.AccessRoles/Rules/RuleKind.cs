@@ -3,8 +3,8 @@ namespace Jellyfin.Plugin.AccessRoles.Rules;
 /// <summary>
 /// What the global action filter does with one controller action (through the <c>ActionRuleTable</c>). The
 /// <see cref="ActionManifest"/> marks every action of Jellyfin.Api with its kinds, or with none and a reviewed reason;
-/// <c>AccessRulesActionFilter</c> applies them: the settings rules since 0.9.5, the admin surfaces, the server-wide rules and
-/// the library leak hardening (<c>ServerHardening</c>) since 0.9.7; the <c>Strict</c> kinds are not applied yet.
+/// <c>AccessRulesActionFilter</c> applies them: the settings rules, the admin surfaces, the server-wide rules and
+/// the library leak hardening (<c>ServerHardening</c>); the <c>Strict</c> kinds are not applied yet.
 /// </summary>
 /// <remarks>
 /// Rules apply to signed-in non-admin callers that are not API keys unless a kind says otherwise; administrators are never
@@ -141,7 +141,7 @@ internal enum RuleKind
     HardenItem,
 
     /// <summary>
-    /// Hardening, server-wide (added in 0.9.7): the Live TV guide filtered by a library series
+    /// Hardening, server-wide: the Live TV guide filtered by a library series
     /// (<c>GetLiveTvPrograms</c>' <c>librarySeriesId</c>, <c>GetPrograms</c>' body <c>LibrarySeriesId</c>) answers an empty
     /// result when the series is invisible to the caller: 10.11.5 resolves it without a user and filters the guide by its
     /// name (<c>LiveTvController.cs</c> L626-635, L681-690).
@@ -149,7 +149,7 @@ internal enum RuleKind
     HardenLibrarySeries,
 
     /// <summary>
-    /// Hardening, server-wide (added in 0.9.7): a remote-control play command
+    /// Hardening, server-wide: a remote-control play command
     /// (<c>SessionController.Play</c>) loses the <c>itemIds</c> the caller can't see; with none left it answers 204 without
     /// the action. 10.11.5's <c>TranslateItemForPlayback</c> resolves them without a user (<c>SessionManager.cs</c>
     /// L1382-1433), so a hidden folder's child ids could reach the target session.
@@ -167,6 +167,6 @@ internal enum RuleKind
     /// <summary>The generic backstop does not apply to this action; the manifest entry's review says why.</summary>
     BackstopExempt,
 
-    /// <summary>Hardening, <c>Strict</c> only (Access Roles 1.1): token-carrying streams of invisible items answer 404.</summary>
+    /// <summary>Hardening, <c>Strict</c> only (not applied yet): token-carrying streams of invisible items answer 404.</summary>
     StrictStream,
 }

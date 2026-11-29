@@ -23,6 +23,14 @@ function tcSelectField(label, list, value, onChange) {
     return kit.field(label, select);
 }
 
+// A slider over a number of the look, across its range (TC_LOOK_RANGES), shown as scale times the value.
+function tcLookRange(label, look, name, step, scale, format, onInput) {
+    const range = TC_LOOK_RANGES[name];
+    return tcRange(label, look[name] * scale, range.min * scale, range.max * scale, step, format, function (n) {
+        onInput(name, n / scale);
+    });
+}
+
 function tcSection(title, children) {
     return h('section', { class: 'jftc-settings-section' }, [h('h4', { class: 'jftc-settings-title', text: title })].concat(children));
 }
@@ -31,9 +39,18 @@ function tcSection(title, children) {
 function openTcSettings(getLook, onChange, maxWordsLimit) {
     const dialog = kit.dialog({ title: 'Cloud settings', scopedKeys: true });
     const content = h('div', { class: 'jftc-settings' });
-    const change = function (patch) {
+    const apply = function (patch) {
         onChange(tcNormalizeLook(Object.assign({}, getLook(), patch), maxWordsLimit));
+    };
+    const change = function (patch) {
+        apply(patch);
         render();
+    };
+    // A slider applies as it moves, without drawing the panel again under the finger.
+    const slide = function (name, value) {
+        const patch = {};
+        patch[name] = value;
+        apply(patch);
     };
     const pct = function (n) {
         return Math.round(n) + ' %';
@@ -60,17 +77,11 @@ function openTcSettings(getLook, onChange, maxWordsLimit) {
                 }) : tcSelectField('Order', TC_ORDERS, look.Order, function (v) {
                     change({ Order: v });
                 }),
-                packed ? tcRange('Mix sizes', look.SizeMixing * 100, 0, 100, 10, pct, function (n) {
-                    onChange(tcNormalizeLook(Object.assign({}, getLook(), { SizeMixing: n / 100 }), maxWordsLimit));
-                }) : null
+                packed ? tcLookRange('Mix sizes', look, 'SizeMixing', 10, 100, pct, slide) : null
             ]),
             tcSection('Spacing', [
-                tcRange('Word spacing', look.WordSpacing, 0, 2, 0.05, em, function (n) {
-                    onChange(tcNormalizeLook(Object.assign({}, getLook(), { WordSpacing: n }), maxWordsLimit));
-                }),
-                tcRange('Line spacing', look.LineSpacing, 0, 2, 0.05, em, function (n) {
-                    onChange(tcNormalizeLook(Object.assign({}, getLook(), { LineSpacing: n }), maxWordsLimit));
-                })
+                tcLookRange('Word spacing', look, 'WordSpacing', 0.05, 1, em, slide),
+                tcLookRange('Line spacing', look, 'LineSpacing', 0.05, 1, em, slide)
             ]),
             tcSection('Text', [
                 tcSelectField('Letter case', TC_TEXT_CASES, look.TextCase, function (v) {
@@ -81,12 +92,8 @@ function openTcSettings(getLook, onChange, maxWordsLimit) {
                 })
             ]),
             tcSection('Size', [
-                tcRange('Largest word', look.MaxFontSize, 1.5, 8, 0.25, rem, function (n) {
-                    onChange(tcNormalizeLook(Object.assign({}, getLook(), { MaxFontSize: n }), maxWordsLimit));
-                }),
-                tcRange('Smallest word', look.MinFontSize, 0.4, 2, 0.05, rem, function (n) {
-                    onChange(tcNormalizeLook(Object.assign({}, getLook(), { MinFontSize: n }), maxWordsLimit));
-                }),
+                tcLookRange('Largest word', look, 'MaxFontSize', 0.25, 1, rem, slide),
+                tcLookRange('Smallest word', look, 'MinFontSize', 0.05, 1, rem, slide),
                 tcSelectField('Scale', TC_SCALES, look.Scale, function (v) {
                     change({ Scale: v });
                 })

@@ -7,6 +7,7 @@ using Jellyfin.Database.Implementations;
 using Jellyfin.Plugin.Kit.Diagnostics;
 using Jellyfin.Plugin.Kit.Hosting;
 using Jellyfin.Plugin.Kit.Library;
+using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.Kit.Web;
 using Jellyfin.Plugin.Kit.Web.Pages;
@@ -40,6 +41,15 @@ namespace Jellyfin.Plugin.SmartSearch;
 /// </summary>
 public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
+    /// <summary>The maintenance step that takes the saved queries' daily snapshot.</summary>
+    internal const string SnapshotsStep = KitStorageServiceCollectionExtensions.SnapshotsStep;
+
+    /// <summary>The maintenance step that takes the dynamic collection definitions' daily snapshot.</summary>
+    internal const string AutoCollectionSnapshotsStep = "AutoCollectionSnapshots";
+
+    /// <summary>The most daily snapshots <c>SnapshotsToKeep</c> may ask for, as the settings page offers it (the kit's maximum).</summary>
+    internal const int MaxSnapshotsToKeep = SnapshotRotation.MaxDailySnapshots;
+
     /// <inheritdoc />
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
@@ -86,15 +96,15 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddKitLibraryChanges();
         serviceCollection.AddSingleton(services => new DatabasePushdownFacts(
             services.GetRequiredService<IDbContextFactory<JellyfinDbContext>>(),
-            SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Planner"),
-            SmartSearchKit.Options.Clock(services),
+            services.PluginLogger<DatabasePushdownFacts>(),
+            services.KitClock(),
             services.GetService<IUserDataManager>(),
             services.GetService<ILibraryManager>()));
         serviceCollection.AddSingleton<IPushdownFacts>(services => services.GetRequiredService<DatabasePushdownFacts>());
         serviceCollection.AddSingleton(services => new CleanFormProbe(
             services.GetRequiredService<IServerApplicationHost>(),
             services.GetRequiredService<DatabasePushdownFacts>(),
-            SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "CleanFormProbe")));
+            services.PluginLogger<CleanFormProbe>()));
         serviceCollection.AddHostedService(services => services.GetRequiredService<CleanFormProbe>());
         serviceCollection.AddKitLibraryConsumer<CleanFormProbe>();
         serviceCollection.AddSingleton(services => new QueryPlanner(
@@ -104,7 +114,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<IPushdownFacts>(),
             services.GetRequiredService<ValueIndexService>()));
 
-        // The engine, behind the search endpoint (and the auto-collections later). No facts source
+        // The engine, behind the search endpoint (and the dynamic collections later). No facts source
         // yet (no field of this version needs facts). MaxConcurrentSearches is read once, here; the other settings on each search.
         serviceCollection.AddSingleton(services => new QueryCanonicalizer(services.GetRequiredService<IFieldCatalog>()));
         serviceCollection.AddSingleton(services => new ResidualEvaluator(
@@ -120,9 +130,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<ILibraryManager>(),
             services.GetRequiredService<IUserDataManager>(),
             services.GetRequiredService<IUserManager>(),
-            SmartSearchKit.Options.Clock(services),
+            services.KitClock(),
             () => TimeSpan.FromSeconds(EngineSettings.From(services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration()).ResultCacheSeconds),
-            () => EngineSettings.From(services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration()).MaxCachedResultIds));
+            () => EngineSettings.From(services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration()).MaxCachedResultIds,
+            services.PluginLogger<ResultCache>()));
         serviceCollection.AddSingleton(services => new EngineSlots(
             EngineSettings.SearchSlots(services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration()),
             EngineSlots.DefaultWait));
@@ -130,7 +141,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         {
             var configuration = services.GetRequiredService<IPluginConfigurationProvider>();
             var localization = services.GetRequiredService<ILocalizationManager>();
-            var clock = SmartSearchKit.Options.Clock(services);
+            var clock = services.KitClock();
             return new SmartSearchEngine(
                 services.GetRequiredService<QueryPlanner>(),
                 services.GetRequiredService<QueryCanonicalizer>(),
@@ -142,7 +153,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 services.GetRequiredService<EngineSlots>(),
                 () => EngineSettings.From(configuration.GetConfiguration()),
                 () => EvaluationEnvironment.For(localization, clock),
-                clock);
+                clock,
+                services.PluginLogger<SmartSearchEngine>());
         });
 
         // The endpoints' services: the strict validator, the search, and the lookups (the value index per folder and
@@ -163,7 +175,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton(services => new ValueIndexService(
             services.GetRequiredService<ILibraryManager>(),
             services.GetRequiredService<LibraryAccess>(),
-            SmartSearchKit.Options.Clock(services)));
+            services.KitClock(),
+            logger: services.PluginLogger<ValueIndexService>()));
         serviceCollection.AddSingleton(services => new SeriesTypeahead(services.GetRequiredService<ValueIndexService>(), services.GetRequiredService<LibraryAccess>()));
         serviceCollection.AddSingleton(services => new PersonTypeahead(services.GetRequiredService<ILibraryManager>(), services.GetRequiredService<LibraryAccess>(), services.GetRequiredService<EngineSlots>()));
         serviceCollection.AddSingleton<ISmartSearchLookups>(services =>
@@ -186,9 +199,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         // The saved queries: the kit's JSON store (data/smartsearch/saved-queries.json, its snapshots beside it) as the
         // owner of its users' data (the deleted-user policy, the reconciliation, remap by name), the reference guard
-        // (the auto-collections that follow saved queries), and the endpoints' services.
+        // (the dynamic collections that follow saved queries), and the endpoints' services.
         serviceCollection.AddKitUsers();
-        // The auto-collections' definitions (data/smartsearch/auto-collections.json, an owner of its users' data that never
+        // The dynamic collections' definitions (data/smartsearch/auto-collections.json, an owner of its users' data that never
         // deletes a definition with a user), registered before the saved-query store: the reconciler visits its owners in
         // this order, which is the lock order (reconciler, then the definitions, then the saved queries).
         serviceCollection.AddSingleton(services =>
@@ -196,30 +209,28 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             var paths = services.GetRequiredService<KitPaths>();
             return new AutoCollectionStore(
                 Path.Combine(paths.Root, AutoCollectionStore.FileName),
-                paths.Snapshots,
-                SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Storage"),
-                SmartSearchKit.Options.Clock(services));
+                services.KitLogger(KitLogComponents.Storage),
+                services.KitClock());
         });
         serviceCollection.AddKitUserDataOwner<AutoCollectionStore>();
         serviceCollection.AddKitDiagnosticsSource("AutoCollections", services => KitDiagnostics.DescribeStore(services.GetRequiredService<AutoCollectionStore>().Documents));
-        // The saved queries' reference guard: the auto-collection definitions that follow a saved query take part in its
+        // The saved queries' reference guard: the dynamic collection definitions that follow a saved query take part in its
         // every change (the guard's lock is the definitions store's gate, taken before the saved queries' lock).
         serviceCollection.AddSingleton<ISavedQueryReferenceGuard>(services => new DefinitionReferenceGuard(
             services.GetRequiredService<AutoCollectionStore>(),
             services.GetRequiredService<SavedQueryStore>(),
             services.GetRequiredService<AutoCollectionChecks>(),
             services.GetRequiredService<AutoCollectionCheckContextSource>(),
-            SmartSearchKit.Options.Clock(services),
-            SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections")));
+            services.KitClock(),
+            services.PluginLogger<DefinitionReferenceGuard>()));
         serviceCollection.AddSingleton(services =>
         {
             var paths = services.GetRequiredService<KitPaths>();
             return new SavedQueryStore(
                 Path.Combine(paths.Root, SavedQueryStore.FileName),
-                paths.Snapshots,
                 () => services.GetRequiredService<ISavedQueryReferenceGuard>(),
-                SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Storage"),
-                SmartSearchKit.Options.Clock(services));
+                services.KitLogger(KitLogComponents.Storage),
+                services.KitClock());
         });
         serviceCollection.AddKitUserDataOwner<SavedQueryStore>();
         serviceCollection.AddKitDiagnosticsSource("SavedQueries", services => KitDiagnostics.DescribeStore(services.GetRequiredService<SavedQueryStore>().Documents));
@@ -235,8 +246,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 services.GetRequiredService<ISmartSearchService>(),
                 services.GetRequiredService<IUserManager>(),
                 () => SavedQuerySettings.From(configuration.GetConfiguration()),
-                SmartSearchKit.Options.Clock(services),
-                SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "SavedQueries"));
+                services.KitClock(),
+                services.PluginLogger<SavedQueryService>());
         });
         serviceCollection.AddSingleton<ISmartSearchSavedQueriesAdmin>(services =>
         {
@@ -250,9 +261,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 services.GetRequiredService<IServerApplicationHost>(),
                 () => configuration.GetConfiguration(),
                 () => SavedQuerySettings.From(configuration.GetConfiguration()),
-                SmartSearchKit.Options.Clock(services),
-                SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "SavedQueries"),
-                () => KitComponents.CreateAll<IUserDataOwner>(services, SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Users")),
+                services.KitClock(),
+                services.PluginLogger<SavedQueryAdmin>(),
+                () => KitComponents.CreateAll<IUserDataOwner>(services, services.KitLogger(KitLogComponents.Users)),
                 () => services.GetRequiredService<AutoCollectionTransfer>());
         });
         serviceCollection.AddSingleton(services =>
@@ -261,19 +272,19 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             return new AutoCollectionTransfer(
                 services.GetRequiredService<AutoCollectionStore>(),
                 () => AutoCollectionSettings.From(configuration.GetConfiguration()),
-                SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections"),
-                services.GetRequiredService<SavedQueryStore>());
+                services.PluginLogger<AutoCollectionTransfer>(),
+                services.GetRequiredService<SavedQueryStore>(),
+                services.GetRequiredService<AutoCollectionStateStore>());
         });
 
-        // The auto-collections' rebuildable run state, and the checks every save and run passes.
+        // The dynamic collections' rebuildable run state, and the checks every save and run passes.
         serviceCollection.AddSingleton(services =>
         {
             var paths = services.GetRequiredService<KitPaths>();
             return new AutoCollectionStateStore(
                 Path.Combine(paths.Root, AutoCollectionStateStore.FileName),
-                paths.Snapshots,
-                SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Storage"),
-                SmartSearchKit.Options.Clock(services));
+                services.KitLogger(KitLogComponents.Storage),
+                services.KitClock());
         });
         serviceCollection.AddSingleton(services => new AutoCollectionChecks(
             services.GetRequiredService<QueryValidator>(),
@@ -285,7 +296,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<IFileSystem>(),
             services.GetRequiredService<IServerApplicationPaths>(),
             services.GetRequiredService<AutoCollectionStore>(),
-            SmartSearchKit.Options.Clock(services)));
+            services.KitClock()));
         serviceCollection.AddSingleton(services => new MembershipPlanner(services.GetRequiredService<ISmartSearchEngine>(), services.GetRequiredService<LibraryAccess>(), services.GetRequiredService<ILibraryManager>()));
         serviceCollection.AddSingleton(services => new MixedAudienceCheck(services.GetRequiredService<LibraryAccess>(), services.GetRequiredService<IUserManager>(), services.GetRequiredService<ILibraryManager>()));
         serviceCollection.AddSingleton(services =>
@@ -316,7 +327,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<ILibraryManager>(),
             services.GetRequiredService<ICollectionPersistence>(),
             services.GetRequiredService<CollectionLocator>(),
-            SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections")));
+            services.PluginLogger<DirectReplaceWriter>()));
         serviceCollection.AddSingleton(services => new MassRemovalGuard(services.GetRequiredService<ILibraryManager>()));
 
         // Pins and excludes: edits made outside the plugin, moved items (Library Maintenance's journal) and gone ones.
@@ -326,7 +337,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<ICollectionPersistence>(),
             services.GetRequiredService<DirectReplaceWriter>(),
             services.GetRequiredService<CollectionWriteSuppression>(),
-            SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections")));
+            services.PluginLogger<ManagerApiWriter>()));
         serviceCollection.AddSingleton(services => new ManualEditKeeper(
             services.GetRequiredService<ILibraryManager>(),
             services.GetRequiredService<IdentityResolver>(),
@@ -336,7 +347,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<ILibraryManager>()));
         serviceCollection.AddSingleton(services => new AutoCollectionDefaultImage(
             services.GetRequiredService<ICollectionImages>(),
-            SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections")));
+            services.PluginLogger<AutoCollectionDefaultImage>()));
         serviceCollection.AddSingleton(services => new DefinitionRunner(
             services.GetRequiredService<AutoCollectionStore>(),
             services.GetRequiredService<AutoCollectionStateStore>(),
@@ -349,8 +360,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<CollectionNameChecker>(),
             services.GetRequiredService<DirectReplaceWriter>(),
             services.GetRequiredService<MassRemovalGuard>(),
-            SmartSearchKit.Options.Clock(services),
-            SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections"),
+            services.KitClock(),
+            services.PluginLogger<DefinitionRunner>(),
             services.GetRequiredService<ManualEditKeeper>(),
             services.GetRequiredService<ManagerApiWriter>(),
             services.GetRequiredService<AutoCollectionDefaultImage>()));
@@ -366,8 +377,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 services.GetRequiredService<AutoCollectionStateStore>(),
                 () => AutoCollectionSettings.From(configuration.GetConfiguration()),
                 () => library.IsScanRunning,
-                SmartSearchKit.Options.Clock(services),
-                SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections"));
+                services.KitClock(),
+                services.PluginLogger<AutoCollectionWorker>());
         });
         serviceCollection.AddSingleton<IAutoCollectionQueue>(services => services.GetRequiredService<AutoCollectionWorker>());
         serviceCollection.AddHostedService(services => services.GetRequiredService<AutoCollectionWorker>());
@@ -379,7 +390,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<AutoCollectionChecks>(),
             services.GetRequiredService<AutoCollectionCheckContextSource>(),
             services.GetRequiredService<IAutoCollectionQueue>(),
-            SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections"),
+            services.PluginLogger<AutoCollectionsChangeConsumer>(),
             id => services.GetRequiredService<AutoCollectionStateStore>().Find(id)?.CreatePending == true));
         serviceCollection.AddKitLibraryConsumer<AutoCollectionsChangeConsumer>();
         serviceCollection.AddSingleton(services =>
@@ -391,8 +402,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 services.GetRequiredService<AutoCollectionStore>(),
                 services.GetRequiredService<SavedQueryStore>(),
                 () => AutoCollectionSettings.From(configuration.GetConfiguration()),
-                SmartSearchKit.Options.Clock(services),
-                SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections"),
+                services.KitClock(),
+                services.PluginLogger<AutoCollectionTriggers>(),
                 id => services.GetRequiredService<AutoCollectionStateStore>().Find(id)?.CreatePending == true);
         });
         serviceCollection.AddHostedService(services => services.GetRequiredService<AutoCollectionTriggers>());
@@ -411,8 +422,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 services.GetRequiredService<CollectionWriteSuppression>(),
                 () => AutoCollectionSettings.From(configuration.GetConfiguration()),
                 () => library.IsScanRunning,
-                SmartSearchKit.Options.Clock(services),
-                SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections"));
+                services.KitClock(),
+                services.PluginLogger<CollectionEditListener>());
         });
         serviceCollection.AddHostedService(services => services.GetRequiredService<CollectionEditListener>());
         serviceCollection.AddSingleton(services =>
@@ -426,11 +437,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 services.GetRequiredService<IAutoCollectionQueue>(),
                 () => AutoCollectionSettings.From(configuration.GetConfiguration()),
                 () => library.IsScanRunning,
-                SmartSearchKit.Options.Clock(services),
-                SmartSearchKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "AutoCollections"));
+                services.KitClock(),
+                services.PluginLogger<UserDataTrigger>());
         });
         serviceCollection.AddHostedService(services => services.GetRequiredService<UserDataTrigger>());
-        serviceCollection.AddSingleton(services => new PreviewLedger(SmartSearchKit.Options.Clock(services)));
+        serviceCollection.AddSingleton(services => new PreviewLedger(services.KitClock()));
         serviceCollection.AddSingleton<ISmartSearchAutoCollections>(services => new AutoCollectionService(new AutoCollectionServiceParts
         {
             Names = services.GetRequiredService<CollectionNameChecker>(),
@@ -449,30 +460,24 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             SavedQueries = services.GetRequiredService<SavedQueryStore>(),
             SavedQueryService = () => services.GetRequiredService<ISmartSearchSavedQueries>(),
             Ledger = services.GetRequiredService<PreviewLedger>(),
-            Time = SmartSearchKit.Options.Clock(services),
+            Time = services.KitClock(),
             Guard = services.GetRequiredService<MassRemovalGuard>(),
             ScanRunning = () => services.GetRequiredService<ILibraryManager>().IsScanRunning,
             Keeper = services.GetRequiredService<ManualEditKeeper>(),
+            Logger = services.PluginLogger<AutoCollectionService>(),
             MaxSavedQueriesPerUser = () => SavedQuerySettings.From(services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration()).MaxPerUser
         }));
 
-        // The daily maintenance (Storage/SmartSearchMaintenanceTask): the snapshot of the saved queries, then the kit's
-        // user reconciliation.
+        // The daily maintenance (Storage/SmartSearchMaintenanceTask): the kit's daily snapshots of the saved queries
+        // (saved-queries.json) and of the dynamic collection definitions (auto-collections.json), SnapshotsToKeep of each,
+        // none while that store is read-only or with the setting at 0; then the kit's user reconciliation. The
+        // definitions' run state (auto-collections-state.json) gets no snapshot: when it is lost it starts empty, and the
+        // guard holds each collection's next removals for a review (AutoCollectionStateStore).
         serviceCollection.AddKitMaintenance();
-        serviceCollection.AddKitMaintenanceStep("Snapshots", KitMaintenanceOrder.Snapshots, SnapshotAsync);
+        serviceCollection.AddKitJsonStoreSnapshots(static services => services.GetRequiredService<SavedQueryStore>().Documents, SnapshotsToKeep, SnapshotsStep, MaxSnapshotsToKeep);
+        serviceCollection.AddKitJsonStoreSnapshots(static services => services.GetRequiredService<AutoCollectionStore>().Documents, SnapshotsToKeep, AutoCollectionSnapshotsStep, MaxSnapshotsToKeep);
     }
 
-    // The daily snapshot of saved-queries.json: SnapshotsToKeep of them, none while the store is read-only or with 0.
-    private static async Task<IDictionary<string, object?>?> SnapshotAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        var keep = Math.Max(0, services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration().SnapshotsToKeep);
-        var store = services.GetRequiredService<SavedQueryStore>();
-        var path = await store.Documents.SnapshotAsync(store.SnapshotDirectory, keep, cancellationToken).ConfigureAwait(false);
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["Keep"] = keep,
-            ["Snapshot"] = path is null ? null : Path.GetFileName(path),
-            ["Skipped"] = path is not null ? null : store.IsReadOnly ? "ReadOnly" : keep == 0 ? "SnapshotsToKeep is 0" : "NotWritten"
-        };
-    }
+    private static int SnapshotsToKeep(IServiceProvider services)
+        => services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration().SnapshotsToKeep;
 }

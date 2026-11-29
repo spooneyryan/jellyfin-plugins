@@ -116,12 +116,24 @@ function ssSyncHeaderButton() {
     ssWatchHeaderSearch(native);
 }
 
+// Whether the view's header has a search button to expect: every view of the legacy layout; in the modern layout every
+// view but the dashboard's, whose own app bar has none (its routes: /dashboard, /dashboard/… and a plugin's
+// /configurationpage).
+function ssViewHasHeaderSearch() {
+    if (!kit.layout.isModern()) {
+        return true;
+    }
+
+    const path = kit.route.path();
+    return path !== '/dashboard' && path.indexOf('/dashboard/') !== 0 && path !== '/configurationpage';
+}
+
 // On a view's show, and when the user becomes known (the first view of a page load shows before that): the button, then
-// the health check of its anchor (the header exists on every view of the legacy layout; jellyfin-web may build it a
-// moment after the first view, which the check's grace allows).
+// the health check of its anchor (jellyfin-web may build the header a moment after the first view, which the check's
+// grace allows).
 function ssOnViewShowHeader() {
     ssSyncHeaderButton();
-    if (ssHeaderButtonWanted() && kit.user.id()) {
+    if (ssHeaderButtonWanted() && kit.user.id() && ssViewHasHeaderSearch()) {
         ssCheckHeaderAnchor().then(function (present) {
             if (present) {
                 ssSyncHeaderButton();

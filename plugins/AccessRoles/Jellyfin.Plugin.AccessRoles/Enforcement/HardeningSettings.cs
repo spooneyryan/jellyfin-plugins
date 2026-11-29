@@ -6,7 +6,7 @@ namespace Jellyfin.Plugin.AccessRoles.Enforcement;
 /// The hardening's settings as one request reads them (<see cref="ServerHardening.Settings"/>).
 /// </summary>
 /// <param name="Library">Whether the library leak hardening applies: <c>LibraryHardening</c> isn't <c>Off</c>
-/// (<c>Standard</c>, the default; <c>Strict</c> is <c>Standard</c> in this build, its own rows arrive in 1.1).</param>
+/// (<c>Standard</c>, the default; <c>Strict</c>, whose own rows aren't built, applies as <c>Standard</c>).</param>
 /// <param name="Redact">Whether configuration reads are <c>Redact</c> (every key, secrets stripped) rather than the default
 /// <c>AllowList</c>.</param>
 /// <param name="AllowList">The keys non-admins may read in <c>AllowList</c> mode, normalised.</param>

@@ -58,12 +58,12 @@ namespace Jellyfin.Plugin.AccessRoles.Policy;
 /// <c>Retry-After</c>, and the token the core issued is revoked (audited <c>SignInRefused</c> with whether it was); an
 /// administrator's never is, nor anyone's while an admin paused the sync (library access untouched).</item>
 /// </list>
-/// <para>Since 0.9.5 it is no global filter of its own: Access Roles' one global filter, <c>AccessRulesActionFilter</c> at
+/// <para>It is no global filter of its own: Access Roles' one global filter, <c>AccessRulesActionFilter</c> at
 /// −10000, runs it for every action after its settings rules, so it behaves as it did at the same order.</para>
 /// </remarks>
 internal sealed class UserPolicyFilter : IAsyncActionFilter
 {
-    /// <summary>The order it runs at: the global filter's −10000, inside <c>AccessRulesActionFilter</c> since 0.9.5.</summary>
+    /// <summary>The order it runs at: the global filter's −10000, inside <c>AccessRulesActionFilter</c>.</summary>
     public const int Order = -10000;
 
     /// <summary>The role claim of administrators (Jellyfin's <c>UserRoles.Administrator</c>).</summary>
@@ -301,6 +301,10 @@ internal sealed class UserPolicyFilter : IAsyncActionFilter
                     policy.EnableAllFolders = merge.EnableAllFolders;
                     policy.EnabledFolders = merge.EnableAllFolders ? [] : [.. merge.EnabledFolders];
                 }
+                else
+                {
+                    _logger.LogDebug("Access Roles leaves the library access of a policy save of user {UserId} as posted ({Why})", userId, decision.Why);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -324,7 +328,9 @@ internal sealed class UserPolicyFilter : IAsyncActionFilter
                 }
                 else if (decision?.Merge is not null)
                 {
-                    // The save failed (a concurrent save came first, 10.11.5's DbUpdateConcurrencyException): the next run decides.
+                    // The save failed (a concurrent save came first; on Jellyfin 10.11 a DbUpdateConcurrencyException): the
+                    // next run decides.
+                    _logger.LogDebug("The policy save of user {UserId} that Access Roles pre-merged didn't succeed; a library sync run follows", userId);
                     _service.Request(SyncTrigger.Retry, LibrarySyncService.RetryDelay);
                 }
             }

@@ -10,9 +10,9 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
 /// A request's delete of one record's clip file, file first: <c>DELETE /Bookmarks/{id}/Clip</c> and its Forget,
-/// <c>DELETE /Bookmarks/{id}?deleteClip=true</c> (the manager's, for the record's owner) and, since 1.2.0,
-/// <c>DELETE /Bookmarks/Admin/Clips/{id}</c> (the admins', for any user's clip). Moved out of <c>BookmarkManager</c> for
-/// 1.2.0 unchanged, so the admins' delete is the users' own code with its own rules for which record it may change.
+/// <c>DELETE /Bookmarks/{id}?deleteClip=true</c> (the manager's, for the record's owner) and
+/// <c>DELETE /Bookmarks/Admin/Clips/{id}</c> (the admins', for any user's clip). Moved out of <c>BookmarkManager</c>
+/// unchanged, so the admins' delete is the users' own code with its own rules for which record it may change.
 /// </summary>
 /// <remarks>
 /// <para>The record's clip file is deleted inside the store's write of the record, so the record the delete checks (still a
@@ -22,7 +22,7 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// outside the clip folders (404, or for an admin 409) or a file that can't be deleted (503), nothing is written: the record,
 /// its clip job and its file stay as they were. Every look at the file goes through <see cref="ClipFileOps.Check"/>, which
 /// holds the paths of a rename that isn't finished, and the delete through <see cref="ClipFileOps.DeleteOnce"/>,
-/// which keeps a file another record still names (Bookmarks 1.1.3).</para>
+/// which keeps a file another record still names.</para>
 /// <para>It writes only when a user asks (a read-only store refuses with 503 before the file is touched; the callers ask the
 /// store first), so it asks no <see cref="BackgroundWriteGate"/>.</para>
 /// </remarks>
@@ -37,7 +37,7 @@ internal static class ClipFileSingleDelete
     /// <param name="onlyIfMissing">The My Clips page's Forget and Dismiss: no file is deleted at all; the change
     /// runs only while the clip has no file there, checked afresh under the store's lock; a file that is there (made again or
     /// put back since the page read it) is 409 with nothing changed.</param>
-    /// <param name="requireRecognisedFolder">The clip routes (since 1.2.0, also a bookmark's delete with its
+    /// <param name="requireRecognisedFolder">The clip routes (also a bookmark's delete with its
     /// clip): a file gone from a clip folder that is there but isn't recognised as the clips' own (no marker file of its own,
     /// as the sweep and the worker judge it) isn't gone either: 503 with nothing changed, before the lock and again under
     /// it.</param>
@@ -52,7 +52,7 @@ internal static class ClipFileSingleDelete
     /// <param name="forAdmin">Whether an admin route asked: a path outside the clip folders is then 409, not 404.</param>
     /// <param name="fileOutcome">Told, once the record is written, what became of its clip file: <see cref="ClipFileOutcome.Done"/>
     /// deleted, <see cref="ClipFileOutcome.Missing"/> gone already, <see cref="ClipFileOutcome.NamedByAnotherRecord"/> kept
-    /// because another record still names it (Bookmarks 1.1.3), or <c>null</c> when no file was asked about (Forget, a clip
+    /// because another record still names it, or <c>null</c> when no file was asked about (Forget, a clip
     /// without a file); <c>null</c> for a caller that doesn't ask (the admins' audit does).</param>
     /// <param name="cancellationToken">Cancels waiting for the store and the pauses.</param>
     /// <returns>The record before and after the write.</returns>
@@ -192,7 +192,7 @@ internal static class ClipFileSingleDelete
             {
                 fileOutcome?.Invoke(deleted);
 
-                // Since 1.3.0: the artwork of a clip file the record let go of, once nothing names it (never failing the delete).
+                // The artwork of a clip file the record let go of, once nothing names it (never failing the delete).
                 if (written.Before?.Clip?.FilePath is { Length: > 0 } before && !string.Equals(before, written.After?.Clip?.FilePath, StringComparison.Ordinal))
                 {
                     await files.ArtworkAfterLetGoAsync([before]).ConfigureAwait(false);

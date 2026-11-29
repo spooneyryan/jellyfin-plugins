@@ -18,30 +18,33 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// </summary>
 /// <remarks>
 /// <para><b>The factory</b> (<see cref="CreateQuery"/>) builds <c>new InternalItemsQuery(user)</c>, whose constructor calls
-/// <c>SetUser</c> (parental rating, unrated items and the tag filters in SQL, <c>InternalItemsQuery.cs:59-66, 366-390</c>),
+/// <c>SetUser</c> (parental rating, unrated items and the tag filters in SQL),
 /// with explicit <c>TopParentIds</c>: the requested libraries intersected with the user's. Setting them means
-/// core's <c>AddUserToQuery</c> never runs (<c>LibraryManager.cs:1703-1709</c>), so access comes only from here, which also
+/// core's <c>AddUserToQuery</c> adds no libraries of its own, so access comes only from here, which also
 /// makes an <c>ItemIds</c> filter safe. It sets <c>GroupByPresentationUniqueKey = false</c>: with a user, core otherwise
 /// groups by <c>PresentationUniqueKey</c> and keeps one arbitrary member of each merged version set, even for an
 /// <c>ItemIds</c> lookup; a caller that wants core's grouping sets it back. With no library left it returns null:
 /// never query with empty <c>TopParentIds</c>, which means "every library" (core itself puts a random id there,
-/// <c>LibraryManager.cs:1678-1685, 1720-1724</c>).</para>
-/// <para><b>Never <c>HasOwnerId</c>.</b> On 10.11.5 <c>HasOwnerId = false</c> means <c>OwnerId IS NULL</c>, while every item
-/// saved on 10.11 stores the zero-GUID string (<c>BaseItemRepository.cs:1010, 2235-2246</c>), so the filter drops every
-/// current item. Owned items (extras, local alternate versions) have no top parent, so explicit <c>TopParentIds</c> leaves
+/// <c>LibraryManager.AddUserToQuery</c>). All of this is the same on 10.11 and 12.</para>
+/// <para><b>Never <c>HasOwnerId</c>.</b> <c>HasOwnerId = false</c> means <c>OwnerId IS NULL</c>, while every item
+/// saved on 10.11 stores the zero-GUID string, so there the filter drops every
+/// current item (12 stores null for no owner, <c>BaseItemMapper</c>, but the kit builds one query for both lines).
+/// Owned items (extras, local alternate versions) have no top parent, so explicit <c>TopParentIds</c> leaves
 /// them out; <see cref="IsOwned"/> is the in-memory safety net.</para>
 /// <para><b>Owned items</b>. Extras, local trailers and local alternate versions (<c>OwnerId</c> set) have no top
 /// parent, so a <c>TopParentIds</c> query never returns them and <see cref="EligibleIds"/> leaves them out by default
 /// (<see cref="OwnedItems.Exclude"/>: they are never results of their own). Code that checks ids a client sent must
 /// keep them when their owner is visible, as <c>GetItemById&lt;T&gt;(id, user)</c> does (its collection-folder check
-/// walks <c>GetOwner()</c> to the owner's library, <c>LibraryManager.cs:2256-2289</c>):
+/// walks <c>GetOwner()</c> to the owner's library, on 10.11 and 12):
 /// <see cref="OwnedItems.FollowOwner"/>, or the per-item <see cref="Visibility"/>.</para>
-/// <para><b>Parents</b>. On 10.11.5 <c>GetItemList</c> keeps an item when the item itself passes
-/// <c>IsVisible(user)</c> (<c>LibraryManager.cs:1408-1431</c>), while <c>GetItemById&lt;T&gt;(id, user)</c> asks
-/// <c>IsVisibleStandalone(user)</c>, which also refuses the item when any parent fails <c>IsVisible(user, true)</c>
-/// (<c>BaseItem.cs:1330-1351</c>): a TV-PG episode of a TV-MA series, an episode of an unrated series that the user's
-/// <c>BlockUnratedItems</c> blocks, a PG movie in a folder rated R. <see cref="EligibleIds"/> checks the parents itself, so
-/// a list never shows what the details page refuses.</para>
+/// <para><b>Parents</b>. <c>GetItemList</c> never looks at an item's parents. On Jellyfin 10.11 it keeps an item when the
+/// item itself passes <c>IsVisible(user)</c> after the SQL query (<c>v10.11.5:LibraryManager.cs:1408-1431</c>); on
+/// Jellyfin 12 it returns what the query's SQL filters leave (library access, parental rating, tags) with no check of its
+/// own (<c>v12.4:LibraryManager.cs:1740-1757</c>). <c>GetItemById&lt;T&gt;(id, user)</c> asks
+/// <c>IsVisibleStandalone(user)</c> on both lines, which also refuses the item when any parent fails
+/// <c>IsVisible(user, true)</c> (<c>BaseItem.cs</c>, <c>IsVisibleStandaloneInternal</c>): a TV-PG episode of a TV-MA
+/// series, an episode of an unrated series that the user's <c>BlockUnratedItems</c> blocks, a PG movie in a folder rated
+/// R. <see cref="EligibleIds"/> checks the parents itself, so a list never shows what the details page refuses.</para>
 /// </remarks>
 internal sealed class LibraryAccess
 {
@@ -120,7 +123,7 @@ internal sealed class LibraryAccess
     /// <summary>
     /// Gets an item as the user sees it: <c>GetItemById&lt;T&gt;(id, user)</c>, so an item in a
     /// library the user can't open, above their parental limit or of the wrong type is the same as none. Never asks for
-    /// the empty GUID, which throws on 10.11.5. An id whose row the server can't load is none as well: 10.11.5's
+    /// the empty GUID, which throws (10.11.5 and 12.4). An id whose row the server can't load is none as well: 10.11.5's
     /// <c>GetItemById</c> throws <see cref="InvalidOperationException"/> ("Cannot deserialize unknown type.") for its own
     /// placeholder item <c>00000000-0000-0000-0000-000000000001</c> (kept for detached user data) and for an item of a
     /// type no loaded assembly has, which made a route that looked such an id up answer 500. With a null user it checks
@@ -157,7 +160,7 @@ internal sealed class LibraryAccess
     /// parent or above the user's parental limit), or a named view of a library the user can't open; else
     /// <see cref="ItemVisibility.Visible"/>. A <see cref="UserView"/> is judged by its <c>DisplayParentId</c>, else its
     /// <c>ParentId</c>: a library's sub-views live under <c>metadata\views</c> and match no collection folder, so
-    /// <c>GetItemById&lt;BaseItem&gt;(view, user)</c> alone lets them through (measured on 10.11.5). Owned items (a
+    /// <c>GetItemById&lt;BaseItem&gt;(view, user)</c> alone lets them through (measured on 10.11.5; not measured on 12). Owned items (a
     /// movie's local trailer) follow their owner's library, as core's own check does.
     /// </summary>
     /// <param name="id">The id.</param>
@@ -172,7 +175,7 @@ internal sealed class LibraryAccess
     /// <summary>
     /// Resolves the library ids a caller sent to libraries the user can open. An id may name a library, or a view: a
     /// named view resolves its <c>DisplayParentId</c> first, then its <c>ParentId</c>, because a view's own id matches
-    /// no library (as core's <c>GetTopParentIdsForQuery</c> does, <c>LibraryManager.cs:1728-1787</c>); a grouped view
+    /// no library (as core's <c>LibraryManager.GetTopParentIdsForQuery</c> does); a grouped view
     /// ("Movies" over several libraries) gives the user's grouped libraries of its type. Ids that name nothing the user
     /// can open are dropped, so the result is always within <see cref="VisibleLibraries"/>.
     /// </summary>
@@ -231,7 +234,7 @@ internal sealed class LibraryAccess
     /// items inside the libraries and, with a user, visible to that user as <c>GetItemById&lt;T&gt;(id, user)</c> sees
     /// them, and not owned. One <c>GetItemList</c> with <c>ItemIds</c> and <c>TopParentIds</c> per <see cref="IdsPerQuery"/>
     /// ids, with <c>GroupByPresentationUniqueKey = false</c> (or the other members of a set would be dropped): the SQL
-    /// filters of <c>SetUser</c> and the item's own <c>IsVisible(user)</c>. Then, with a user, every parent of each item must
+    /// filters of <c>SetUser</c> (and, on Jellyfin 10.11, the item's own <c>IsVisible(user)</c>). Then, with a user, every parent of each item must
     /// pass <c>IsVisible(user, true)</c>, as core's <c>IsVisibleStandaloneInternal</c> asks (the remarks' "Parents"); its
     /// last step, the item's collection folders among the user's, is the <c>TopParentIds</c> filter here. Each parent is
     /// looked up (<c>GetItemById</c>, core's cached item) and checked once per call, its answer kept for every item under

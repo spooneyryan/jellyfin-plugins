@@ -72,7 +72,7 @@ function renderList(list) {
         list.container.setAttribute('role', 'list');
     }
 
-    list.container.replaceChildren.apply(list.container, rows);
+    kit.clear(list.container).append(...rows);
     if (list.onRendered) {
         list.onRendered(list.bookmarks);
     }
@@ -106,7 +106,7 @@ function rowActions(bookmark, list, row) {
         } });
     }
 
-    // The player's list (since 1.4.0): Adjust moves the start or end frame by frame on the player (42-frames.js).
+    // The player's list: Adjust moves the start or end frame by frame on the player (42-frames.js).
     if (list.onAdjust && !unavailable) {
         actions.push({ icon: 'tune', label: 'Adjust frame by frame', run: function () {
             list.onAdjust(bookmark);
@@ -167,7 +167,7 @@ function renderRow(bookmark, list, extra) {
         h('div', { class: 'jfbm-row-info' }, [
             h('div', { class: 'jfbm-row-title-line' }, [
                 h('span', { class: 'jfbm-row-title', text: title, title: title }),
-                bookmark.Name ? null : linkButton('Name it', function () {
+                bookmark.Name ? null : kit.linkButton('Name it', function () {
                     if (list.inlineRename) {
                         startInlineRename(row, bookmark, list);
                     } else {
@@ -180,7 +180,7 @@ function renderRow(bookmark, list, extra) {
                     text: 'Relinked, check position',
                     title: 'This bookmark moved to another copy of the video. Check that its position is still right.'
                 }) : null,
-                bookmark.Relinked && !bookmark.Detached ? linkButton('Looks right', function () {
+                bookmark.Relinked && !bookmark.Detached ? kit.linkButton('Looks right', function () {
                     confirmRelinked(bookmark);
                 }, { class: kit.cls('link') + ' jfbm-looks-right' }) : null
             ]),
@@ -213,7 +213,7 @@ function openRowMenu(bookmark, list, actions, title) {
     }, disabled: !!unavailable }].concat(actions));
 }
 
-// The menu itself, for any row's actions ({ icon, label, run, disabled }): the My Bookmarks rows above, and since 1.2.0 the
+// The menu itself, for any row's actions ({ icon, label, run, disabled }): the My Bookmarks rows above, and the
 // My Clips page's rows (70-page-clips.js), which put their own actions in the same order as their buttons.
 function openActionMenu(title, items) {
     const dialog = kit.dialog({
@@ -300,7 +300,7 @@ function startInlineRename(row, bookmark, list) {
         placeholder: 'Name',
         'aria-label': 'Name'
     });
-    const error = h('div', { class: kit.cls('error') + ' jfbm-rename-error', role: 'alert' });
+    const error = kit.errorLine('jfbm-rename-error');
     const buttons = [];
     // Read-only, not disabled, while it saves: a browser blurs a disabled field, and the focus must still be in the
     // row when the page draws it again (keepFocus in 60-page-bookmarks.js).
@@ -312,7 +312,7 @@ function startInlineRename(row, bookmark, list) {
         });
     };
     const restore = function () {
-        line.replaceChildren.apply(line, kept);
+        kit.clear(line).append(...kept);
         row.classList.remove('jfbm-row-renaming', 'jfbm-row-rename-saved', 'jfbm-row-rename-kept');
     };
     const cancel = function () {
@@ -407,7 +407,7 @@ function startInlineRename(row, bookmark, list) {
     const cancelButton = iconButton('close', 'Cancel renaming', cancel);
     buttons.push(saveButton, cancelButton);
     row.classList.add('jfbm-row-renaming');
-    line.replaceChildren(h('div', { class: 'jfbm-rename' }, [input, saveButton, cancelButton]), error);
+    kit.clear(line).append(h('div', { class: 'jfbm-rename' }, [input, saveButton, cancelButton]), error);
     kit.upgrade(line);
     input.focus();
     if (typeof input.select === 'function') {
@@ -444,7 +444,7 @@ function renderClipStatus(bookmark, list) {
     }
 
     const lines = [];
-    const cancel = linkButton('Cancel', function () {
+    const cancel = kit.linkButton('Cancel', function () {
         cancelClip(bookmark);
     });
 
@@ -476,7 +476,7 @@ function renderClipStatus(bookmark, list) {
             break;
     }
 
-    // The clip file can be from an earlier job; it stays until a new clip replaces it. Since 1.2 an MKV (a Fast clip) has
+    // The clip file can be from an earlier job; it stays until a new clip replaces it. An MKV (a Fast clip) has
     // Preview too: Chrome, Edge and Firefox play Matroska, and the preview says so when a browser can't.
     if (clip.FileName) {
         const canPreview = /\.(mp4|mkv)$/i.test(clip.FileName);
@@ -486,14 +486,14 @@ function renderClipStatus(bookmark, list) {
             icon('check_circle'),
             h('span', { text: label }),
             h('a', { class: kit.cls('link'), href: clipFileUrl(bookmark.Id, true), download: clip.FileName, text: 'Download' }),
-            canPreview ? linkButton('Preview', function () {
+            canPreview ? kit.linkButton('Preview', function () {
                 openPreview(bookmark);
             }) : null,
-            linkButton('Delete clip', function () {
+            kit.linkButton('Delete clip', function () {
                 deleteClip(bookmark);
             }),
             list && list.mode === 'page' && offeredPages(list.capabilities).clips
-                ? kit.pages.link(CLIPS_PAGE.key, { highlight: pageItemKey(bookmark.Id) }, 'View in My Clips', { class: kit.cls('link') + ' jfbm-clip-in-clips' })
+                ? kit.pages.link(CLIPS_PAGE.key, { highlight: kit.id(bookmark.Id) }, 'View in My Clips', { class: kit.cls('link') + ' jfbm-clip-in-clips' })
                 : null
         ]));
     }
@@ -541,12 +541,30 @@ function watchClip(bookmark) {
         return;
     }
 
+    let failures = 0;
     const poll = async function () {
         let current;
         try {
             current = await api('GET', 'Bookmarks/' + bookmark.Id);
+            failures = 0;
         } catch (e) {
-            state.clipWatchers.delete(bookmark.Id);
+            // A network or server failure is tried again, so the toast still comes; an answer that won't change (the
+            // bookmark gone, the user signed out or no longer allowed) or too many failures end the watch.
+            failures += 1;
+            if (!pollMayRetry(e, failures)) {
+                state.clipWatchers.delete(bookmark.Id);
+                if (!(e && e.status === 404)) {
+                    report(e);
+                }
+
+                return;
+            }
+
+            if (failures === 1) {
+                report(e);
+            }
+
+            state.clipWatchers.set(bookmark.Id, setTimeout(poll, pollRetryDelay(failures, CLIP_POLL_MS)));
             return;
         }
 
@@ -566,7 +584,7 @@ function watchClip(bookmark) {
                 }
             }];
             if (offeredPages(freshCapabilities() || state.capabilities).clips) {
-                actions.push({ label: 'View in My Clips', href: kit.pages.href(CLIPS_PAGE.key, { highlight: pageItemKey(current.Id) }) });
+                actions.push({ label: 'View in My Clips', href: kit.pages.href(CLIPS_PAGE.key, { highlight: kit.id(current.Id) }) });
             }
 
             toast('Clip ready: ' + current.Clip.FileName, { timeout: 12000, actions: actions });

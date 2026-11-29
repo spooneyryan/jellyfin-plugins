@@ -11,7 +11,7 @@ public sealed class MoveTitleTests
     [InlineData("Heat", 0, "Heat")]
     [InlineData(null, null, "")]
     [InlineData(null, 1999, " (1999)")]
-    // The doubled year (the 1.0.2 verifier): Jellyfin keeps the year in a name it didn't parse.
+    // The doubled year: Jellyfin keeps the year in a name it didn't parse.
     [InlineData("Folder Movie (2008)", 2008, "Folder Movie (2008)")]
     [InlineData("Folder Movie (2008) ", 2008, "Folder Movie (2008) ")]
     [InlineData("Folder Movie (2008)", 2009, "Folder Movie (2008) (2009)")]

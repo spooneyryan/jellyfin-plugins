@@ -107,9 +107,9 @@ internal static class ItemIdentity
 
     /// <summary>
     /// Whether removing <paramref name="removedItemId"/> takes the snapshot's item with it: it is the item itself, or its
-    /// series, season or album. Removing a folder raises <c>ItemRemoved</c> once, for the folder only
-    /// (<c>LibraryManager.cs:409-466</c>), so a consumer detaches every record this returns true for. Other folders
-    /// (a music artist, a box set, a plain folder) need the verify sweep.
+    /// series, season or album. On Jellyfin 10.11 removing a folder raises <c>ItemRemoved</c> once, for the folder only
+    /// (<c>LibraryManager.DeleteItem</c>; 12 also raises it for each descendant), so a consumer detaches every record this
+    /// returns true for. Other folders (a music artist, a box set, a plain folder) need the verify sweep.
     /// </summary>
     /// <param name="snapshot">The record's snapshot.</param>
     /// <param name="removedItemId">The id of the removed item.</param>
@@ -202,6 +202,43 @@ internal static class ItemIdentity
         }
 
         return keys.Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Completes a record's stored snapshot with the one captured when its item was removed (the library change monitor
+    /// captures it in the <c>ItemRemoved</c> handler): each field the capture has wins, the others are kept. A record
+    /// whose item left before its snapshot was filled in then still carries the provider ids, path and runtime its
+    /// reattach needs.
+    /// </summary>
+    /// <param name="stored">The record's snapshot.</param>
+    /// <param name="captured">The snapshot captured at removal, or <c>null</c>.</param>
+    /// <returns>The completed snapshot; <paramref name="stored"/> itself when the capture is missing, is of another item
+    /// or adds nothing.</returns>
+    public static IdentitySnapshot Complete(IdentitySnapshot stored, IdentitySnapshot? captured)
+    {
+        ArgumentNullException.ThrowIfNull(stored);
+        if (captured is null || captured.ItemId != stored.ItemId)
+        {
+            return stored;
+        }
+
+        var completed = stored with
+        {
+            Kind = string.IsNullOrEmpty(captured.Kind) ? stored.Kind : captured.Kind,
+            Name = string.IsNullOrEmpty(captured.Name) ? stored.Name : captured.Name,
+            Year = captured.Year ?? stored.Year,
+            ProviderIds = captured.ProviderIds.Count > 0 ? captured.ProviderIds : stored.ProviderIds,
+            SeriesProviderIds = captured.SeriesProviderIds ?? stored.SeriesProviderIds,
+            SeriesName = captured.SeriesName ?? stored.SeriesName,
+            Season = captured.Season ?? stored.Season,
+            Episode = captured.Episode ?? stored.Episode,
+            SeriesId = captured.SeriesId ?? stored.SeriesId,
+            SeasonId = captured.SeasonId ?? stored.SeasonId,
+            AlbumId = captured.AlbumId ?? stored.AlbumId,
+            RunTimeTicks = captured.RunTimeTicks ?? stored.RunTimeTicks,
+            Path = captured.Path ?? stored.Path
+        };
+        return completed.Equals(stored) ? stored : completed;
     }
 
     /// <summary>

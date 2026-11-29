@@ -13,11 +13,13 @@ using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.Kit.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Kit.Storage;
 
 /// <summary>
-/// The export file of every plugin, needed because Jellyfin 10.11's backup leaves plugin data and
+/// The export file of every plugin, needed because Jellyfin's backup (10.11 and 12) leaves plugin data and
 /// settings out:
 /// <code>
 /// { "Format": "jellyfin-plugin-export/1", "Plugin": "Bookmarks", "PluginId": "d0ee1b2a-…", "PluginVersion": "1.1.0.0",
@@ -131,31 +133,10 @@ internal sealed record ExportEnvelope
     public static async Task<ExportEnvelope> ReadAsync(HttpRequest request, CancellationToken cancellationToken, long maxBytes = MaxImportBytes)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.ContentLength > maxBytes)
-        {
-            throw PluginException.PayloadTooLarge(TooLargeMessage);
-        }
 
+        // Into a stream of its own, so a file of up to 100 MB is parsed where it was read, without a second copy.
         using var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        try
-        {
-            int read;
-            while ((read = await request.Body.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
-            {
-                if (buffer.Length + read > maxBytes)
-                {
-                    throw PluginException.PayloadTooLarge(TooLargeMessage);
-                }
-
-                await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-            }
-        }
-        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
-        {
-            throw new PluginException(PluginErrorKind.PayloadTooLarge, TooLargeMessage, ex);
-        }
-
+        await RequestBody.CopyToAsync(request.Body, request.ContentLength, buffer, maxBytes, cancellationToken, TooLargeMessage).ConfigureAwait(false);
         if (buffer.Length == 0)
         {
             throw PluginException.Invalid("The body is empty; send the export file as application/json.");
@@ -318,9 +299,12 @@ internal sealed record ExportEnvelope
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(fileStem);
         context.Response.Headers.CacheControl = "no-store";
-        return new FileContentResult(ToUtf8Bytes(), "application/json; charset=utf-8")
+        var bytes = ToUtf8Bytes();
+        var fileName = fileStem + "-export-" + ExportedUtc.ToString(TimestampFormat, CultureInfo.InvariantCulture) + ".json";
+        LogExport(context, fileName, bytes.Length);
+        return new FileContentResult(bytes, "application/json; charset=utf-8")
         {
-            FileDownloadName = fileStem + "-export-" + ExportedUtc.ToString(TimestampFormat, CultureInfo.InvariantCulture) + ".json"
+            FileDownloadName = fileName
         };
     }
 
@@ -397,5 +381,29 @@ internal sealed record ExportEnvelope
         }
 
         return array.Select(r => (JsonObject)r!.DeepClone()).ToList();
+    }
+
+    // One Information line per export, under the plugin's Kit.Storage category: who asked, what the file holds (the
+    // length of each list at the top of Data, the users, the archived records) and its size. Nothing is logged when the
+    // request has no services (unit tests).
+    private void LogExport(HttpContext context, string fileName, int bytes)
+    {
+        if (context.RequestServices?.GetService<KitOptions>() is not { } options
+            || context.RequestServices.GetService<ILoggerFactory>() is not { } loggerFactory)
+        {
+            return;
+        }
+
+        var lists = Data.Where(p => p.Value is JsonArray).Select(p => string.Create(CultureInfo.InvariantCulture, $"{p.Key} {((JsonArray)p.Value!).Count}")).ToList();
+        options.CreateLogger(loggerFactory, KitLogComponents.Storage).LogInformation(
+            "The admin {UserId} exported the {Plugin} data: {Records}, {Users} users, {Archived} archived records, schema {Schema}, {Bytes} bytes as {FileName}",
+            context.User.GetUserId(),
+            Plugin,
+            lists.Count == 0 ? "no lists" : string.Join(", ", lists),
+            Users.Count,
+            Archive.Count,
+            SchemaVersion,
+            bytes,
+            fileName);
     }
 }

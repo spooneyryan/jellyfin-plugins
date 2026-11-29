@@ -44,7 +44,7 @@ namespace Jellyfin.Plugin.Bookmarks.Tests.Api;
 /// The read-only store end to end in process: the plugin's own registrations (store, gate, clip worker as a hosted service, manager,
 /// diagnostics) behind Jellyfin's web pipeline, on a <c>bookmarks.json</c> of a newer schema and on a 1.0 file whose upgrade
 /// fails. Reads work, every write answers 503 with ProblemDetails, Capabilities says why, Diagnostics shows the
-/// status and the kept copy, the hosted worker stays idle, and the file never changes. Since Bookmarks 1.2 the way out of
+/// status and the kept copy, the hosted worker stays idle, and the file never changes. The way out of
 /// missing or unreadable data on the settings page's routes: an admin restores a snapshot, or starts empty, and the data,
 /// the gate and the hosted clip worker come back at once.
 /// </summary>
@@ -532,7 +532,10 @@ public sealed class ReadOnlyStoreApiTests : IAsyncLifetime
 
             // The admin actions on records of users and videos that are gone, over the kit's reconciler and its owners.
             typeof(IBookmarkRecordsAdmin), typeof(UserReconciler), typeof(KitUserMarks), typeof(KitComponent<IUserDataOwner>),
-            typeof(BookmarkUserDataOwner), typeof(UserDataDemoOwner),
+            typeof(BookmarkUserDataOwner),
+#if KIT_DEMOS
+            typeof(UserDataDemoOwner),
+#endif
 
             // The Jellyfin Enhanced import, over the kit's reader.
             typeof(Jellyfin.Plugin.Bookmarks.Import.JellyfinEnhancedBookmarkImporter), typeof(Jellyfin.Plugin.Bookmarks.Import.IBookmarkJeImport),

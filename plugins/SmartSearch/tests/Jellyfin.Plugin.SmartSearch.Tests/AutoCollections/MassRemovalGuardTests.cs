@@ -99,7 +99,7 @@ public sealed class MassRemovalGuardTests
     public void ALegitimateLargeRemoval_AfterAScan_IsApplied()
     {
         // 6 of 10 go, the candidates hold steady, the pass after the scan never sees one running.
-        var previous = new AutoCollectionState { LastCandidateCount = 1000, LastQueryHash = Hash };
+        var previous = new AutoCollectionState { LastCandidateCount = 1000, LastQueryHash = Hash, LastSuccessUtc = DateTime.UtcNow };
         var verdict = Check(current: 10, removals: 6, desired: 4, candidates: 994, previous: previous, reason: SmartSearchAutoCollectionRunReason.PostScan);
         Assert.False(verdict.Tripped);
     }
@@ -109,9 +109,9 @@ public sealed class MassRemovalGuardTests
     {
         Assert.Equal([GuardReasons.ScanRunning], Check(10, 6, 4, conditions: new(ScanRunning: true)).Reasons);
         Assert.Equal([GuardReasons.StartupPass], Check(10, 6, 4, reason: SmartSearchAutoCollectionRunReason.Startup).Reasons);
-        Assert.Equal([GuardReasons.CandidateDrop], Check(10, 6, 4, candidates: 499, previous: new AutoCollectionState { LastCandidateCount = 1000, LastQueryHash = Hash }).Reasons);
-        Assert.False(Check(10, 6, 4, candidates: 500, previous: new AutoCollectionState { LastCandidateCount = 1000, LastQueryHash = Hash }).Tripped);
-        Assert.False(Check(10, 6, 4, candidates: 499, previous: new AutoCollectionState { LastCandidateCount = 1000, LastQueryHash = Hash }, queryHash: "sha256:changed").Tripped);
+        Assert.Equal([GuardReasons.CandidateDrop], Check(10, 6, 4, candidates: 499, previous: new AutoCollectionState { LastCandidateCount = 1000, LastQueryHash = Hash, LastSuccessUtc = DateTime.UtcNow }).Reasons);
+        Assert.False(Check(10, 6, 4, candidates: 500, previous: new AutoCollectionState { LastCandidateCount = 1000, LastQueryHash = Hash, LastSuccessUtc = DateTime.UtcNow }).Tripped);
+        Assert.False(Check(10, 6, 4, candidates: 499, previous: new AutoCollectionState { LastCandidateCount = 1000, LastQueryHash = Hash, LastSuccessUtc = DateTime.UtcNow }, queryHash: "sha256:changed").Tripped);
 
         _missing.Add("/media/movies-b");
         var offline = Check(10, 6, 4);
@@ -151,6 +151,21 @@ public sealed class MassRemovalGuardTests
         Assert.Equal(held, Check(removals + 10, removals, 10, previous: previous, conditions: new(ScanRunning: true)).Tripped);
     }
 
+    [Fact]
+    public void WithoutABaseline_AnyRemovalFromACollectionWithMembers_IsHeld()
+    {
+        // No state at all (lost, or a collection bound by its mark), or a state of runs that never got through.
+        Assert.Equal([GuardReasons.NoBaseline], Check(10, 1, 9, lostState: true).Reasons);
+        Assert.Equal([GuardReasons.NoBaseline], Check(10, 1, 9, previous: new AutoCollectionState { Status = SmartSearchAutoCollectionStatus.Error }).Reasons);
+        Assert.Equal([GuardReasons.ScanRunning, GuardReasons.NoBaseline], Check(10, 6, 4, lostState: true, conditions: new(ScanRunning: true)).Reasons);
+
+        // A run that got through before is a baseline; the switch and a save from its preview still decide.
+        Assert.False(Check(10, 1, 9).Tripped);
+        Assert.False(Check(10, 1, 9, lostState: true, settings: new AutoCollectionSettings { GuardEnabled = false }).Tripped);
+        Assert.False(Check(10, 1, 9, previous: new AutoCollectionState { AcceptedRemovals = 1 }).Tripped);
+        Assert.False(Check(10, 0, 10, lostState: true).Tripped);
+    }
+
     private static AutoCollectionDefinition Definition(bool allowEmpty = false, int? maxRemovalPercent = null)
         => new() { Id = Guid.NewGuid(), Name = "Test", Safety = new AutoCollectionSafety { AllowEmpty = allowEmpty, MaxRemovalPercent = maxRemovalPercent } };
 
@@ -164,9 +179,10 @@ public sealed class MassRemovalGuardTests
         AutoCollectionSettings? settings = null,
         AutoCollectionRunConditions? conditions = null,
         SmartSearchAutoCollectionRunReason reason = SmartSearchAutoCollectionRunReason.Manual,
-        string queryHash = Hash)
+        string queryHash = Hash,
+        bool lostState = false)
     {
         var members = new DesiredMembership(Enumerable.Range(0, desired).Select(_ => Guid.NewGuid()).ToList(), desired, candidates, 0, 0, 0, [Movies], null, null!);
-        return _guard.Check(definition ?? Definition(), previous ?? new AutoCollectionState { LastCandidateCount = 1000, LastQueryHash = Hash }, current, removals, members, queryHash, settings ?? new AutoCollectionSettings(), conditions ?? AutoCollectionRunConditions.None, reason);
+        return _guard.Check(definition ?? Definition(), lostState ? null : previous ?? new AutoCollectionState { LastCandidateCount = 1000, LastQueryHash = Hash, LastSuccessUtc = DateTime.UtcNow }, current, removals, members, queryHash, settings ?? new AutoCollectionSettings(), conditions ?? AutoCollectionRunConditions.None, reason);
     }
 }

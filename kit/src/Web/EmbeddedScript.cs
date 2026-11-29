@@ -21,7 +21,7 @@ namespace Jellyfin.Plugin.Kit.Web;
 /// </summary>
 /// <remarks>
 /// <para><b>ClientScript</b>: one self-contained IIFE, in this order: a header with <c>KIT_BUILD</c> (plugin, prefix,
-/// route, version, kit version, MVID) and the double-load guard <c>window.__jfkit[prefix]</c>, then <c>KIT_CSS</c>
+/// route, version, kit version, the Jellyfin line it is built for, MVID) and the double-load guard <c>window.__jfkit[prefix]</c>, then <c>KIT_CSS</c>
 /// (<c>kit/web/kit.css</c> with <c>__PFX__</c> replaced by the prefix, followed by the plugin's <c>Web/css/*.css</c> in name
 /// order), <c>KIT_ANCHOR_DECLARATIONS</c> (the kit's and the plugin's jellyfin-web anchors, <c>kit/web/anchors.json</c>
 /// and <c>Web/anchors.json</c>), <c>kit/web/kit.js</c>, the plugin's kit instance <c>kit</c>

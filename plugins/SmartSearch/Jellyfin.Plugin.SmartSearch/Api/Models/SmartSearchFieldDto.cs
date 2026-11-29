@@ -56,7 +56,7 @@ public sealed class SmartSearchFieldDto
     /// <summary>Gets or sets the lookup route suggestions come from, or <c>null</c>.</summary>
     public string? ValueSource { get; set; }
 
-    /// <summary>Gets or sets the cost class: <c>Sql</c>, <c>Row</c>, <c>Set</c>, <c>Facts</c> or <c>User</c>.</summary>
+    /// <summary>Gets or sets the cost class: <c>Row</c>, <c>Set</c>, <c>Facts</c> or <c>User</c>.</summary>
     public string Cost { get; set; } = string.Empty;
 
     /// <summary>Gets or sets a value indicating whether the field reads the user's data (watch state).</summary>

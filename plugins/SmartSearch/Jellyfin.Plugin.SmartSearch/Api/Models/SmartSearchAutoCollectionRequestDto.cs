@@ -3,12 +3,12 @@ using System;
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
 /// <summary>
-/// The body of a new auto-collection (<c>POST /SmartSearch/AutoCollections</c>) or of a change (<c>PUT …/{id}</c>).
+/// The body of a new dynamic collection (<c>POST /SmartSearch/AutoCollections</c>) or of a change (<c>PUT …/{id}</c>).
 /// </summary>
 public sealed class SmartSearchAutoCollectionRequestDto
 {
     /// <summary>
-    /// Gets or sets the auto-collection. A new one needs <c>Name</c> and <c>Source</c>; on a change, what is left out stays
+    /// Gets or sets the dynamic collection. A new one needs <c>Name</c> and <c>Source</c>; on a change, what is left out stays
     /// as it was.
     /// </summary>
     public SmartSearchAutoCollectionDefinitionDto? Definition { get; set; }

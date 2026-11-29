@@ -14,8 +14,4 @@ namespace Jellyfin.Plugin.SmartSearch.Query.Planning;
 /// <param name="ValuesRead">How many <c>ItemValues</c> rows it read.</param>
 /// <param name="Names">The items whose <c>CleanName</c> differs.</param>
 /// <param name="Values">The <c>ItemValues</c> rows whose <c>CleanValue</c> differs.</param>
-internal sealed record CleanFormSnapshot(DateTime TakenUtc, int ItemsRead, int ValuesRead, IReadOnlyList<StaleName> Names, IReadOnlyList<ItemValueRow> Values)
-{
-    /// <summary>Gets an empty snapshot (nothing stale), as a database created by 10.9 or later gives.</summary>
-    public static CleanFormSnapshot Clean { get; } = new(DateTime.UnixEpoch, 0, 0, [], []);
-}
+internal sealed record CleanFormSnapshot(DateTime TakenUtc, int ItemsRead, int ValuesRead, IReadOnlyList<StaleName> Names, IReadOnlyList<ItemValueRow> Values);

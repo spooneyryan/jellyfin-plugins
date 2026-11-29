@@ -43,6 +43,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -100,6 +101,9 @@ for (const name of ['admin', 'viewer', 'viewer2']) {
 }
 const bookmarksGuid = (/^guid:\s*"?([0-9a-fA-F-]{36})"?/m.exec(fs.readFileSync(path.join(repoRoot, 'plugins', 'Bookmarks', 'build.yaml'), 'utf8')) || [])[1];
 if (!bookmarksGuid) throw new Error('no guid in plugins/Bookmarks/build.yaml');
+// The plugin's name in the build the sandbox runs (an export's envelope carries it).
+const bookmarksName = (/^name:\s*"?([^"\r\n]+)"?/m.exec(fs.readFileSync(path.join(repoRoot, 'plugins', 'Bookmarks', buildFileFor(sandboxRoot)), 'utf8')) || [])[1];
+if (!bookmarksName) throw new Error(`no name in plugins/Bookmarks/${buildFileFor(sandboxRoot)}`);
 
 function assertInside(p, root) {
     const full = path.resolve(p);
@@ -582,7 +586,7 @@ async function run(context) {
     const yDto = (await userBookmarks('admin')).find((x) => x.Name === `${PROBE} restored admin`);
     check('the export: an attachment, not cached, in the kit\'s envelope of Bookmarks at schema 2 with every bookmark of the file',
         e1 && /attachment/i.test(exported.headers.get('content-disposition') || '') && /no-store/i.test(exported.headers.get('cache-control') || '')
-        && e1.Format === 'jellyfin-plugin-export/1' && e1.Plugin === 'Bookmarks' && e1.SchemaVersion === 2 && e1.Data.Bookmarks.length === readStore().Bookmarks.length
+        && e1.Format === 'jellyfin-plugin-export/1' && e1.Plugin === bookmarksName && e1.SchemaVersion === 2 && e1.Data.Bookmarks.length === readStore().Bookmarks.length
         && e1.Data.Bookmarks.some((x) => guid(x.Id) === guid(yDto.Id)),
         e1 && { status: exported.status, disposition: exported.headers.get('content-disposition'), cache: exported.headers.get('cache-control'), bookmarks: e1.Data.Bookmarks.length, users: e1.Users.length, archive: e1.Archive.length, version: e1.PluginVersion });
     const x = await createBookmark('admin', items.movie, { start: 60, name: `${PROBE} import X` });

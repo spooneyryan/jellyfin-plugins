@@ -116,8 +116,8 @@ internal sealed class ItemAccess
 
     /// <summary>
     /// Gets an item the user can open and rate, and that the library still has, for a member's write (a rating, a review,
-    /// clearing or deleting their own), or the one 404. 10.11.5's <c>GetItemById</c> still answers a deleted music artist
-    /// folder's albums from its cache, and a rating written on one would be detached by the next
+    /// clearing or deleting their own), or the one 404. Jellyfin's <c>GetItemById</c> can still answer a deleted music
+    /// artist folder's albums from its cache (seen on 10.11; the check is kept on 12.4), and a rating written on one would be detached by the next
     /// maintenance. Reads take <see cref="GetRateable"/> and answer such an item as core does, with
     /// <c>Can.Reason</c> <see cref="RatingsService.NotInLibraryReason"/>.
     /// </summary>
@@ -191,7 +191,7 @@ internal sealed class ItemAccess
     public IReadOnlyList<CollectionFolder> VisibleLibraries(User user) => _access.VisibleLibraries(user);
 
     /// <summary>
-    /// Gets every library of the server, whoever can open it (the JE export's restricted check, 0.3.24).
+    /// Gets every library of the server, whoever can open it (the JE export's restricted check).
     /// </summary>
     /// <returns>The libraries, each once.</returns>
     public IReadOnlyList<CollectionFolder> AllLibraries() => _access.VisibleLibraries(null);

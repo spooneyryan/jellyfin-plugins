@@ -95,7 +95,7 @@ public sealed class SavedQueryBulkChangeTests
         var export = await ExportAsync(host); // no queries
         var used = await host.SavedQueries.CreateAsync(host.Kid, false, Request("Used"), Ct);
         guard.Referenced.Add(used.Id);
-        int Snapshots() => host.Store.Documents.ListSnapshots(host.Store.SnapshotDirectory).Count;
+        int Snapshots() => host.Store.Documents.ListSnapshots().Count;
         var before = Snapshots();
 
         var (status, _, text) = await host.SendAsync("POST", "/SmartSearch/Admin/Import?mode=Replace&dryRun=false", host.Admin, export);
@@ -219,7 +219,7 @@ public sealed class SavedQueryBulkChangeTests
         }
     }
 
-    // A guard whose lock is the one an owner's writes take, as the auto-collections' guard and store share one.
+    // A guard whose lock is the one an owner's writes take, as the dynamic collections' guard and store share one.
     private sealed class LockingGuard(SemaphoreSlim gate) : ISavedQueryReferenceGuard
     {
         public int BulkChanges { get; private set; }

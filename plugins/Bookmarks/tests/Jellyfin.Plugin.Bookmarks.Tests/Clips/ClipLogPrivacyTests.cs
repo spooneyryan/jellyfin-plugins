@@ -100,7 +100,9 @@ public sealed class ClipLogPrivacyTests : IAsyncLifetime
 
         AssertNoSecretAtInformationOrAbove();
         var information = Messages(LogLevel.Information);
-        Assert.Contains($"Extracting Fast clip 00:00:30 long for bookmark {named.Id}", information);
+        Assert.Contains($"Extracting Fast clip 00:00:30 long for bookmark {named.Id} (user {named.UserId}, item {named.ItemId})", information);
+        Assert.Contains($"ffmpeg started for the clip of bookmark {named.Id}", information);
+        Assert.Contains(information, m => m.StartsWith($"ffmpeg finished the clip of bookmark {named.Id} with exit code 0 after ", StringComparison.Ordinal));
         Assert.Contains($"Clip for bookmark {named.Id} written (4 bytes)", information);
         Assert.Contains($"Clip for bookmark {named.Id} cancelled", information);
         var warnings = Messages(LogLevel.Warning);

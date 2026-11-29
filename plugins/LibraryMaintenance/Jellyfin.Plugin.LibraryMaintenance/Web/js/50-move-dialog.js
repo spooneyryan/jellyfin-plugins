@@ -3,50 +3,36 @@
 // (GET /Move/Source) and where it can go (GET /Move/Destinations), then shows the picker (51-move-picker.js) and the
 // server's plan of the chosen place as a preview (55-move-preview.js). Every value from the server is written as text.
 //
-// This build only previews: Capabilities.CanMove is false, so the footer has no Move button and says so. Nothing the
-// dialog does writes to disk: Source, Destinations, Folders and Plan only read (planning writes
-// nothing). While CanMove is false that can't be missed: the intro starts with "Preview only:
-// nothing is moved.", the footer with its note sits below the dialog's scrolling content (in the dialog itself, as
-// jellyfin-web's own form footers), so it is in view however far the content scrolls, and the preview says what a move
-// could do, never what it can.
+// The dialog only previews: nothing it does writes to disk (Source, Destinations, Folders and Plan only read), and it
+// has no Move button. While Capabilities.CanMove is false (always, in this plugin) that can't be missed: the intro
+// starts with "Preview only: nothing is moved.", the footer with its note sits below the dialog's scrolling content (in
+// the dialog itself, as jellyfin-web's own form footers), so it is in view however far the content scrolls, and the
+// preview says what a move could do, never what it can.
 //
 // Keys and focus: Tab stays inside the dialog and Escape closes it on every layout (the kit's trapFocus);
 // the focus starts on the library choice once the dialog has loaded, on Close while it loads or failed (autoFocus:
-// false, or dialogHelper would move it to the header's back button when its entry animation ends). Since 1.0.2:
-// Escape in a text field with text ("Filter folders", "New folder", its own folder's name) empties it first, and
-// the next Escape closes (the kit's escapeClearsText); once closed, the focus goes back to what opened the menu (the
-// card's or row's menu button, the details page's More: the kit's ctx.trigger and returnFocus).
-// Close: the dialog's onClose runs after its history pop; a finished move navigates there
-// with location.replace when the dialog was opened from the old item's details page.
+// false, or dialogHelper would move it to the header's back button when its entry animation ends). Escape in a text
+// field with text ("Filter folders", "New folder", its own folder's name) empties it first, and the next Escape closes
+// (the kit's escapeClearsText); once closed, the focus goes back to what opened the menu (the card's or row's menu
+// button, the details page's More: the kit's ctx.trigger and returnFocus).
 
 const MOVE_DIALOG_TITLE = 'Move media';
-const MOVE_PREVIEW_ONLY_TEXT = 'This version of Library Maintenance only previews moves: it shows what would happen, and nothing is moved.';
+const MOVE_PREVIEW_ONLY_TEXT = 'Library Maintenance only previews moves: it shows what would happen, and nothing is moved.';
 const MOVE_PREVIEW_ONLY_LEAD = 'Preview only: nothing is moved.';
 
 function moveClass(name) {
     return kit.cls('move-' + name);
 }
 
-function moveEl(tag, props, children) {
-    return kit.h(tag, props, children);
-}
-
-function moveClear(node) {
-    while (node && node.firstChild) {
-        node.removeChild(node.firstChild);
-    }
-}
+// The kit's DOM builder under the dialog's own name for it.
+const moveEl = kit.h;
 
 // A section of the dialog with its heading (h4: the dialog's title is the h3).
 function moveSection(name, title) {
     const heading = moveEl('h4', { id: kit.cls('move-' + name + '-' + (++moveDialogs.sections)), class: moveClass('heading'), text: title });
     const body = moveEl('div', { class: moveClass(name + '-body') });
-    const section = moveEl('section', { class: classesOf(moveClass('section'), moveClass(name)), 'aria-labelledby': heading.id }, [heading, body]);
+    const section = moveEl('section', { class: kit.classes(moveClass('section'), moveClass(name)), 'aria-labelledby': heading.id }, [heading, body]);
     return { section: section, heading: heading, body: body };
-}
-
-function classesOf() {
-    return Array.prototype.slice.call(arguments).filter(Boolean).join(' ');
 }
 
 // Names are shown, not obeyed: a name or path from the server (an item's, a file's, a folder's, a library's, a collection's
@@ -134,8 +120,6 @@ function openMoveDialog(opts) {
         destinations: null,
         picker: null,
         preview: null,
-        // Set by the run part when a move has finished: { newId, serverId }.
-        moved: null,
         closed: false
     };
     moveDialogs.open = session;
@@ -150,21 +134,17 @@ function openMoveDialog(opts) {
     const footer = moveEl('div', { class: moveClass('footer') });
     const note = moveEl('p', { class: moveClass('preview-only'), text: MOVE_PREVIEW_ONLY_TEXT });
     const closeButton = kit.button('Close', { className: moveClass('close'), onClick: dialog.close });
-    // The run part's button: never shown while the server says this build can't move.
-    const moveButton = kit.button('Move', { variant: 'primary', className: moveClass('run') });
-    moveButton.disabled = true;
+    // The preview-only notes go only for a server that says it can move (CanMove), which none does yet.
     const showCanMove = function () {
-        kit.setHidden(moveButton, !session.caps.CanMove);
         kit.setHidden(note, !!session.caps.CanMove);
         kit.setHidden(introLead, !!session.caps.CanMove);
     };
     showCanMove();
-    kit.append(footer, note, moveEl('div', { class: moveClass('footer-buttons') }, [closeButton, moveButton]));
+    kit.append(footer, note, moveEl('div', { class: moveClass('footer-buttons') }, [closeButton]));
     kit.append(dialog.body, intro, status, content);
     // Below the scrolling content, in the dialog itself (a column: the header, the content, this), so the note and Close
     // are always in view; kit.dialog's fallback panel is a column too.
     kit.append(dialog.panel, footer);
-    session.moveButton = moveButton;
     session.status = status;
 
     dialog.onClose(function () {
@@ -180,12 +160,10 @@ function openMoveDialog(opts) {
         if (session.picker) {
             session.picker.destroy();
         }
-
-        moveAfterClose(session);
     });
 
     const load = function () {
-        moveClear(content);
+        kit.clear(content);
         introText.textContent = 'Loading the item…';
         status.textContent = 'Loading';
         focusLater(closeButton);
@@ -207,7 +185,7 @@ function openMoveDialog(opts) {
             moveRememberRefusal(session.itemId, error);
             introText.textContent = '';
             status.textContent = 'Couldn\'t load the item';
-            moveClear(content);
+            kit.clear(content);
             content.append(moveErrorBox(error, load));
             focusLater(content.querySelector('button') || closeButton);
         });
@@ -216,7 +194,7 @@ function openMoveDialog(opts) {
     const renderLoaded = function () {
         introText.textContent = 'Choose where it goes; the preview below shows what the move would do.';
         status.textContent = '';
-        moveClear(content);
+        kit.clear(content);
         const what = moveSection('source', 'What moves');
         what.body.append(moveSourceView(session.source));
         const where = moveSection('destination', 'Where to');
@@ -246,22 +224,6 @@ function openMoveDialog(opts) {
     return session;
 }
 
-// After the dialog's history pop: a finished move opened from the old item's details page replaces that
-// page, so Back never returns to it; from anywhere else the moved item is pushed. Nothing to do while nothing moved.
-function moveAfterClose(session) {
-    if (!session.moved || !session.moved.newId) {
-        return;
-    }
-
-    const href = '#/details?id=' + encodeURIComponent(session.moved.newId) + (session.moved.serverId ? '&serverId=' + encodeURIComponent(session.moved.serverId) : '');
-    const params = kit.hashParams();
-    if (moveOnDetailsPage() && moveIdKey(params.get('id')) === moveIdKey(session.itemId)) {
-        window.location.replace(href);
-    } else {
-        window.location.hash = href.substring(1);
-    }
-}
-
 // "What moves": the item, its library and folder, the unit (the whole folder, or the files that move
 // together), its versions, parts and extras, and the sentence for a version or part opened from its own menu.
 function moveSourceView(source) {
@@ -285,14 +247,14 @@ function moveSourceView(source) {
     const size = kit.format.size(unit.TotalBytes || 0);
     let summary;
     if (unit.Kind === 'Folder') {
-        summary = ['The whole folder ', moveName(moveLeaf(root)), ' moves: ' + movePlural(files.length, 'file', 'files') + ', '
-            + movePlural(dirs.length, 'subfolder', 'subfolders') + ', ' + size + '.'];
+        summary = ['The whole folder ', moveName(moveLeaf(root)), ' moves: ' + kit.format.count(files.length, 'file', 'files') + ', '
+            + kit.format.count(dirs.length, 'subfolder', 'subfolders') + ', ' + size + '.'];
     } else {
         const what = parts.length > 0 ? 'These ' + (parts.length + 1) + ' parts'
             : (versions.length > 0 ? 'These ' + (versions.length + 1) + ' versions' : 'This file');
         const alone = what === 'This file' && sidecars.length === 0;
         summary = alone ? 'This file moves: ' + size + '.'
-            : what + (sidecars.length > 0 ? ' and ' + movePlural(sidecars.length, 'sidecar file', 'sidecar files') : '') + ' move together: ' + size + '.';
+            : what + (sidecars.length > 0 ? ' and ' + kit.format.count(sidecars.length, 'sidecar file', 'sidecar files') : '') + ' move together: ' + size + '.';
     }
 
     // The year once: Jellyfin keeps it in the name of a folder it didn't parse ("Folder Movie (2008)", Year 2008).

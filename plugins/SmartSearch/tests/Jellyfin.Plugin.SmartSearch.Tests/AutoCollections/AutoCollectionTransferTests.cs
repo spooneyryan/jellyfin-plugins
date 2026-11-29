@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Jellyfin.Plugin.Kit.Storage;
+using Jellyfin.Plugin.Kit.TestSupport.PluginIdentity;
 using Jellyfin.Plugin.SmartSearch.AutoCollections;
 using Xunit;
 using static Jellyfin.Plugin.SmartSearch.Tests.AutoCollections.AutoCollectionTestData;
@@ -10,7 +13,7 @@ namespace Jellyfin.Plugin.SmartSearch.Tests.AutoCollections;
 
 /// <summary>
 /// The definitions' import, worked out without a server: users mapped by name, new definitions without a collection, the
-/// ones already here keeping theirs, names made unique, the most auto-collections, and nothing removed.
+/// ones already here keeping theirs, names made unique, the most dynamic collections, and nothing removed.
 /// </summary>
 public sealed class AutoCollectionTransferTests
 {
@@ -49,8 +52,8 @@ public sealed class AutoCollectionTransferTests
         var updated = applied.Document.Definitions.Single(d => d.Id == kept.Id);
         Assert.Equal(kept.CollectionId, updated.CollectionId);
         Assert.False(updated.Enabled);
-        Assert.Contains(applied.Notes, n => n.Contains("Create on the Auto-collections tab", StringComparison.Ordinal));
-        Assert.Contains(applied.Notes, n => n.StartsWith("1 auto-collections already here were updated: their collections change at their next run.", StringComparison.Ordinal));
+        Assert.Contains(applied.Notes, n => n.Contains("with " + PageText("acCreate") + " on the Dynamic collections tab", StringComparison.Ordinal));
+        Assert.Contains(applied.Notes, n => n.StartsWith("1 dynamic collections already here were updated: their collections change at their next run.", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -71,7 +74,7 @@ public sealed class AutoCollectionTransferTests
         Assert.Equal("Horror", applied.Document.Definitions.Single(d => d.Id == a.Id).Name);
         Assert.Equal("Horror", applied.Document.Definitions.Single(d => d.Id == b.Id).Name);
         Assert.Equal("horror (2)", applied.Document.Definitions.Single(d => d.Id == incoming.Id).Name);
-        Assert.Contains(applied.Notes, n => n.StartsWith("1 auto-collections were renamed", StringComparison.Ordinal));
+        Assert.Contains(applied.Notes, n => n.StartsWith("1 dynamic collections were renamed", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -89,7 +92,7 @@ public sealed class AutoCollectionTransferTests
         Assert.Equal(3, applied.Counts.Added);
         Assert.All(applied.Document.Definitions, d => Assert.Null(d.CollectionId));
         var note = Assert.Single(applied.Notes, n => n.Contains("isn't their creator's", StringComparison.Ordinal));
-        Assert.StartsWith("2 imported auto-collections", note, StringComparison.Ordinal);
+        Assert.StartsWith("2 imported dynamic collections", note, StringComparison.Ordinal);
         Assert.Contains("Someone else's query", note, StringComparison.Ordinal);
         Assert.Contains("Missing query", note, StringComparison.Ordinal);
         Assert.DoesNotContain("Own query", note, StringComparison.Ordinal);
@@ -109,7 +112,17 @@ public sealed class AutoCollectionTransferTests
         Assert.Equal(1, applied.Counts.SkippedUnknownUser);
         var kept = Assert.Single(applied.Document.Definitions);
         Assert.Equal(Gone, kept.EvaluationUserId);
-        Assert.Contains(applied.Notes, n => n.Contains("Evaluation user missing", StringComparison.Ordinal));
+        Assert.Contains(applied.Notes, n => n.Contains("(" + PageText("acStatusEvaluationUserMissing") + ")", StringComparison.Ordinal));
+    }
+
+    // A label as the page shows it (Web/js/00-strings.js), so a note that quotes it follows a change of the label.
+    private static string PageText(string key)
+    {
+        var strings = File.ReadAllText(Path.Combine(
+            PluginIdentityChecks.FindRepositoryRoot(), "plugins", "SmartSearch", "Jellyfin.Plugin.SmartSearch", "Web", "js", "00-strings.js"));
+        var match = Regex.Match(strings, "\\n\\s*" + key + ": '([^']*)',");
+        Assert.True(match.Success, key);
+        return match.Groups[1].Value;
     }
 
     [Fact]

@@ -16,11 +16,11 @@
 // changed, as any search.
 // Actions: Save (a new query: the save dialog; an open one the user may change: PUT with the IfUpdatedAt it read, enabled
 // once the form differs from it), Save as new…, and the owner's Share switch. A save refused because the query changed
-// elsewhere offers Reload or Save as new; auto-collections' refusals are shown with their names and reasons.
+// elsewhere offers Reload or Save as new; dynamic collections' refusals are shown with their names and reasons.
 //
 // The Saved queries tab: Mine | Shared with me | All (scope=Mine|Shared), a find field (find=, by name and
 // description), and the list: each name a link that opens it, its owner when it isn't the user's ("Deleted user" as the
-// server says; never an id), Shared, Updated, the auto-collections using it, Needs a newer Smart Search, Has errors.
+// server says; never an id), Shared, Updated, the dynamic collections using it, Needs a newer Smart Search, Has errors.
 // The user's own rows offer Rename, Duplicate, Share or Stop sharing, Copy link and Delete; others' Duplicate and Copy
 // link. Copy link isn't offered on the TV layout (no clipboard to paste into there). Every dialog is the kit's, with
 // scopedKeys: the focus starts inside, stays inside, Escape and a remote's Back close it, and the focus goes back.
@@ -33,21 +33,18 @@ const SS_DESCRIPTION_MAX = 500;
 
 // ------------------------------------------------------------------------------------------------ helpers
 
-function ssBdi(text, cls) {
-    return kit.h('bdi', { class: cls, dir: 'auto', text: ssDisplayText(text) });
-}
-
 // A sentence of SS_TEXT with one {name} given as a node (a <bdi>): [text, node, text].
 function ssSentence(key, name, node) {
-    const parts = String(SS_TEXT[key]).split('{' + name + '}');
-    return [parts[0] ? document.createTextNode(parts[0]) : null, node, parts[1] ? document.createTextNode(parts[1]) : null].filter(Boolean);
+    const nodes = {};
+    nodes[name] = node;
+    return kit.tNodes(key, null, nodes);
 }
 
 function ssErrorMessage(error) {
     return error && error.message ? error.message : String(error);
 }
 
-// The auto-collections a refusal names ({ id, name, messages }), as one line each: name, then its messages.
+// The dynamic collections a refusal names ({ id, name, messages }), as one line each: name, then its messages.
 function ssAutoCollectionLines(error) {
     const list = error && error.problem && Array.isArray(error.problem.autoCollections) ? error.problem.autoCollections : [];
     return list.map(function (c) {
@@ -59,7 +56,7 @@ function ssAutoCollectionLines(error) {
 // The link to a saved query, absolute (for the clipboard): this server's web client, then the page's link for the host
 // the page uses.
 function ssQueryLink(id) {
-    return String(window.location.href).split('#')[0] + kit.pages.href(SS_PAGE.key, { query: ssId(id) });
+    return kit.pages.absoluteHref(SS_PAGE.key, { query: kit.id(id) });
 }
 
 // The hash parameters the page writes: a locked saved query's are only the tab, the query and the Saved tab's.
@@ -84,7 +81,7 @@ function ssBuildTabs(page) {
         return h('button', {
             type: 'button',
             role: 'tab',
-            id: ssNextId('tab-' + tab[0]),
+            id: kit.nextId('tab-' + tab[0]),
             class: 'jfss-tab',
             'data-jfss-tab': tab[0],
             'aria-selected': 'false',
@@ -114,7 +111,7 @@ function ssBuildTabs(page) {
 }
 
 // Shows a tab; push: the user chose it (a history entry). The Search tab runs a search the hash asked for once it shows;
-// the Saved tab reads the list each time it shows, and so does the Auto-collections tab (only a manager's page has it).
+// the Saved tab reads the list each time it shows, and so does the Dynamic collections tab (only a manager's page has it).
 function ssShowTab(page, tab, push) {
     page.tab = tab === 'saved' || (tab === 'collections' && page.collectionsPanel) ? tab : 'search';
     const panels = { search: page.searchPanel, saved: page.savedPanel, collections: page.collectionsPanel };
@@ -156,12 +153,12 @@ function ssBuildSavedHeader(page) {
 function ssRenderSavedHeader(page) {
     const h = kit.h;
     const header = page.savedHeader;
-    header.replaceChildren();
+    kit.clear(header);
     if (page.savedError) {
         const error = page.savedError;
         header.append(kit.notice({
             kind: 'error',
-            text: error.status === 404 || error.status === 400 ? SS_TEXT.savedNotFound : ssText('savedOpenFailed', { message: ssErrorMessage(error) })
+            text: error.status === 404 || error.status === 400 ? SS_TEXT.savedNotFound : kit.t('savedOpenFailed', { message: ssErrorMessage(error) })
         }));
     }
 
@@ -173,7 +170,7 @@ function ssRenderSavedHeader(page) {
 
     const meta = [];
     if (!saved.IsOwner) {
-        meta.push(h('span', { class: 'jfss-saved-owner' }, ssSentence('sharedBy', 'owner', ssBdi(saved.OwnerName))));
+        meta.push(h('span', { class: 'jfss-saved-owner' }, ssSentence('sharedBy', 'owner', kit.bdi(saved.OwnerName))));
     } else if (saved.Shared) {
         meta.push(h('span', { class: 'jfss-badge jfss-badge-shared', text: SS_TEXT.sharedBadge }));
     }
@@ -188,9 +185,9 @@ function ssRenderSavedHeader(page) {
     // append() writes a null as the text "null": only the parts there are.
     header.append.apply(header, [
         h('span', { class: 'jfss-label', text: SS_TEXT.savedHeading }),
-        h('h2', { class: 'jfss-saved-name' }, ssBdi(saved.Name)),
+        h('h2', { class: 'jfss-saved-name' }, kit.bdi(saved.Name)),
         meta.length ? h('div', { class: 'jfss-saved-meta' }, meta) : null,
-        saved.Description ? h('p', { class: 'jfss-saved-description' }, ssBdi(saved.Description)) : null
+        saved.Description ? h('p', { class: 'jfss-saved-description' }, kit.bdi(saved.Description)) : null
     ].filter(Boolean));
     if (!saved.Supported) {
         header.append(kit.notice({ kind: 'info', text: SS_TEXT.lockedUnsupported }));
@@ -199,7 +196,7 @@ function ssRenderSavedHeader(page) {
     }
 
     if (saved.Supported && !saved.Valid) {
-        header.append(kit.notice({ kind: 'error', text: ssText('lockedInvalid', { messages: (saved.Errors || []).map(function (e) {
+        header.append(kit.notice({ kind: 'error', text: kit.t('lockedInvalid', { messages: (saved.Errors || []).map(function (e) {
             return ssDisplayText(e && (e.Message || e.message));
         }).join(' ') }) }));
     }
@@ -216,8 +213,8 @@ function ssSyncUnavailable(page) {
     const dropped = !page.locked && !!page.kept && page.kept.libraries.length > 0 && ssReadForm(page).lib !== page.kept.lib;
     const n = page.unavailable;
     badge.textContent = dropped
-        ? (n === 1 ? SS_TEXT.librariesDroppedOne : ssText('librariesDroppedMany', { count: n }))
-        : (n === 1 ? SS_TEXT.librariesUnavailableOne : ssText('librariesUnavailableMany', { count: n }));
+        ? (n === 1 ? SS_TEXT.librariesDroppedOne : kit.t('librariesDroppedMany', { count: n }))
+        : (n === 1 ? SS_TEXT.librariesUnavailableOne : kit.t('librariesUnavailableMany', { count: n }));
     badge.classList.toggle('jfss-badge-dropped', dropped);
 }
 
@@ -243,7 +240,7 @@ function ssSetSaved(page, dto, state) {
     page.unavailable = dto ? ssUnavailableLibraries(dto.Query, libraryIds) : 0;
     page.kept = dto && dto.Supported ? ssKeptOfQuery(dto.Query, libraryIds) : null;
     if (dto) {
-        page.state.query = ssId(dto.Id);
+        page.state.query = kit.id(dto.Id);
     }
 
     ssSetLocked(page, !!dto && !state);
@@ -311,7 +308,7 @@ function ssSavedRunId(page) {
         return null;
     }
 
-    return page.locked || (page.savedState && ssSearchKey(page.state) === ssSearchKey(page.savedState)) ? ssId(saved.Id) : null;
+    return page.locked || (page.savedState && ssSearchKey(page.state) === ssSearchKey(page.savedState)) ? kit.id(saved.Id) : null;
 }
 
 // Save on the Search tab: a new query through the save dialog; the open one changed in place (PUT).
@@ -343,7 +340,7 @@ function ssSave(page) {
         page.state = state;
         ssSetSaved(page, dto, state);
         kit.pages.setParams(SS_PAGE.key, ssPageParams(page), { replace: true });
-        kit.toast(ssText('saved', { name: ssIsolate(dto.Name) }));
+        kit.toast(kit.t('saved', { name: ssIsolate(dto.Name) }));
     };
     const failed = function (error, detached) {
         ssSyncActions(page);
@@ -361,7 +358,7 @@ function ssSave(page) {
             }, function () {
                 page.saveButton.disabled = true;
                 ssPutQuery(saved, { Query: built.query, DetachAutoCollections: true }).then(function (dto) {
-                    kit.toast(count === 1 ? SS_TEXT.detachedOne : ssText('detachedMany', { count: count }));
+                    kit.toast(count === 1 ? SS_TEXT.detachedOne : kit.t('detachedMany', { count: count }));
                     done(dto);
                 }).catch(function (again) {
                     failed(again, true);
@@ -459,19 +456,19 @@ function ssShareOpen(page) {
 }
 
 // PUT of a query the user read (dto): its name, description, sharing and definition as read, with changes, and the
-// UpdatedUtc read as IfUpdatedAt. Auto-collections that need a confirmation get it (and the save is sent again with
+// UpdatedUtc read as IfUpdatedAt. Dynamic collections that need a confirmation get it (and the save is sent again with
 // AcknowledgeAutoCollectionWarnings); a declined confirmation rejects with code Cancelled. After a save that affects
-// auto-collections, a toast says how many.
+// dynamic collections, a toast says how many.
 function ssPutQuery(dto, changes, acknowledged) {
     const body = Object.assign({ Name: dto.Name, Description: dto.Description || '', Shared: !!dto.Shared, Query: dto.Query, IfUpdatedAt: dto.UpdatedUtc }, changes);
     if (acknowledged) {
         body.AcknowledgeAutoCollectionWarnings = true;
     }
 
-    return ssApi.updateQuery(ssId(dto.Id), body).then(function (result) {
+    return ssApi.updateQuery(kit.id(dto.Id), body).then(function (result) {
         const affected = result && Array.isArray(result.AffectedAutoCollections) ? result.AffectedAutoCollections.length : 0;
         if (affected > 0) {
-            kit.toast(affected === 1 ? SS_TEXT.autoCollectionsUpdateOne : ssText('autoCollectionsUpdate', { count: affected }));
+            kit.toast(affected === 1 ? SS_TEXT.autoCollectionsUpdateOne : kit.t('autoCollectionsUpdate', { count: affected }));
         }
 
         return result;
@@ -503,11 +500,11 @@ function ssConflictDialog(page, saved) {
     const dialog = kit.dialog({ title: SS_TEXT.conflictTitle, modal: true, scopedKeys: true, returnFocus: page.saveButton });
     const reload = kit.button(SS_TEXT.reload, { variant: 'primary', className: 'jfss-reload', onClick: function () {
         dialog.close();
-        page.reload({ tab: page.state.tab, query: ssId(saved.Id) });
+        page.reload({ tab: page.state.tab, query: kit.id(saved.Id) });
     } });
     dialog.body.append(
-        kit.h('p', { text: ssText('conflictMessage', { name: ssIsolate(saved.Name) }) }),
-        kit.h('div', { class: kit.cls('actions') }, [
+        kit.h('p', { text: kit.t('conflictMessage', { name: ssIsolate(saved.Name) }) }),
+        kit.actions([
             kit.button(SS_TEXT.cancel, { onClick: dialog.close }),
             kit.button(SS_TEXT.saveAsNew, { className: 'jfss-conflict-save-as-new', onClick: function () {
                 dialog.close();
@@ -530,7 +527,7 @@ function ssConflictDialog(page, saved) {
     reload.focus();
 }
 
-// Auto-collections refused a change (BreaksAutoCollections, ManagerRequired): the server's sentence, each collection
+// Dynamic collections refused a change (BreaksAutoCollections, ManagerRequired): the server's sentence, each collection
 // with its reasons, Save as new when given, and "Detach these collections, then save" when given.
 function ssAutoCollectionsDialog(error, saveAsNew, detachAndSave) {
     const dialog = kit.dialog({ title: SS_TEXT.autoCollectionsTitle, modal: true, scopedKeys: true });
@@ -541,7 +538,7 @@ function ssAutoCollectionsDialog(error, saveAsNew, detachAndSave) {
             return kit.h('li', {}, kit.h('bdi', { dir: 'auto', text: line }));
         })) : null,
         detachAndSave ? kit.h('p', { class: 'jfss-detach-note', text: SS_TEXT.detachAndSaveNote }) : null,
-        kit.h('div', { class: kit.cls('actions') }, [
+        kit.actions([
             kit.button(SS_TEXT.cancel, { onClick: dialog.close }),
             detachAndSave ? kit.button(SS_TEXT.detachAndSave, { className: 'jfss-detach-save', onClick: function () {
                 dialog.close();
@@ -577,7 +574,7 @@ function ssFormDialog(opts) {
             return false;
         }
     });
-    const error = h('div', { class: kit.cls('error') + ' jfss-dialog-error', role: 'alert' });
+    const error = kit.errorLine('jfss-dialog-error');
     const cancel = kit.button(SS_TEXT.cancel, { className: 'jfss-dialog-cancel', onClick: dialog.close });
     const primary = kit.button(opts.submitLabel || SS_TEXT.save, { variant: 'primary', type: 'submit', className: 'jfss-dialog-submit' });
     let busy = false;
@@ -604,13 +601,13 @@ function ssFormDialog(opts) {
             event.preventDefault();
             submit();
         }
-    }, (opts.content || []).concat([error, h('div', { class: kit.cls('actions') }, [cancel, primary])]));
+    }, (opts.content || []).concat([error, kit.actions([cancel, primary])]));
     dialog.body.append(form);
     return dialog;
 }
 
 function ssDialogFieldError(field) {
-    return kit.h('div', { class: kit.cls('error') + ' jfss-field-error', 'data-jfss-dialog-error': field, role: 'alert' });
+    return kit.errorLine('jfss-field-error', { 'data-jfss-dialog-error': field });
 }
 
 // The field a save's error belongs to: Name, Description, or none (the dialog's line).
@@ -652,7 +649,7 @@ function ssOpenSaveDialog(page, opts) {
     const descriptionField = kit.field(SS_TEXT.descriptionLabel, description);
     descriptionField.append(ssDialogFieldError('description'));
     const shareRow = canShare ? h('div', { class: 'jfss-share-row' }, [
-        h('label', { class: kit.cls('checkbox') + ' jfss-share' }, [shareBox, h('span', { text: SS_TEXT.shareLabel })]),
+        kit.checkLabel(shareBox, SS_TEXT.shareLabel, 'jfss-share'),
         h('p', { class: 'jfss-share-note', text: SS_TEXT.shareNote }),
         h('p', { class: 'jfss-share-note jfss-share-warning', text: SS_TEXT.shareWarning })
     ]) : null;
@@ -678,7 +675,7 @@ function ssOpenSaveDialog(page, opts) {
                 : ssApi.createQuery(Object.assign(fields, { Query: opts.query }));
             request.then(function (result) {
                 dialog.close();
-                kit.toast(ssText(rename ? 'renamed' : 'saved', { name: ssIsolate(result.Name) }));
+                kit.toast(kit.t(rename ? 'renamed' : 'saved', { name: ssIsolate(result.Name) }));
                 if (opts.onSaved) {
                     opts.onSaved(result);
                 }
@@ -690,12 +687,12 @@ function ssOpenSaveDialog(page, opts) {
 
                 if (rename && error && error.code === 'IfUpdatedAt') {
                     // Changed elsewhere since it was read: read it again, so the next Save sends what it is now.
-                    ssApi.getQuery(ssId(dto.Id)).then(function (latest) {
+                    ssApi.getQuery(kit.id(dto.Id)).then(function (latest) {
                         dto = latest;
                     }, function () {
                         // the next Save says what is wrong
                     });
-                    showError(null, ssText('conflictMessage', { name: ssIsolate(dto.Name) }));
+                    showError(null, kit.t('conflictMessage', { name: ssIsolate(dto.Name) }));
                     return;
                 }
 
@@ -728,10 +725,10 @@ function ssOpenDuplicateDialog(page, source, onDone, returnFocus) {
 
             setBusy(true);
             const same = wanted.toLowerCase() === String(source.Name).trim().toLowerCase();
-            ssApi.duplicateQuery(ssId(source.Id), same ? null : wanted).then(function (copy) {
+            ssApi.duplicateQuery(kit.id(source.Id), same ? null : wanted).then(function (copy) {
                 dialog.close();
-                kit.toast(ssText('duplicated', { name: ssIsolate(copy.Name) }), {
-                    action: page.tab === 'saved' ? { label: SS_TEXT.open, href: kit.pages.href(SS_PAGE.key, { tab: 'search', query: ssId(copy.Id) }) } : null
+                kit.toast(kit.t('duplicated', { name: ssIsolate(copy.Name) }), {
+                    action: page.tab === 'saved' ? { label: SS_TEXT.open, href: kit.pages.href(SS_PAGE.key, { tab: 'search', query: kit.id(copy.Id) }) } : null
                 });
                 if (onDone) {
                     onDone(copy);
@@ -751,7 +748,7 @@ function ssToggleShare(page, item, onDone, returnFocus) {
     const share = !item.Shared;
     kit.confirm({
         title: share ? SS_TEXT.shareTitle : SS_TEXT.unshareTitle,
-        message: ssText(share ? 'shareMessage' : 'unshareMessage', { name: ssIsolate(item.Name) }),
+        message: kit.t(share ? 'shareMessage' : 'unshareMessage', { name: ssIsolate(item.Name) }),
         note: share ? SS_TEXT.shareWarning : null,
         confirmLabel: share ? SS_TEXT.share : SS_TEXT.unshare,
         cancelLabel: SS_TEXT.cancel
@@ -764,10 +761,10 @@ function ssToggleShare(page, item, onDone, returnFocus) {
             return null;
         }
 
-        return ssApi.getQuery(ssId(item.Id)).then(function (dto) {
+        return ssApi.getQuery(kit.id(item.Id)).then(function (dto) {
             return ssPutQuery(dto, { Shared: share });
         }).then(function (dto) {
-            kit.toast(ssText(dto.Shared ? 'nowShared' : 'nowPrivate', { name: ssIsolate(dto.Name) }));
+            kit.toast(kit.t(dto.Shared ? 'nowShared' : 'nowPrivate', { name: ssIsolate(dto.Name) }));
             if (onDone) {
                 onDone(dto);
             }
@@ -781,13 +778,13 @@ function ssToggleShare(page, item, onDone, returnFocus) {
     });
 }
 
-// Delete, confirmed; when auto-collections use the query, a second confirmation detaches them (they keep a copy).
+// Delete, confirmed; when dynamic collections use the query, a second confirmation detaches them (they keep a copy).
 function ssDeleteQuery(page, item, onDone) {
-    const id = ssId(item.Id);
+    const id = kit.id(item.Id);
     const name = ssIsolate(item.Name);
     kit.confirm({
         title: SS_TEXT.deleteTitle,
-        message: ssText('deleteMessage', { name: name }),
+        message: kit.t('deleteMessage', { name: name }),
         confirmLabel: SS_TEXT.delete,
         cancelLabel: SS_TEXT.cancel
     }).then(function (yes) {
@@ -807,7 +804,7 @@ function ssDeleteQuery(page, item, onDone) {
             }).join(', ');
             return kit.confirm({
                 title: SS_TEXT.detachTitle,
-                message: ssText('detachMessage', { name: name, list: list }),
+                message: kit.t('detachMessage', { name: name, list: list }),
                 confirmLabel: SS_TEXT.detachAndDelete,
                 cancelLabel: SS_TEXT.cancel
             }).then(function (detach) {
@@ -821,8 +818,8 @@ function ssDeleteQuery(page, item, onDone) {
             return;
         }
 
-        kit.toast(ssText('deleted', { name: name }));
-        if (page.saved && ssId(page.saved.Id) === id) {
+        kit.toast(kit.t('deleted', { name: name }));
+        if (page.saved && kit.id(page.saved.Id) === id) {
             ssCloseSaved(page);
             kit.pages.setParams(SS_PAGE.key, ssPageParams(page), { replace: true });
         }
@@ -842,251 +839,17 @@ function ssCopyLink(item, returnFocus) {
         const dialog = kit.dialog({ title: SS_TEXT.copyLinkTitle, scopedKeys: true, returnFocus: returnFocus });
         const input = kit.input({ class: 'jfss-link-input', readonly: 'readonly', value: link, 'aria-label': SS_TEXT.copyLinkTitle });
         dialog.body.append(kit.h('p', { text: SS_TEXT.copyLinkNote }), input,
-            kit.h('div', { class: kit.cls('actions') }, [kit.button(SS_TEXT.cancel, { onClick: dialog.close })]));
+            kit.actions([kit.button(SS_TEXT.cancel, { onClick: dialog.close })]));
         input.focus();
         if (typeof input.select === 'function') {
             input.select();
         }
     };
-    const clipboard = typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function' ? navigator.clipboard : null;
-    if (!clipboard) {
-        show();
-        return;
-    }
-
-    clipboard.writeText(link).then(function () {
-        kit.toast(SS_TEXT.linkCopied);
-    }, show);
-}
-
-// ------------------------------------------------------------------------------------------------ the Saved queries tab
-
-function ssBuildSavedTab(page) {
-    const h = kit.h;
-    page.filterButtons = [['Mine', SS_TEXT.filterMine], ['Shared', SS_TEXT.filterShared], ['', SS_TEXT.filterAll]].map(function (filter) {
-        return h('button', {
-            type: 'button',
-            class: 'jfss-segment jfss-filter',
-            'data-jfss-filter': filter[0] || 'All',
-            'aria-pressed': page.state.scope === filter[0] ? 'true' : 'false',
-            text: filter[1],
-            onclick: function () {
-                if (page.state.scope === filter[0]) {
-                    return;
-                }
-
-                page.state.scope = filter[0];
-                page.filterButtons.forEach(function (b) {
-                    b.setAttribute('aria-pressed', b.getAttribute('data-jfss-filter') === (filter[0] || 'All') ? 'true' : 'false');
-                });
-                kit.pages.setParams(SS_PAGE.key, ssPageParams(page));
-                ssLoadSaved(page);
-            }
-        });
-    });
-    page.findInput = kit.searchBox({
-        value: page.state.find,
-        placeholder: SS_TEXT.findPlaceholder,
-        maxLength: SS_TEXT_MAX,
-        onSearch: function (text) {
-            page.state.find = text;
-            kit.pages.setParams(SS_PAGE.key, ssPageParams(page), { replace: true });
-            ssRenderSaved(page);
-        }
-    });
-    page.findInput.classList.add('jfss-find');
-    const filterId = ssNextId('filter');
-    const findField = kit.field(SS_TEXT.findLabel, page.findInput);
-    findField.classList.add('jfss-find-field');
-    page.savedCount = h('p', { class: 'jfss-count jfss-saved-count', role: 'status' });
-    page.savedNotices = h('div', { class: 'jfss-notices jfss-saved-notices' });
-    page.savedList = h('div', { class: 'jfss-saved-list', role: 'list', 'aria-label': SS_TEXT.savedList });
-    page.savedPanel = h('div', { class: 'jfss-tabpanel jfss-saved-panel', role: 'tabpanel', id: ssNextId('panel-saved') }, [
-        h('div', { class: 'jfss-saved-tools' }, [
-            h('div', { class: kit.cls('field') + ' jfss-filter-field' }, [
-                h('span', { class: 'jfss-label', id: filterId, text: SS_TEXT.filterLabel }),
-                h('div', { class: 'jfss-segments', role: 'group', 'aria-labelledby': filterId }, page.filterButtons)
-            ]),
-            findField
-        ]),
-        page.savedCount,
-        page.savedNotices,
-        page.savedList
-    ]);
-    page.savedItems = null;
-    page.savedGeneration = 0;
-    return page.savedPanel;
-}
-
-// The list read again (each time the tab shows, and after a change); a newer read wins over an older one.
-function ssLoadSaved(page) {
-    const generation = ++page.savedGeneration;
-    page.savedCount.textContent = SS_TEXT.loading;
-    return ssApi.listQueries(page.state.scope || 'All').then(function (items) {
-        if (generation !== page.savedGeneration || !page.context.isShown()) {
-            return;
-        }
-
-        page.savedItems = items;
-        ssRenderSaved(page);
-    }, function (error) {
-        if (generation !== page.savedGeneration || !page.context.isShown()) {
-            return;
-        }
-
-        page.savedItems = null;
-        page.savedCount.textContent = '';
-        page.savedList.replaceChildren();
-        page.savedNotices.replaceChildren(kit.notice({
-            kind: 'error',
-            text: error && error.isFeatureDisabled ? error.message : ssText('savedLoadFailed', { message: ssErrorMessage(error) }),
-            action: error && error.isFeatureDisabled ? null : { label: SS_TEXT.retry, onClick: function () {
-                ssLoadSaved(page);
-            } }
-        }));
-    });
-}
-
-// Folded for finding: no case, no accents.
-function ssFold(text) {
-    return String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-}
-
-function ssRenderSaved(page) {
-    if (!page.savedItems) {
-        return;
-    }
-
-    const find = ssFold(page.state.find).trim();
-    const items = page.savedItems.filter(function (item) {
-        return !find || ssFold(item.Name).indexOf(find) >= 0 || ssFold(item.Description).indexOf(find) >= 0;
-    });
-    page.savedNotices.replaceChildren();
-    page.savedCount.textContent = items.length === 1 ? SS_TEXT.savedCountOne : ssText('savedCount', { count: items.length.toLocaleString() });
-    page.savedList.replaceChildren();
-    if (items.length === 0) {
-        if (find && page.savedItems.length > 0) {
-            page.savedNotices.append(kit.notice({ kind: 'empty', text: SS_TEXT.savedNoMatch }));
-        } else if (page.state.scope === 'Shared') {
-            page.savedNotices.append(kit.notice({ kind: 'empty', text: SS_TEXT.savedEmptyShared }));
+    kit.copyText(link).then(function (copied) {
+        if (copied) {
+            kit.toast(SS_TEXT.linkCopied);
         } else {
-            const form = page.titleInput ? ssReadForm(page) : null;
-            const save = kit.button(SS_TEXT.saveCurrent, { className: 'jfss-save-current', onClick: function () {
-                ssSaveAsNew(page);
-            } });
-            save.disabled = !form || page.locked || !ssHasRules(form);
-            page.savedNotices.append(kit.notice({ kind: 'empty', text: SS_TEXT.savedEmpty }), kit.h('div', { class: 'jfss-actions' }, [save]));
+            show();
         }
-
-        return;
-    }
-
-    items.forEach(function (item) {
-        page.savedList.append(ssSavedRow(page, item));
     });
-    kit.upgrade(page.savedList);
-}
-
-function ssSavedRow(page, item) {
-    const h = kit.h;
-    const id = ssId(item.Id);
-    const label = ssDisplayText(item.Name);
-    const open = kit.pages.link(SS_PAGE.key, { tab: 'search', query: id }, ssBdi(item.Name));
-    open.classList.add('jfss-saved-open');
-    const meta = [];
-    if (!item.IsOwner) {
-        meta.push(h('span', { class: 'jfss-saved-owner' }, ssSentence('sharedBy', 'owner', ssBdi(item.OwnerName))));
-    } else if (item.Shared) {
-        meta.push(h('span', { class: 'jfss-badge jfss-badge-shared', text: SS_TEXT.sharedBadge }));
-    }
-
-    const updated = item.UpdatedUtc ? kit.format.date(item.UpdatedUtc) : '';
-    if (updated) {
-        meta.push(h('span', { class: 'jfss-saved-updated', text: ssText('updated', { date: updated }) }));
-    }
-
-    if (item.AutoCollectionCount > 0) {
-        meta.push(h('span', { class: 'jfss-saved-used', text: item.AutoCollectionCount === 1 ? SS_TEXT.usedByOne : ssText('usedBy', { count: item.AutoCollectionCount }) }));
-    }
-
-    if (item.Supported === false) {
-        meta.push(h('span', { class: 'jfss-badge jfss-badge-newer', text: SS_TEXT.needsNewer }));
-    } else if (item.Valid === false) {
-        meta.push(h('span', { class: 'jfss-badge jfss-badge-errors', text: SS_TEXT.hasErrors }));
-    }
-
-    const row = h('div', { class: 'jfss-saved-row', role: 'listitem', 'data-jfss-query': id });
-    const action = function (icon, key, cls, run) {
-        const button = kit.iconButton(icon, ssText(key, { name: label }), function () {
-            run(button);
-        });
-        button.classList.add('jfss-saved-action', cls);
-        return button;
-    };
-    const refresh = function () {
-        ssLoadSaved(page);
-    };
-    const actions = [];
-    if (item.IsOwner && item.Supported !== false) {
-        actions.push(action('edit', 'renameName', 'jfss-rename', function (button) {
-            ssApi.getQuery(id).then(function (dto) {
-                ssOpenSaveDialog(page, {
-                    mode: 'rename',
-                    dto: dto,
-                    returnFocus: button,
-                    onSaved: function (changed) {
-                        if (page.saved && ssId(page.saved.Id) === id) {
-                            ssSetSaved(page, changed, page.savedState);
-                        }
-
-                        refresh();
-                    }
-                });
-            }, function (error) {
-                kit.toast(ssErrorMessage(error));
-            });
-        }));
-    }
-
-    actions.push(action('content_copy', 'duplicateName', 'jfss-duplicate', function (button) {
-        ssOpenDuplicateDialog(page, item, refresh, button);
-    }));
-    if (ssCanManageCollections(page) && item.Supported !== false && item.Valid !== false) {
-        actions.push(action('video_library', 'acCreateFromQuery', 'jfss-create-collection', function (button) {
-            ssOpenCollectionEditor(page, { queryId: id, returnFocus: button });
-        }));
-    }
-
-    if (item.IsOwner && item.Supported !== false && (item.Shared || page.allowSharing)) {
-        actions.push(action(item.Shared ? 'lock' : 'share', item.Shared ? 'unshareName' : 'shareName', 'jfss-share', function (button) {
-            ssToggleShare(page, item, function (dto) {
-                if (page.saved && ssId(page.saved.Id) === id) {
-                    ssSetSaved(page, dto, page.savedState);
-                }
-
-                refresh();
-            }, button);
-        }));
-    }
-
-    if (!page.tv) {
-        actions.push(action('link', 'copyLinkName', 'jfss-copy-link', function (button) {
-            ssCopyLink(item, button);
-        }));
-    }
-
-    if (item.IsOwner) {
-        actions.push(action('delete', 'deleteName', 'jfss-delete', function () {
-            ssDeleteQuery(page, item, refresh);
-        }));
-    }
-
-    row.append(
-        h('div', { class: 'jfss-saved-info' }, [
-            h('div', { class: 'jfss-saved-title' }, open),
-            meta.length ? h('div', { class: 'jfss-saved-meta' }, meta) : null,
-            item.Description ? h('div', { class: 'jfss-saved-description' }, ssBdi(item.Description)) : null
-        ]),
-        h('div', { class: 'jfss-saved-actions' }, actions));
-    return row;
 }

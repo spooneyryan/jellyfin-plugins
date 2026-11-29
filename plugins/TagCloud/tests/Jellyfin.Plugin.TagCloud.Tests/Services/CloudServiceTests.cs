@@ -6,12 +6,14 @@ using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Kit.Api;
 using Jellyfin.Plugin.Kit.TestSupport;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.TagCloud.Api.Models;
 using Jellyfin.Plugin.TagCloud.Clouds;
 using Jellyfin.Plugin.TagCloud.Services;
 using Jellyfin.Plugin.TagCloud.Tests.TestSupport;
 using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
@@ -32,7 +34,7 @@ public sealed class CloudServiceTests : IDisposable
 
     public CloudServiceTests()
     {
-        _owner = new SavedCloudOwner(Path.Combine(_folder.Path, SavedCloudOwner.FileName), Path.Combine(_folder.Path, "snapshots"), NullLogger.Instance);
+        _owner = new SavedCloudOwner(Path.Combine(_folder.Path, SavedCloudOwner.FileName), NullLogger.Instance);
         var users = new Mock<IUserManager>();
         users.Setup(u => u.GetUserById(_alice.Id)).Returns(_alice);
         users.Setup(u => u.GetUserById(_bob.Id)).Returns(_bob);
@@ -150,6 +152,22 @@ public sealed class CloudServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ADeletedUsersPrivateClouds_AreGoneFromTheStoresBackupFileToo()
+    {
+        // The write that removes them keeps the document from before as clouds.json.bak; a second write replaces it.
+        await _clouds.CreateAsync(_alice, Request("Alice's own cloud"), CancellationToken.None);
+        await _clouds.CreateAsync(_bob, Request("Bob's cloud"), CancellationToken.None);
+        var file = Path.Combine(_folder.Path, SavedCloudOwner.FileName);
+
+        Assert.Equal(1, await _owner.HandleUserDeletedAsync(_alice.Id, DeletedUserPolicy.KeepAsOrphan, CancellationToken.None));
+
+        var backup = await File.ReadAllTextAsync(file + ".bak", CancellationToken.None);
+        Assert.DoesNotContain("own cloud", backup, StringComparison.Ordinal);
+        Assert.Contains("Bob", backup, StringComparison.Ordinal);
+        Assert.Equal(await File.ReadAllTextAsync(file, CancellationToken.None), backup);
+    }
+
+    [Fact]
     public async Task WithSharingOff_ASharedCloudCanBeSavedAsItIs_AndStopBeingShared_ButNoneStartsSharing()
     {
         var shared = await _clouds.CreateAsync(_alice, Request("Shared", shared: true), CancellationToken.None);
@@ -197,6 +215,59 @@ public sealed class CloudServiceTests : IDisposable
 
         Assert.Equal(["Mine"], _clouds.List(_bob).Select(c => c.Name));
         Assert.Equal(1, _owner.CountRecordsByUser()[_bob.Id]);
+    }
+
+    [Fact]
+    public async Task ASave_KeepsWhatANewerVersionWroteInTheLook()
+    {
+        var saved = await _clouds.CreateAsync(_alice, Request("Mine"), CancellationToken.None);
+        var newer = new System.Collections.Generic.Dictionary<string, System.Text.Json.JsonElement> { ["Glow"] = System.Text.Json.JsonDocument.Parse("true").RootElement };
+        await _owner.Store.UpdateAsync(document => SavedCloudOwner.WithClouds(document, document.Clouds.Select(c => c with { Look = c.Look with { Extra = newer } })), CancellationToken.None);
+
+        var renamed = await _clouds.UpdateAsync(_alice, saved.Id, Request("Renamed", ifUpdated: saved.UpdatedUtc), CancellationToken.None);
+
+        Assert.Equal("Renamed", renamed.Name);
+        Assert.True(_owner.Store.Current.Clouds.Single().Look.Extra!["Glow"].GetBoolean());
+    }
+
+    [Fact]
+    public async Task AStoreThatCantBeRead_IsA503_NotAnEmptyList_AndItsMessageNeedsNoRecoveryPage()
+    {
+        using var folder = new TempDirectory();
+        var file = Path.Combine(folder.Path, SavedCloudOwner.FileName);
+        await File.WriteAllTextAsync(file, "not json", CancellationToken.None);
+        using var owner = new SavedCloudOwner(file, NullLogger.Instance);
+        var clouds = new TagCloudCloudService(owner, new Mock<IUserManager>().Object, _configuration);
+
+        var listed = Assert.Throws<PluginException>(() => clouds.List(_alice));
+        Assert.Equal(PluginErrorKind.Unavailable, listed.Kind);
+        Assert.Contains("Ask your server's administrator", listed.NonAdminMessage, StringComparison.Ordinal);
+        Assert.Equal(PluginErrorKind.Unavailable, Assert.Throws<PluginException>(() => clouds.Get(_alice, Guid.NewGuid())).Kind);
+        Assert.Equal(PluginErrorKind.Unavailable, (await Assert.ThrowsAsync<PluginException>(() => clouds.CreateAsync(_alice, Request("New"), CancellationToken.None))).Kind);
+
+        // The settings page shows this message; it has no recovery, so the message mustn't send the admin to one.
+        Assert.DoesNotContain("on the plugin's settings page", owner.Store.StatusMessage, StringComparison.Ordinal);
+        Assert.Contains("stop the server, put a readable copy of " + SavedCloudOwner.FileName + " back", owner.Store.StatusMessage, StringComparison.Ordinal);
+        Assert.Equal("not json", await File.ReadAllTextAsync(file, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AnAdminDeletingAnotherUsersSharedCloud_IsLoggedWithBothUsers()
+    {
+        var log = new ListLogger();
+        var clouds = new TagCloudCloudService(_owner, new Mock<IUserManager>().Object, _configuration, logger: log);
+        var shared = await clouds.CreateAsync(_alice, Request("Shared", shared: true), CancellationToken.None);
+        var mine = await clouds.CreateAsync(_bob, Request("Bob's"), CancellationToken.None);
+
+        await clouds.DeleteAsync(_bob, shared.Id, isAdmin: true, CancellationToken.None);
+        await clouds.DeleteAsync(_bob, mine.Id, isAdmin: true, CancellationToken.None);
+
+        var line = Assert.Single(log.At(LogLevel.Information));
+        Assert.Contains(_bob.Id.ToString(), line.Message, StringComparison.Ordinal);
+        Assert.Contains(_alice.Id.ToString(), line.Message, StringComparison.Ordinal);
+        Assert.Contains(shared.Id.ToString(), line.Message, StringComparison.Ordinal);
+        Assert.Equal(3, log.At(LogLevel.Debug).Count());
+        Assert.DoesNotContain(log.Entries, e => e.Message.Contains("Shared", StringComparison.Ordinal) && e.Level > LogLevel.Debug);
     }
 
     public void Dispose()

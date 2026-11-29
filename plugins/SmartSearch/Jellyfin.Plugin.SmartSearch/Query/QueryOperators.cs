@@ -10,9 +10,11 @@ namespace Jellyfin.Plugin.SmartSearch.Query;
 internal static class QueryOperators
 {
     /// <summary>
-    /// Gets the operators that are built but not offered yet: <c>Matches</c> waits for a later version, which adds a query-level
-    /// cancellation (the 250 ms timeout is per row, so a pattern over many rows could run long). <c>GET /Fields</c>
-    /// leaves them out, and the validator refuses them while <c>EnableRegex</c> is off, which it is by default.
+    /// Gets the operators that are built but not reachable yet. <c>Matches</c> (a regular expression) is for a later
+    /// version that adds a query-level cancellation: its 250 ms timeout is per row, so a pattern over many rows could run
+    /// long. There is no setting: every production caller passes <c>EnableRegex: false</c>
+    /// (<see cref="Validation.QueryValidationContext"/>), so the validator refuses it, and <c>GET /Fields</c> leaves it
+    /// out. Only the tests switch it on.
     /// </summary>
     public static IReadOnlySet<SmartSearchQueryOperator> Dormant { get; } = new HashSet<SmartSearchQueryOperator> { SmartSearchQueryOperator.Matches };
 

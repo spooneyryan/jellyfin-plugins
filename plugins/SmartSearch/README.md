@@ -49,9 +49,9 @@ The search is part of the page's address, so you can bookmark it or send it as a
 searches and the ones shared with you. From there you can run, rename, duplicate, share, copy a link to or delete
 your own. Someone else's shared search can be run or copied, but only its owner or an admin can change it.
 
-**Dynamic collections.** These live on the **Auto-collections** tab. Press **New auto-collection**, pick one of
+**Dynamic collections.** These live on the **Dynamic collections** tab. Press **New dynamic collection**, pick one of
 your saved searches, give the collection a name and check the preview before saving. You can also start one with
-**Create auto-collection…** on the Search tab, or from a saved search in the **Saved queries** tab. The editor lets
+**Create dynamic collection…** on the Search tab, or from a saved search in the **Saved queries** tab. The editor lets
 you pick the order, set an overview, lock the collection's details, and choose whose watch state counts for rules
 like "not watched".
 
@@ -82,11 +82,14 @@ Find them under Dashboard, **Plugins**, **Smart Search And Dynamic Collections**
 - Whether a dynamic collection's page shows its note, and whether a collection without a poster gets a default one.
 - The guard against large removals: when it steps in and whether a collection may ever be emptied.
 - **Export**, **Import** and **Snapshots** to back up and restore everyone's saved searches and dynamic collections.
-  An import or restore always shows what it would change before you apply it. How many daily snapshots to keep is a
-  setting too.
+  An import or restore always shows what it would change before you apply it. The daily snapshots cover the saved
+  searches and the dynamic collections' definitions, each kept for as many days as you set (up to 365); restore one
+  from **Snapshots** on the settings page. A dynamic collection that a restore changes or brings back holds every removal
+  for your review at its next update. A collection's update history and any held review aren't in the snapshots. If those
+  are lost, each collection's next update adds what its search finds but holds every removal for your review.
 
-Two scheduled tasks do the nightly work: **Smart Search: Refresh auto-collections** updates every dynamic collection,
-and **Smart Search: Maintenance** takes the daily snapshot. You can run either from the Dashboard's
+Two scheduled tasks do the nightly work: **Smart Search: Refresh dynamic collections** updates every dynamic collection,
+and **Smart Search: Maintenance** takes the daily snapshots. You can run either from the Dashboard's
 **Scheduled Tasks**.
 
 ## Questions and notes

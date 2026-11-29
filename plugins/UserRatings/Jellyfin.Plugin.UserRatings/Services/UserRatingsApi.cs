@@ -9,6 +9,7 @@ using Jellyfin.Plugin.Kit.Api;
 using Jellyfin.Plugin.UserRatings.Api.Models;
 using Jellyfin.Plugin.UserRatings.Configuration;
 using Jellyfin.Plugin.UserRatings.Domain;
+using Jellyfin.Plugin.UserRatings.Lifecycle;
 using Jellyfin.Plugin.UserRatings.Storage;
 using MediaBrowser.Controller.Drawing;
 using MediaBrowser.Controller.Library;
@@ -36,9 +37,6 @@ internal sealed class UserRatingsApi : IUserRatingsApi
 
     /// <summary>How much of the member's own text <c>Mine/Inaccessible</c> shows (<c>TextSnippet</c>).</summary>
     public const int SnippetLength = 120;
-
-    /// <summary>The key of the Top Rated page.</summary>
-    public const string TopRatedPageKey = "toprated";
 
     // The usual kinds first, in this order, then any other kind an admin added, by name.
     private static readonly BaseItemKind[] _kindOrder =
@@ -108,6 +106,7 @@ internal sealed class UserRatingsApi : IUserRatingsApi
                 ShowHistogram = settings.ShowHistogram,
                 MinRatingsForAverage = settings.MinRatingsForAverage,
                 ReviewsPageSize = settings.ReviewsPageSize,
+                // Reserved: poster badges aren't built; the reserved settings' values, for clients that read them.
                 Posters = new UserRatingsPostersDto
                 {
                     Enabled = settings.ShowOnPosters,
@@ -115,8 +114,8 @@ internal sealed class UserRatingsApi : IUserRatingsApi
                     Position = PositionName(settings.PosterBadgePosition)
                 }
             },
-            TopRatedPageEnabled = settings.EnableTopRatedPage
-                && UserRatingsKit.Options.Pages.Any(p => string.Equals(p.Key, TopRatedPageKey, StringComparison.Ordinal)),
+            // Reserved: there is no Top Rated page.
+            TopRatedPageEnabled = false,
             StoreReadOnly = readOnly
         };
     }
@@ -355,14 +354,14 @@ internal sealed class UserRatingsApi : IUserRatingsApi
     {
         if (policy.KindOf(userId) == AuthorKind.FormerMember)
         {
-            return (policy.FormerMemberName(userId) ?? "Former member", null, true);
+            return (policy.FormerMemberName(userId) ?? RatingsUserDataOwner.FormerMemberName, null, true);
         }
 
         var user = _users.GetUserById(userId);
         if (user is null)
         {
             // Deleted since the policy read the users: shown as nobody in particular, never as another id's name.
-            return ("Former member", null, true);
+            return (RatingsUserDataOwner.FormerMemberName, null, true);
         }
 
         return (user.Username, avatars ? ImageTag(user) : null, false);

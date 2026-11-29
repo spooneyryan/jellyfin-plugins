@@ -219,16 +219,6 @@ function ssCountRules(node) {
     }, 0);
 }
 
-// How deep a node's own groups go (a rule 0, a group of rules 1).
-function ssGroupHeight(node) {
-    if (node.type !== 'group') {
-        return 0;
-    }
-
-    return 1 + node.children.reduce(function (max, child) {
-        return Math.max(max, ssGroupHeight(child));
-    }, 0);
-}
 
 function ssCanAddRule(root, groupId) {
     const at = ssFindNode(root, groupId);
@@ -508,7 +498,7 @@ function ssCheckScalar(field, text) {
         const min = typeof field.Min === 'number' ? field.Min : null;
         const max = typeof field.Max === 'number' ? field.Max : null;
         if ((min !== null && n < min) || (max !== null && n > max)) {
-            return { error: max !== null ? ssText('ruleNumberRange', { min: min === null ? '' : min, max: max }) : ssText('ruleNumberMin', { min: min }) };
+            return { error: max !== null ? kit.t('ruleNumberRange', { min: min === null ? '' : min, max: max }) : kit.t('ruleNumberMin', { min: min }) };
         }
 
         return { number: n };
@@ -549,7 +539,7 @@ function ssCheckRule(rule, catalog, kinds) {
     }
 
     if (!ssFieldFits(field, kinds)) {
-        errors.field = ssText('ruleFieldNotForKinds', { field: field.Label });
+        errors.field = kit.t('ruleFieldNotForKinds', { field: field.Label });
     }
 
     const shape = ssOpShape(rule.op);
@@ -572,13 +562,13 @@ function ssCheckRule(rule, catalog, kinds) {
         if (!a.error && !b.error && a.number > b.number) {
             errors.node = SS_TEXT.ruleRangeOrder;
         } else if (!a.error && !b.error && typeof field.MaxSpan === 'number' && b.number - a.number > field.MaxSpan) {
-            errors.node = ssText('ruleRangeSpan', { span: field.MaxSpan });
+            errors.node = kit.t('ruleRangeSpan', { span: field.MaxSpan });
         }
     } else if (shape === 'relative') {
         const n = ssNumberOf(rule.input.amount);
         const max = SS_UNIT_MAX[rule.unit] || SS_UNIT_MAX.Days;
         if (typeof n !== 'number' || Math.floor(n) !== n || n < 1 || n > max) {
-            errors.amount = ssText('ruleAmountRange', { max: max });
+            errors.amount = kit.t('ruleAmountRange', { max: max });
         }
     } else if (shape === 'values') {
         if (rule.values.length === 0) {

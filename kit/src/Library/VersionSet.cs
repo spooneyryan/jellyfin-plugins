@@ -29,7 +29,7 @@ internal sealed record VersionSet
 
     /// <summary>
     /// Gets a value indicating whether the root points at a primary that doesn't exist: an orphaned secondary, which is
-    /// its own representative (nothing clears <c>PrimaryVersionId</c> when a primary is deleted on 10.11.5).
+    /// its own representative (on 10.11 nothing clears <c>PrimaryVersionId</c> when a primary is deleted; 12 promotes a secondary instead, so this comes from older data or a deletion core didn't see).
     /// </summary>
     public bool IsOrphaned { get; init; }
 
@@ -50,13 +50,13 @@ internal sealed record VersionSet
 
     /// <summary>
     /// Gets the members whose <c>PrimaryVersionId</c> names another member instead of the root: native "Group versions"
-    /// leaves the members it folds in pointing at their old primary (<c>VideosController.cs:220-247</c>).
+    /// leaves the members it folds in pointing at their old primary (<c>VideosController.MergeVersions</c>, on 10.11 and 12).
     /// </summary>
     public IReadOnlyList<Guid> ChainedIds { get; init; } = [];
 
     /// <summary>
     /// Gets the members whose pointer chain reaches the root while the root doesn't list them: hidden or unplayable as a
-    /// version, since the sources come from the primary's list (<c>Video.cs:533-563</c>).
+    /// version, since the sources come from the primary's list (<c>Video.GetAllItemsForMediaSources</c>).
     /// </summary>
     public IReadOnlyList<Guid> UnlistedIds { get; init; } = [];
 

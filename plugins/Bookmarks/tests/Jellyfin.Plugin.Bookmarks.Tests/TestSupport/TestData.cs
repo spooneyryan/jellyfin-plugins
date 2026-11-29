@@ -19,17 +19,20 @@ internal static class TestData
 
     /// <summary>
     /// The registrations of the kit's library services that the API tests copy from the registrator next to the plugin's
-    /// own: the library-change monitor with its consumers (the demos and the identity service), the verify sweep and the
-    /// detached records with the library demo's records, which the monitor and the sweep resolve when they start, and the
+    /// own: the library-change monitor with its consumers (the identity service, and the demos in a build with them), the
+    /// verify sweep and the detached records (with the library demo's records in a build with the demos), which the monitor and the sweep resolve when they start, and the
     /// identity service, a hosted service like the worker. The record owners' registrations
     /// (the kit's <c>KitComponent</c>s) are left out: the tests' mocked library knows no item, so a verify sweep would detach
     /// every bookmark.
     /// </summary>
     public static readonly Type[] LibraryServiceTypes =
     [
-        typeof(LibraryChangeMonitor), typeof(KitComponent<ILibraryChangeConsumer>), typeof(Jellyfin.Plugin.Bookmarks.Services.BookmarkLibraryChangeDemo),
+        typeof(LibraryChangeMonitor), typeof(KitComponent<ILibraryChangeConsumer>),
         typeof(AttachedRecordVerifier), typeof(MoveJournalReader), typeof(IdentityResolver),
-        typeof(DetachedRecords), typeof(Jellyfin.Plugin.Bookmarks.Services.LibraryDemoRecords), typeof(Jellyfin.Plugin.Bookmarks.Services.BookmarkIdentityService)
+        typeof(DetachedRecords), typeof(Jellyfin.Plugin.Bookmarks.Services.BookmarkIdentityService),
+#if KIT_DEMOS
+        typeof(Jellyfin.Plugin.Bookmarks.Services.BookmarkLibraryChangeDemo), typeof(Jellyfin.Plugin.Bookmarks.Services.LibraryDemoRecords),
+#endif
     ];
 
     static TestData()

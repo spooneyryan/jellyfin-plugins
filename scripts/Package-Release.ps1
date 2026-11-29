@@ -63,7 +63,7 @@ Where the zips go; artifacts\release by default (ignored by git). Its build\ fol
 
 .EXAMPLE
 ./scripts/Package-Release.ps1 -Plugin Bookmarks -JellyfinTarget 12 -JellyfinDir C:\jellyfin-12.4
-# artifactseleaseookmarks_2.0.0.0.zip from build.12.yaml, and its entry in manifest.json beside the 10.11 ones
+# artifacts\release\bookmarks_2.0.0.0.zip from build.12.yaml, and its entry in manifest.json beside the 10.11 ones
 
 .EXAMPLE
 ./scripts/Package-Release.ps1 -BaseUrl http://127.0.0.1:8115 -OutDir artifacts\release-test
@@ -395,6 +395,7 @@ foreach ($folder in $selected) {
     $publish = @($info.Project, '-c', 'Release', '-o', $output, '--nologo', '-v', 'quiet', "-p:JellyfinTarget=$JellyfinTarget",
         '-p:ContinuousIntegrationBuild=true', '-p:Deterministic=true', '-p:EnableSourceLink=false',
         '-p:EnableSourceControlManagerQueries=false', '-p:IncludeSourceRevisionInInformationalVersion=false',
+        '-p:IncludeKitDemos=false',   # a release never carries Bookmarks' developer demos, whatever the environment says
         ('-p:PathMap=' + $repo.TrimEnd([char]92) + '\=/_/'))
     # Pinned to the SDK's own runtime, with no build server that an earlier build may have started on another one.
     $savedRollForward = $env:DOTNET_ROLL_FORWARD

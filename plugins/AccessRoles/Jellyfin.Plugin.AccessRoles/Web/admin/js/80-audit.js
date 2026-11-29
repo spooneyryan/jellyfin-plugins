@@ -44,7 +44,8 @@ const AR_AUDIT_ACTIONS = [
     ['DegradedModeEnded', 'Degraded mode ended'],
     ['PreferenceAccessMirrored', 'Native preference access turned off'],
     ['PreferenceAccessRestored', 'Native preference access back on'],
-    ['LocksReleased', 'Locks released']
+    ['LocksReleased', 'Locks released'],
+    ['LockoutGuardConfirmed', 'Lockout guard confirmed']
 ];
 
 const AR_OUTCOMES = { Refused: 'refused', Reverted: 'reverted', FailedClosed: 'failed closed', Hidden: 'hidden' };
@@ -60,26 +61,34 @@ function arAuditLabel(action) {
 function arBlockedDetails(details) {
     const count = Number(details.Count) || 0;
     return [
-        arCount(count, 'request') + ' ' + (AR_OUTCOMES[details.Outcome] || String(details.Outcome || 'blocked')) + ' by ',
+        kit.format.count(count, 'request') + ' ' + (AR_OUTCOMES[details.Outcome] || String(details.Outcome || 'blocked')) + ' by ',
         arRuleNode(details.Rule),
         details.Endpoint ? ' on ' + details.Endpoint : '',
-        details.WindowStartUtc ? ' (window from ' + arDate(details.WindowStartUtc) + ')' : ''
+        details.WindowStartUtc ? ' (window from ' + kit.format.dateTime(details.WindowStartUtc) + ')' : ''
     ];
 }
 
-// A detail's value as text: a list of names or values joined, an object as JSON (text, never markup).
+// A detail's value as text (never markup): a list of names or values joined, an object as its own "key: value" pairs,
+// and "none" for a value that is empty.
 function arDetailText(value) {
-    if (value === null || value === undefined) {
-        return '';
+    if (value === null || value === undefined || value === '') {
+        return 'none';
     }
 
     if (Array.isArray(value)) {
-        return value.map(function (item) {
+        return value.length ? value.map(function (item) {
             return item && typeof item === 'object' ? (item.Name !== undefined ? String(item.Name) : JSON.stringify(item)) : String(item);
-        }).join(', ');
+        }).join(', ') : 'none';
     }
 
-    return typeof value === 'object' ? JSON.stringify(value) : String(value);
+    if (typeof value === 'object') {
+        const keys = Object.keys(value);
+        return keys.length ? keys.map(function (key) {
+            return key + ': ' + arDetailText(value[key]);
+        }).join('; ') : 'none';
+    }
+
+    return String(value);
 }
 
 function arAuditDetails(entry) {
@@ -107,7 +116,7 @@ function arAuditDetails(entry) {
 function arAuditActor(actor) {
     actor = actor || {};
     if (actor.Kind === 'User' || actor.Name) {
-        return arName(actor.Name || 'User ' + arId(actor.UserId));
+        return arName(actor.Name || 'User ' + kit.id(actor.UserId));
     }
 
     return actor.Kind === 'System' || !actor.Kind ? 'Access Roles' : String(actor.Kind);
@@ -116,7 +125,7 @@ function arAuditActor(actor) {
 function arAuditEntry(entry) {
     return arTvFocusable(arEl('li', { class: arClass('audit-entry'), 'data-seq': String(entry.Seq), 'data-action': entry.Action, 'data-ar-focus': 'audit-' + entry.Seq }, [
         arEl('p', { class: arClass('audit-head') }, [
-            arEl('time', { datetime: String(entry.Utc || ''), text: arDate(entry.Utc) }),
+            arEl('time', { datetime: String(entry.Utc || ''), text: kit.format.dateTime(entry.Utc) }),
             ' · ',
             arEl('strong', { text: arAuditLabel(entry.Action) }),
             ' · by ',
@@ -144,13 +153,6 @@ function arDayUtc(value, next) {
     }
 
     return date.toISOString();
-}
-
-// The file name a download's Content-Disposition gives, else the fallback.
-function arFileName(response, fallback) {
-    const header = response && response.headers && typeof response.headers.get === 'function' ? response.headers.get('Content-Disposition') : null;
-    const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(String(header || ''));
-    return match ? match[1].replace(/[\\/]/g, '_') : fallback;
 }
 
 function arAuditTab(ctx) {
@@ -214,13 +216,13 @@ function arAuditTab(ctx) {
 
     function fillUsers() {
         const keep = userSelect.value;
-        arClear(userSelect);
+        kit.clear(userSelect);
         userSelect.appendChild(arEl('option', { value: '', text: 'Anyone' }));
         ctx.users.forEach(function (u) {
-            userSelect.appendChild(arEl('option', { value: arId(u.UserId), text: u.Name }));
+            userSelect.appendChild(arEl('option', { value: kit.id(u.UserId), text: u.Name }));
         });
         userSelect.value = ctx.users.some(function (u) {
-            return arId(u.UserId) === keep;
+            return kit.id(u.UserId) === keep;
         }) ? keep : '';
     }
 
@@ -265,7 +267,7 @@ function arAuditTab(ctx) {
 
     // The blocked requests of the lines shown, added up by rule name (as the server names it) and outcome.
     function renderBlocked() {
-        arClear(blocked);
+        kit.clear(blocked);
         const sums = {};
         const order = [];
         shown.forEach(function (entry) {
@@ -292,14 +294,14 @@ function arAuditTab(ctx) {
             const s = sums[key];
             return arEl('li', { 'data-rule-name': String(s.rule || '') }, [
                 arRuleNode(s.rule),
-                ': ' + arCount(s.count, 'request') + ' ' + (AR_OUTCOMES[s.outcome] || String(s.outcome || 'blocked')) + ' in ' + arCount(s.lines, 'window')
+                ': ' + kit.format.count(s.count, 'request') + ' ' + (AR_OUTCOMES[s.outcome] || String(s.outcome || 'blocked')) + ' in ' + kit.format.count(s.lines, 'window')
             ]);
         })));
     }
 
     function renderSummary() {
         summary.textContent = shown.length
-            ? 'Showing ' + shown.length + ' of ' + arCount(total, 'line') + '.'
+            ? 'Showing ' + shown.length + ' of ' + kit.format.count(total, 'line') + '.'
             : 'No line matches.';
     }
 
@@ -315,8 +317,8 @@ function arAuditTab(ctx) {
             query = q;
             shown = [];
             total = 0;
-            arClear(list);
-            arClear(blocked);
+            kit.clear(list);
+            kit.clear(blocked);
             summary.textContent = 'Loading…';
         }
 
@@ -371,11 +373,8 @@ function arAuditTab(ctx) {
         }
 
         return arAdmin.auditExport(range).then(function (response) {
-            const name = arFileName(response, 'accessroles-audit.jsonl');
-            return Promise.resolve(typeof response.blob === 'function' ? response.blob() : response.text().then(function (text) {
-                return new Blob([text], { type: 'application/x-ndjson' });
-            })).then(function (blob) {
-                arDownload(blob, name);
+            const name = kit.fileName(response, 'accessroles-audit.jsonl');
+            return kit.download(response, name, { type: 'application/x-ndjson', className: arClass('download') }).then(function () {
                 kit.toast('The audit log is saved as ' + name + '.');
             });
         }).then(null, function (e) {

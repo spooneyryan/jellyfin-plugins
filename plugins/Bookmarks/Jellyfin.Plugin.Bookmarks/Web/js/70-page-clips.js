@@ -14,7 +14,7 @@
 //
 // Each row is the kit's list item, so it carries the clip's video as data-id and Jellyfin Enhanced's Hidden Content hides
 // the clips of a video the user hid, as on My Bookmarks, with a 16:9 box of our own in place of the kit's image
-// box (the clip's own thumbnail, its first frame since 1.7.0 / 2.5.0, else the video's poster, only while the viewer can
+// box (the clip's own thumbnail, its first frame, else the video's poster, only while the viewer can
 // open it, ItemAvailable, since core serves images unchecked; a placeholder otherwise and when the image fails), the clip's title (its bookmark's name, else its note's first line,
 // else the clip file's name without its extension), its state (Ready, Queued, being made with its progress, Failed,
 // Cancelled, File missing, Clip folder offline) with its mode and size, the video (a link while the viewer can open it),
@@ -40,7 +40,7 @@
 // forget), gives it back to the row's action as the row is drawn now, and a row that goes passes it to the next row's first
 // action (else the previous row's, else Load more or the toolbar).
 //
-// Since 1.2.0, Rename (a clip that isn't being made and whose folder is there): a dialog with the clip's name and, for a
+// Rename (a clip that isn't being made and whose folder is there): a dialog with the clip's name and, for a
 // file that is there, "Also rename the file" (ticked, unless the clip is in a library: then unticked with what renaming it
 // does to the library's video), through POST /Bookmarks/Clips/{id}/Name, both or nothing (a file in use leaves the name as
 // it was); and Rename file for a clip whose file still has its old name ("Name changed"), through POST
@@ -394,7 +394,7 @@ function buildClipsToolbar(page) {
         page.modeSelect,
         page.typeSelect,
         page.sortSelect,
-        h('label', { class: kit.cls('checkbox') + ' jfbm-clips-deleted-label' }, [page.deletedBox, h('span', { text: 'Include clips of deleted bookmarks' })]),
+        kit.checkLabel(page.deletedBox, 'Include clips of deleted bookmarks', 'jfbm-clips-deleted-label'),
         page.selectButton
     ]);
 }
@@ -461,7 +461,7 @@ async function loadClipsContent(page) {
 
     // The focus in the list it replaces (Retry, Clear filters, a row's button): back on a row once it is read.
     page.listFocus = page.listFocus || page.content.contains(document.activeElement);
-    page.content.replaceChildren();
+    kit.clear(page.content);
     page.content.removeAttribute('role');
     page.content.setAttribute('aria-busy', 'true');
     page.pager.update({ hasMore: false, busy: true });
@@ -554,7 +554,7 @@ function clipsSummaryRequest(page) {
 // list (role="list") once it has rows; a notice alone isn't one.
 function appendClipRows(page, items) {
     items.forEach(function (clip) {
-        const key = pageItemKey(clip.Id);
+        const key = kit.id(clip.Id);
         if (page.shown.has(key)) {
             return;
         }
@@ -603,7 +603,7 @@ function finishClipsLoad(page) {
 // is made, or why this user can't make one.
 function showClipsEmpty(page) {
     page.content.removeAttribute('role');
-    page.content.replaceChildren(clipsHasFilters(page.state)
+    kit.clear(page.content).append(clipsHasFilters(page.state)
         ? kit.notice({
             text: 'No clips match these filters.',
             action: {
@@ -630,7 +630,7 @@ function clipsEmptyText(capabilities) {
 function showClipsError(page, error) {
     page.content.removeAttribute('aria-busy');
     page.content.removeAttribute('role');
-    page.content.replaceChildren(kit.notice({
+    kit.clear(page.content).append(kit.notice({
         kind: 'error',
         text: error && error.message ? error.message : 'The clips could not be loaded.',
         action: {
@@ -664,12 +664,12 @@ function updateClipsSummary(page) {
         parts.push(h('span', { class: 'jfbm-clips-matches', text: page.total === 1 ? '1 clip matches these filters' : page.total + ' clips match these filters' }));
     }
 
-    page.summaryLine.replaceChildren.apply(page.summaryLine, parts);
+    kit.clear(page.summaryLine).append(...parts);
     kit.setHidden(page.summaryLine, parts.length === 0);
 }
 
 function clipsSummaryText(summary) {
-    const parts = [plural(summary.Count, 'clip'), formatSize(summary.TotalBytes || 0)];
+    const parts = [kit.format.count(summary.Count, 'clip'), formatSize(summary.TotalBytes || 0)];
     if (summary.InProgress > 0) {
         parts.push(summary.InProgress + ' in progress');
     }
@@ -788,7 +788,7 @@ function clipModeLabel(clip) {
 // recognised, nor while the data is read-only).
 function renderClipRow(page, clip) {
     const c = clip.Clip || {};
-    const key = pageItemKey(clip.Id);
+    const key = kit.id(clip.Id);
     const title = clipTitle(clip);
     // The admins' scope has its own actions (no rename, remake or edit of other users' clips), the owner and the
     // file's path (75-page-clips-admin.js).
@@ -834,10 +834,10 @@ function renderClipRow(page, clip) {
     }
 
     row.setAttribute('data-jfbm-clip', key);
-    row.setAttribute('data-jfbm-item', pageItemKey(clip.ItemId));
+    row.setAttribute('data-jfbm-item', kit.id(clip.ItemId));
     row.setAttribute('data-jfbm-state', c.State || '');
     if (admin) {
-        row.setAttribute('data-jfbm-owner', pageItemKey(clip.UserId));
+        row.setAttribute('data-jfbm-owner', kit.id(clip.UserId));
     }
 
     return row;
@@ -870,10 +870,10 @@ function clipActions(page, clip) {
         actions.push({ icon: 'ondemand_video', label: 'Preview', run: function () {
             openPreview(clip, {
                 title: clipTitle(clip),
-                returnFocus: clipRowReturnFocus(page, pageItemKey(clip.Id), 'Preview'),
+                returnFocus: clipRowReturnFocus(page, kit.id(clip.Id), 'Preview'),
                 // The file route refused it (deleted in another tab, its folder offline): the row read again.
                 onUnavailable: function () {
-                    refreshClipKeys(page, [pageItemKey(clip.Id)]);
+                    refreshClipKeys(page, [kit.id(clip.Id)]);
                 }
             });
         } });
@@ -940,7 +940,7 @@ function clipActions(page, clip) {
     return actions;
 }
 
-// The 16:9 box: the clip's own thumbnail (since 1.7.0 / 2.5.0, its first frame: clipOwnThumb) or else the video's
+// The 16:9 box: the clip's own thumbnail (its first frame: clipOwnThumb) or else the video's
 // poster, linked to the video, only while the viewer can open it; a placeholder otherwise, and when the image fails. A
 // plain box of ours, out of the native card classes Jellyfin Enhanced's card tags decorate.
 function clipThumb(clip, ownThumb) {
@@ -960,7 +960,7 @@ function fillClipThumb(box, clip, ownThumb) {
     const placeholder = clip.ItemType === 'Episode' ? 'tv' : 'movie';
     const src = available ? (ownThumb || posterUrl(clip.ItemId, CLIPS_POSTER_HEIGHT)) : null;
     box.classList.toggle('jfbm-clip-thumb-own', !!(available && ownThumb));
-    box.replaceChildren(src ? h('img', { src: src, loading: 'lazy', alt: '' }) : icon(placeholder));
+    kit.clear(box).append(src ? h('img', { src: src, loading: 'lazy', alt: '' }) : icon(placeholder));
     const image = box.querySelector('img');
     if (image) {
         image.addEventListener('error', function () {
@@ -970,7 +970,7 @@ function fillClipThumb(box, clip, ownThumb) {
     }
 }
 
-// A clip's own thumbnail on My Clips (since 1.7.0 / 2.5.0): the Thumb artwork beside its file (its first frame, or an
+// A clip's own thumbnail on My Clips: the Thumb artwork beside its file (its first frame, or an
 // episode's image), from GET /Bookmarks/Clips/Media, kept per clip with its file's name, size and time, so a clip made
 // again or renamed is asked about again. Only in the caller's own scope (Media answers the caller's clips only), only for a
 // clip whose file is there and whose video the viewer can open, as the poster it replaces. Returns the known URL, or null
@@ -981,7 +981,7 @@ function clipOwnThumb(page, clip) {
         return null;
     }
 
-    const key = pageItemKey(clip.Id);
+    const key = kit.id(clip.Id);
     const version = clipThumbVersion(clip);
     const known = page.thumbs && page.thumbs.get(key);
     if (known && known.version === version) {
@@ -1024,10 +1024,10 @@ async function readClipThumbs(page) {
         }
 
         const answers = new Map(media.map(function (m) {
-            return [pageItemKey(m.Id), m];
+            return [kit.id(m.Id), m];
         }));
         chunk.forEach(function (w) {
-            const key = pageItemKey(w.id);
+            const key = kit.id(w.id);
             const m = answers.get(key);
             const art = m && (m.Artwork || []).filter(function (a) {
                 return a.Kind === 'Thumb';
@@ -1105,7 +1105,7 @@ function fillClipState(line, clip) {
         parts.push(formatSize(c.FileSize));
     }
 
-    line.replaceChildren(icon(symbol), h('span', { class: 'jfbm-clip-state-text', text: parts.join(' · ') }));
+    kit.clear(line).append(icon(symbol), h('span', { class: 'jfbm-clip-state-text', text: parts.join(' · ') }));
     if (bar) {
         line.append(bar);
     }
@@ -1152,7 +1152,7 @@ function clipBadges(clip, admin) {
     }
 
     if (c.IsNameOutdated === true) {
-        // Since 1.2.0 a clip file's name is the video's name, the bookmark's name and the range, never the note (an
+        // A clip file's name is the video's name, the bookmark's name and the range, never the note (an
         // admin sees clip paths): a clip of a bookmark without a name whose file an earlier version named after its note
         // shows it too.
         badges.push(['Name changed', 'jfbm-badge-renamed', admin
@@ -1201,7 +1201,7 @@ function clipNoteLine(clip, capabilities) {
         text: c.RootAvailable === true
             ? 'Its folder is there, but isn\'t recognised as the one this clip was made in (a drive or share that isn\'t mounted?), so the file isn\'t taken for gone. '
                 + (capabilities && capabilities.IsAdmin === true
-                    ? 'You can confirm the folder on the Bookmarks settings page\'s Diagnostics tab (Dashboard, Plugins, Bookmarks).'
+                    ? 'You can confirm the folder on the Bookmarks settings page\'s Diagnostics tab (Dashboard, Plugins, Bookmarks And Clips).'
                     : 'Your server admin can confirm the folder.')
             : 'The drive or folder with this clip isn\'t available right now; its file isn\'t taken for gone.'
     });
@@ -1217,7 +1217,7 @@ function clipRowFocusTarget(row) {
     const all = function (selector) {
         return Array.prototype.slice.call(row.querySelectorAll(selector));
     };
-    const target = pageFirstFocusable(all('.jfbm-clip-actions button').concat(all('.jfbm-row-select-box'), all('a.jfbm-clip-item-link')));
+    const target = kit.focus.first(all('.jfbm-clip-actions button').concat(all('.jfbm-row-select-box'), all('a.jfbm-clip-item-link')));
     if (target) {
         return target;
     }
@@ -1244,7 +1244,7 @@ function clipRowReturnFocus(page, key, title) {
         const row = clipRowNode(page, key);
         if (row) {
             const same = title ? Array.prototype.slice.call(row.querySelectorAll('.jfbm-clip-actions button')).filter(function (button) {
-                return button.getAttribute('title') === title && pageCanFocus(button);
+                return button.getAttribute('title') === title && kit.focus.can(button);
             })[0] : null;
             return same || clipRowFocusTarget(row);
         }
@@ -1423,7 +1423,7 @@ async function pollClips(page) {
 async function applyClipStatuses(page, keys, answers, generation) {
     const byKey = new Map();
     answers.forEach(function (status) {
-        byKey.set(pageItemKey(status.Id), status);
+        byKey.set(kit.id(status.Id), status);
     });
     const ended = [];
     let changed = false;
@@ -1482,7 +1482,7 @@ async function refreshClipRows(page, keys, generation) {
             return;
         }
 
-        const video = pageItemKey(clip.ItemId);
+        const video = kit.id(clip.ItemId);
         byVideo.set(video, (byVideo.get(video) || []).concat([key]));
     });
     const videos = Array.from(byVideo.keys());
@@ -1506,7 +1506,7 @@ async function refreshClipRows(page, keys, generation) {
         const complete = !!result && typeof result.TotalRecordCount === 'number' && result.TotalRecordCount <= items.length;
         const fresh = new Map();
         items.forEach(function (clip) {
-            fresh.set(pageItemKey(clip.Id), clip);
+            fresh.set(kit.id(clip.Id), clip);
         });
         byVideo.get(videos[i]).forEach(function (key) {
             if (!page.shown.has(key)) {
@@ -1585,7 +1585,7 @@ state.changeListeners.add(function (itemId, detail) {
 
     const keys = [];
     if (detail && detail.bookmark) {
-        const key = pageItemKey(detail.bookmark.Id);
+        const key = kit.id(detail.bookmark.Id);
         const shown = page.shown.get(key);
         const now = (shown && shown.Clip) || {};
         const report = detail.bookmark.Clip || {};
@@ -1595,9 +1595,9 @@ state.changeListeners.add(function (itemId, detail) {
 
         keys.push(key);
     } else {
-        const video = pageItemKey(itemId);
+        const video = kit.id(itemId);
         page.shown.forEach(function (clip, key) {
-            if (pageItemKey(clip.ItemId) === video) {
+            if (kit.id(clip.ItemId) === video) {
                 keys.push(key);
             }
         });
@@ -1661,7 +1661,7 @@ function clipGone(page, clip) {
         return;
     }
 
-    removeClipRow(page, pageItemKey(clip.Id));
+    removeClipRow(page, kit.id(clip.Id));
     page.overlap++;
     notifyFromPage(page, clip.ItemId);
     refreshClipsTotals(page, page.generation);
@@ -1672,7 +1672,7 @@ function clipGone(page, clip) {
 // after all): the server's sentence, and the row read again, which takes a clip that is gone out of the list.
 function clipActionRefused(page, clip, error) {
     toast(error && error.message ? error.message : 'This clip changed elsewhere.', { timeout: 8000 });
-    refreshClipKeys(page, [pageItemKey(clip.Id)]);
+    refreshClipKeys(page, [kit.id(clip.Id)]);
 }
 
 // "Play the video at the clip's start": the video from the clip's own start (its file's range, else
@@ -1717,7 +1717,7 @@ async function editClipBookmark(page, clip) {
 function confirmRemake(page, clip) {
     const capabilities = page.capabilities || {};
     const c = clip.Clip || {};
-    const key = pageItemKey(clip.Id);
+    const key = kit.id(clip.Id);
     const start = clip.BookmarkStartTicks;
     const end = clip.BookmarkEndTicks;
     const dialog = kit.dialog({ title: 'Make the clip again?', modal: true, scopedKeys: true, returnFocus: clipRowReturnFocus(page, key, 'Make the clip again') });
@@ -1737,7 +1737,7 @@ function confirmRemake(page, clip) {
         { value: 'Fast', text: 'Fast (copy, MKV)' }
     ]);
     mode.value = capabilities.DefaultClipMode === 'Fast' ? 'Fast' : 'Accurate';
-    const error = h('div', { class: kit.cls('error') + ' jfbm-clip-dialog-error', role: 'alert' });
+    const error = kit.errorLine('jfbm-clip-dialog-error');
     const make = kit.button('Make the clip', {
         variant: 'primary',
         className: 'jfbm-remake-confirm',
@@ -1770,7 +1770,7 @@ function confirmRemake(page, clip) {
             refreshClipKeys(page, [key]);
         }
     });
-    kit.append.apply(null, [dialog.body].concat(lines, [kit.field('Mode', mode), error, h('div', { class: kit.cls('actions') }, [kit.button('Cancel', { onClick: dialog.close }), make])]));
+    kit.append.apply(null, [dialog.body].concat(lines, [kit.field('Mode', mode), error, kit.actions([kit.button('Cancel', { onClick: dialog.close }), make])]));
     make.focus();
     return dialog;
 }
@@ -1800,7 +1800,7 @@ function clipRenamed(page, clip, updated) {
         return;
     }
 
-    const key = pageItemKey(clip.Id);
+    const key = kit.id(clip.Id);
     if (updated && updated.Id) {
         replaceClipRow(page, key, updated);
     }
@@ -1819,7 +1819,7 @@ function clipRenamed(page, clip, updated) {
 // renames, Enter on the box ticks it (a remote's OK), on a button is the button's.
 function openClipRename(page, clip) {
     const capabilities = page.capabilities || {};
-    const key = pageItemKey(clip.Id);
+    const key = kit.id(clip.Id);
     let current = clip;
     let saving = false;
     let input = null;
@@ -1861,14 +1861,14 @@ function openClipRename(page, clip) {
     const fileLines = [];
     if (hasFile) {
         box = h('input', { type: 'checkbox', class: 'jfbm-clip-rename-file-box', checked: c.InLibrary !== true });
-        fileLines.push(h('label', { class: kit.cls('checkbox') + ' jfbm-clip-rename-file' }, [box, h('span', { text: 'Also rename the file' })]));
+        fileLines.push(kit.checkLabel(box, 'Also rename the file', 'jfbm-clip-rename-file'));
         fileLines.push(h('p', { class: kit.cls('hint') + ' jfbm-clip-rename-current', text: 'The file is "' + c.FileName + '" now.' }));
         if (c.InLibrary === true) {
             fileLines.push(h('p', { class: kit.cls('hint') + ' jfbm-clip-rename-library', text: clipLibraryRenameWarning(clip) }));
         }
     }
 
-    const error = h('div', { class: kit.cls('error') + ' jfbm-clip-dialog-error', role: 'alert' });
+    const error = kit.errorLine('jfbm-clip-dialog-error');
     const cancel = kit.button('Cancel', { onClick: dialog.close });
     const rename = kit.button('Rename', {
         variant: 'primary',
@@ -1956,7 +1956,7 @@ function openClipRename(page, clip) {
             event.preventDefault();
             save();
         }
-    }, [kit.field('Name', input)].concat(fileLines, [error, h('div', { class: kit.cls('actions') }, [cancel, rename])]));
+    }, [kit.field('Name', input)].concat(fileLines, [error, kit.actions([cancel, rename])]));
     dialog.body.append(form);
     input.focus();
     if (typeof input.select === 'function') {
@@ -1973,7 +1973,7 @@ function openClipRename(page, clip) {
 // files); on a TV, one ArrowDown reaches Rename file.
 function confirmClipRenameFile(page, clip) {
     const c = clip.Clip || {};
-    const key = pageItemKey(clip.Id);
+    const key = kit.id(clip.Id);
     let cancel = null;
     const dialog = kit.dialog({
         title: 'Rename file?',
@@ -1991,7 +1991,7 @@ function confirmClipRenameFile(page, clip) {
         lines.push(h('p', { class: kit.cls('hint') + ' jfbm-clip-rename-library', text: clipLibraryRenameWarning(clip) }));
     }
 
-    const error = h('div', { class: kit.cls('error') + ' jfbm-clip-dialog-error', role: 'alert' });
+    const error = kit.errorLine('jfbm-clip-dialog-error');
     const rename = kit.button('Rename file', {
         variant: 'primary',
         className: 'jfbm-clip-rename-file-confirm',
@@ -2044,7 +2044,7 @@ function confirmClipRenameFile(page, clip) {
         }
     };
     cancel = kit.button('Cancel', { onClick: dialog.close });
-    kit.append.apply(null, [dialog.body].concat(lines, [error, h('div', { class: kit.cls('actions') }, [cancel, rename])]));
+    kit.append.apply(null, [dialog.body].concat(lines, [error, kit.actions([cancel, rename])]));
     return dialog;
 }
 
@@ -2065,7 +2065,7 @@ async function cancelClipJob(page, clip) {
 
     toast('Clip cancelled.');
     notifyFromPage(page, clip.ItemId);
-    await refreshClipKeys(page, [pageItemKey(clip.Id)]);
+    await refreshClipKeys(page, [kit.id(clip.Id)]);
 }
 
 // "Delete": "Delete the clip file "…" (45 MB)? The bookmark stays.", or for a deleted bookmark's kept clip
@@ -2076,7 +2076,7 @@ async function cancelClipJob(page, clip) {
 // The focus starts on Cancel: a deleted file can't be brought back, so the least destructive control.
 function confirmClipDelete(page, clip) {
     const c = clip.Clip || {};
-    const key = pageItemKey(clip.Id);
+    const key = kit.id(clip.Id);
     let cancel = null;
     const dialog = kit.dialog({
         title: 'Delete clip?',
@@ -2090,7 +2090,7 @@ function confirmClipDelete(page, clip) {
     const text = clip.BookmarkDeleted === true
         ? 'Delete this clip? Its bookmark was already deleted, so it will disappear from this list.'
         : 'Delete the clip file "' + (c.FileName || clipTitle(clip)) + '"' + (typeof c.FileSize === 'number' ? ' (' + formatSize(c.FileSize) + ')' : '') + '? The bookmark stays.';
-    const error = h('div', { class: kit.cls('error') + ' jfbm-clip-dialog-error', role: 'alert' });
+    const error = kit.errorLine('jfbm-clip-dialog-error');
     const remove = kit.button('Delete', {
         variant: 'primary',
         className: 'jfbm-clip-delete-confirm',
@@ -2121,7 +2121,7 @@ function confirmClipDelete(page, clip) {
         }
     });
     cancel = kit.button('Cancel', { onClick: dialog.close });
-    kit.append(dialog.body, h('p', { class: 'jfbm-clip-dialog-text', text: text }), error, h('div', { class: kit.cls('actions') }, [cancel, remove]));
+    kit.append(dialog.body, h('p', { class: 'jfbm-clip-dialog-text', text: text }), error, kit.actions([cancel, remove]));
     return dialog;
 }
 
@@ -2131,7 +2131,7 @@ function confirmClipDelete(page, clip) {
 // isn't there, or isn't recognised, is its 503, said in the dialog, with the row read again (it then
 // offers what an offline row does, no Forget). The focus starts on Cancel, as Delete's.
 function confirmClipForget(page, clip) {
-    const key = pageItemKey(clip.Id);
+    const key = kit.id(clip.Id);
     let cancel = null;
     const dialog = kit.dialog({
         title: 'Forget clip?',
@@ -2145,7 +2145,7 @@ function confirmClipForget(page, clip) {
     const text = clip.BookmarkDeleted === true
         ? 'Remove this entry? Its file is already gone, and its bookmark was deleted, so it disappears from this list.'
         : 'Remove this entry? Its file is already gone. The bookmark stays.';
-    const error = h('div', { class: kit.cls('error') + ' jfbm-clip-dialog-error', role: 'alert' });
+    const error = kit.errorLine('jfbm-clip-dialog-error');
     const forget = kit.button('Forget', {
         variant: 'primary',
         className: 'jfbm-clip-forget-confirm',
@@ -2176,7 +2176,7 @@ function confirmClipForget(page, clip) {
         }
     });
     cancel = kit.button('Cancel', { onClick: dialog.close });
-    kit.append(dialog.body, h('p', { class: 'jfbm-clip-dialog-text', text: text }), error, h('div', { class: kit.cls('actions') }, [cancel, forget]));
+    kit.append(dialog.body, h('p', { class: 'jfbm-clip-dialog-text', text: text }), error, kit.actions([cancel, forget]));
     return dialog;
 }
 
@@ -2217,10 +2217,10 @@ function confirmClipsBulkDelete(page) {
 
     let cancel = null;
     const returnTarget = function () {
-        return pageFirstFocusable(Array.prototype.slice.call(page.content.querySelectorAll('.jfbm-clips-row')).map(clipRowFocusTarget)) || pageFallbackFocus(page);
+        return kit.focus.first(Array.prototype.slice.call(page.content.querySelectorAll('.jfbm-clips-row')).map(clipRowFocusTarget)) || pageFallbackFocus(page);
     };
     const dialog = kit.dialog({
-        title: 'Delete ' + plural(clips.length, 'clip') + '?',
+        title: 'Delete ' + kit.format.count(clips.length, 'clip') + '?',
         modal: true,
         scopedKeys: true,
         initialFocus: function () {
@@ -2263,7 +2263,7 @@ function confirmClipsBulkDelete(page) {
         if (clipsAdminScope(page)) {
             // Whose clips they are: the admins' scope deletes other users' clips.
             const owners = new Set(clips.map(function (clip) {
-                return pageItemKey(clip.UserId);
+                return kit.id(clip.UserId);
             }));
             parts.push(owners.size > 1 ? 'They belong to ' + owners.size + ' users.'
                 : clips.length === 1 ? 'It is ' + clipOwnerPossessive(clips[0]) + ' clip.' : 'They are ' + clipOwnerPossessive(clips[0]) + ' clips.');
@@ -2273,7 +2273,7 @@ function confirmClipsBulkDelete(page) {
     };
     const description = h('p', { class: 'jfbm-bulk-description', text: describe() });
     const progress = h('p', { class: 'jfbm-bulk-progress ' + kit.cls('hint'), role: 'status' });
-    const error = h('div', { class: kit.cls('error'), role: 'alert' });
+    const error = kit.errorLine();
     const deleteButton = kit.button('Delete', {
         variant: 'primary',
         onClick: async function () {
@@ -2294,18 +2294,18 @@ function confirmClipsBulkDelete(page) {
                 return;
             }
             const keysOf = function (ids) {
-                return new Set(ids.map(pageItemKey));
+                return new Set(ids.map(kit.id));
             };
             const gone = keysOf([].concat(result.FilesDeleted, result.RecordsRemoved, result.NotFound));
             const removed = clips.filter(function (clip) {
-                return gone.has(pageItemKey(clip.Id));
+                return gone.has(kit.id(clip.Id));
             });
             const kept = clips.filter(function (clip) {
-                return !gone.has(pageItemKey(clip.Id));
+                return !gone.has(kit.id(clip.Id));
             });
             const videos = new Set();
             removed.forEach(function (clip) {
-                removeClipRow(page, pageItemKey(clip.Id));
+                removeClipRow(page, kit.id(clip.Id));
                 page.overlap++;
                 videos.add(clip.ItemId);
             });
@@ -2313,7 +2313,7 @@ function confirmClipsBulkDelete(page) {
                 notifyFromPage(page, itemId);
             });
             updateBulkBar(page);
-            if (closed && document.activeElement === page.bulkDelete && !pageCanFocus(page.bulkDelete)) {
+            if (closed && document.activeElement === page.bulkDelete && !kit.focus.can(page.bulkDelete)) {
                 // Closed while the request went: the bar's Delete… it went back to is hidden now.
                 const back = returnTarget();
                 if (back) {
@@ -2325,9 +2325,9 @@ function confirmClipsBulkDelete(page) {
             // again, then the summary.
             const reread = keysOf([].concat(result.FolderUnavailable, result.InProgress));
             const stale = kept.filter(function (clip) {
-                return reread.has(pageItemKey(clip.Id));
+                return reread.has(kit.id(clip.Id));
             }).map(function (clip) {
-                return pageItemKey(clip.Id);
+                return kit.id(clip.Id);
             });
             if (stale.length > 0) {
                 refreshClipKeys(page, stale);
@@ -2337,20 +2337,20 @@ function confirmClipsBulkDelete(page) {
 
             if (kept.length === 0 && !result.error) {
                 dialog.close();
-                toast(removed.length === 1 ? 'Clip deleted.' : plural(removed.length, 'clip') + ' deleted.');
+                toast(removed.length === 1 ? 'Clip deleted.' : kit.format.count(removed.length, 'clip') + ' deleted.');
                 return;
             }
 
             clips = kept;
             const parts = [];
             if (removed.length > 0) {
-                parts.push(plural(removed.length, 'clip') + ' deleted.');
+                parts.push(kit.format.count(removed.length, 'clip') + ' deleted.');
             }
 
             const count = function (ids) {
                 const keys = keysOf(ids);
                 return kept.filter(function (clip) {
-                    return keys.has(pageItemKey(clip.Id));
+                    return keys.has(kit.id(clip.Id));
                 }).length;
             };
             const couldNot = function (n, why) {
@@ -2369,7 +2369,7 @@ function confirmClipsBulkDelete(page) {
             if (result.error) {
                 parts.push((unanswered > 0 ? couldNot(unanswered, '') + ' ' : '') + result.error.message);
             } else if (result.stopped && unanswered > 0) {
-                parts.push('Stopped: ' + plural(unanswered, 'clip') + (unanswered === 1 ? ' was' : ' were') + ' not deleted.');
+                parts.push('Stopped: ' + kit.format.count(unanswered, 'clip') + (unanswered === 1 ? ' was' : ' were') + ' not deleted.');
             } else if (unanswered > 0) {
                 parts.push(couldNot(unanswered, ''));
             }
@@ -2391,7 +2391,7 @@ function confirmClipsBulkDelete(page) {
         description,
         progress,
         error,
-        h('div', { class: kit.cls('actions') }, [
+        kit.actions([
             cancel,
             deleteButton
         ]));

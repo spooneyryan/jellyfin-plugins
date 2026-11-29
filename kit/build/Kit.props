@@ -16,13 +16,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="$(KitRoot)src\**\*.cs" Exclude="$(KitRoot)src\Sqlite\**" LinkBase="Kit" />
-    <Compile Include="$(KitRoot)src\Sqlite\**\*.cs" LinkBase="Kit\Sqlite" Condition="'$(KitUseSqlite)' == 'true'" />
-    <EmbeddedResource Include="$(KitRoot)web\kit.js" LogicalName="Kit.kit.js" />
-    <EmbeddedResource Include="$(KitRoot)web\kit.css" LogicalName="Kit.kit.css" />
-    <EmbeddedResource Include="$(KitRoot)VERSION" LogicalName="Kit.VERSION" />
+    <Compile Include="$(KitRoot)src/**/*.cs" Exclude="$(KitRoot)src/Sqlite/**" LinkBase="Kit" />
+    <Compile Include="$(KitRoot)src/Sqlite/**/*.cs" LinkBase="Kit/Sqlite" Condition="'$(KitUseSqlite)' == 'true'" />
+    <EmbeddedResource Include="$(KitRoot)web/kit.js" LogicalName="Kit.kit.js" />
+    <EmbeddedResource Include="$(KitRoot)web/kit.css" LogicalName="Kit.kit.css" />
     <!-- The kit's own jellyfin-web anchors, merged with the plugin's Web/anchors.json. -->
-    <EmbeddedResource Include="$(KitRoot)web\anchors.json" LogicalName="Kit.anchors.json" />
+    <EmbeddedResource Include="$(KitRoot)web/anchors.json" LogicalName="Kit.anchors.json" />
   </ItemGroup>
 
   <!--
@@ -33,12 +32,12 @@
     endpoint accepts only their names and views, and scripts/Test-WebAnchors.ps1 reads the same file.
   -->
   <ItemGroup>
-    <None Remove="Web\js\*.js;Web\css\*.css;Web\admin\js\*.js;Web\admin\css\*.css;Web\anchors.json" />
-    <EmbeddedResource Include="$(MSBuildProjectDirectory)\Web\anchors.json" LogicalName="Web.anchors.json" Condition="Exists('$(MSBuildProjectDirectory)\Web\anchors.json')" />
-    <EmbeddedResource Include="$(MSBuildProjectDirectory)\Web\js\*.js" LogicalName="Web.js.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="$(MSBuildProjectDirectory)\Web\css\*.css" LogicalName="Web.css.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="$(MSBuildProjectDirectory)\Web\admin\js\*.js" LogicalName="Web.admin.js.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="$(MSBuildProjectDirectory)\Web\admin\css\*.css" LogicalName="Web.admin.css.%(Filename)%(Extension)" />
+    <None Remove="Web/js/*.js;Web/css/*.css;Web/admin/js/*.js;Web/admin/css/*.css;Web/anchors.json" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/Web/anchors.json" LogicalName="Web.anchors.json" Condition="Exists('$(MSBuildProjectDirectory)/Web/anchors.json')" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/Web/js/*.js" LogicalName="Web.js.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/Web/css/*.css" LogicalName="Web.css.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/Web/admin/js/*.js" LogicalName="Web.admin.js.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/Web/admin/css/*.css" LogicalName="Web.admin.css.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- Read at run time by KitBuild (kit/src/Hosting/KitBuild.cs). -->

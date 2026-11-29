@@ -44,4 +44,12 @@ public sealed class TagCloudStatusDto
 
     /// <summary>Gets or sets the last build's error, or null.</summary>
     public string? LastError { get; set; }
+
+    /// <summary>Gets or sets how many full builds have started since the server started. The status a rebuild request
+    /// returns is read just before the request, so the build it asked for is one with a higher number.</summary>
+    public long BuildsStarted { get; set; }
+
+    /// <summary>Gets or sets the number of the last full build that ended, in success or failure (builds run one at a
+    /// time): once it passes the <see cref="BuildsStarted"/> a rebuild request returned, the build asked for is over.</summary>
+    public long BuildsFinished { get; set; }
 }

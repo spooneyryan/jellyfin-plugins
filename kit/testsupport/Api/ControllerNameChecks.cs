@@ -20,7 +20,7 @@ internal static class ControllerNameChecks
         new(() => ControllerDiscovery.ReadTestDataList(ReservedNamesFile).ToHashSet(StringComparer.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Gets the controller names a plugin controller must never use: every core controller of Jellyfin 10.11.5 plus the
+    /// Gets the controller names a plugin controller must never use: every core controller of Jellyfin 10.11.5 (12.4 has the same controller files) plus the
     /// names JE's filters key on (<c>kit/testdata/reserved-controller-names.txt</c>).
     /// </summary>
     public static IReadOnlySet<string> ReservedNames => _reservedNames.Value;

@@ -223,21 +223,41 @@ public sealed class KitDiagnosticsTests : IDisposable
         Assert.False(provider.GetRequiredService<IKitDiagnostics>().Describe().ContainsKey("Pages"), "no page hosts without AddKitPages");
     }
 
-    [Fact]
-    public void ASourceThatFails_ShowsItsError_AndTheRestStill()
+    [Theory]
+    [InlineData("io")]
+    [InlineData("argument")]
+    [InlineData("json")]
+    [InlineData("key")]
+    public void ASourceThatFails_ShowsItsError_AndTheRestStill(string kind)
     {
+        Exception error = kind switch
+        {
+            "io" => new IOException("disk gone"),
+            "argument" => new ArgumentException("disk gone"),
+            "json" => new JsonException("disk gone"),
+            _ => new KeyNotFoundException("disk gone")
+        };
         var services = new ServiceCollection()
-            .AddLogging()
+            .AddSingleton(WebKit.LoggerFactory(_logger))
             .AddSingleton(WebKit.Options())
             .AddSingleton(new KitAbiStatus("Kit Test", "10.11", "10.11.5", isActive: true, "ok"))
             .AddKitDiagnostics()
-            .AddKitDiagnosticsSource("Broken", _ => throw new IOException("disk gone"));
+            .AddKitDiagnosticsSource("Broken", _ => throw error);
         using var provider = services.BuildServiceProvider();
 
         var result = provider.GetRequiredService<IKitDiagnostics>().Describe();
+        provider.GetRequiredService<IKitDiagnostics>().Describe();
 
-        Assert.Equal("disk gone", ((IDictionary<string, object?>)result["Broken"]!)["Error"]);
+        // Only the failure's two fields: a page can't read it as a healthy entry (a Store's ReadOnly, say, is absent).
+        var broken = (IDictionary<string, object?>)result["Broken"]!;
+        Assert.Equal(["Error", "FailedEntry"], broken.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(true, broken["FailedEntry"]);
+        Assert.Equal("disk gone", broken["Error"]);
         Assert.NotNull(result["ClientHealth"]);
+        var warning = Assert.Single(_logger.At(LogLevel.Warning));
+        Assert.Equal("The Diagnostics entry Broken couldn't be described; the rest of the Diagnostics were shown", warning.Message);
+        Assert.Same(error, warning.Exception);
+        Assert.Single(_logger.At(LogLevel.Debug), e => e.Message == "The Diagnostics entry Broken still can't be described");
     }
 
     private static Task<HttpResponseMessage> Post(WebHostHarness host, string body, string? caller, Guid? userId)

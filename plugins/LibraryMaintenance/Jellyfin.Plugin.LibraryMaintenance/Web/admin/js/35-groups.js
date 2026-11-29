@@ -95,11 +95,6 @@ function lmSaveGroupsPrefs(prefs) {
     });
 }
 
-// A GUID as one spelling ("N", lower case): the server writes "D", item routes take either.
-function lmGuid(value) {
-    return String(value || '').replace(/-/g, '').toLowerCase();
-}
-
 function lmChip(text, kind) {
     return lmEl('span', { class: lmClass('chip') + (kind ? ' ' + lmClass('chip-' + kind) : ''), text: text });
 }
@@ -150,7 +145,7 @@ function lmPoster(entry) {
     const box = lmEl('div', { class: lmClass('poster'), 'aria-hidden': 'true' }, [
         lmEl('span', { class: lmClass('poster-initials'), text: lmInitials(entry.Name) })
     ]);
-    const id = lmGuid(entry.ItemId);
+    const id = kit.id(entry.ItemId);
     const client = kit.client();
     if (!client || !/^[0-9a-f]{32}$/.test(id)) {
         box.classList.add(lmClass('poster-none'));
@@ -186,7 +181,7 @@ function lmEditionLabel(edition) {
 // One entry of a card: the poster, the stored title with its edition and badges, the facts, the
 // ids, the path (one line, ellipsised, the whole in its tooltip), the entry's flags, and Open (the item's details page).
 function lmEntryRow(group, entry) {
-    const keep = lmGuid(entry.ItemId) === lmGuid(group.SuggestedKeepId);
+    const keep = kit.id(entry.ItemId) === kit.id(group.SuggestedKeepId);
     const name = String(entry.Name || '');
     const title = [lmEl('bdi', { class: lmClass('entry-name'), text: name })];
     if (entry.Edition) {
@@ -231,7 +226,7 @@ function lmEntryRow(group, entry) {
         'aria-label': 'Open ' + name + (entry.Year ? ' (' + entry.Year + ')' : '') + (keep ? ', the suggested keep' : ''),
         text: 'Open'
     });
-    return lmEl('li', { class: lmClass('entry') + (keep ? ' ' + lmClass('entry-keep') : ''), 'data-item-id': lmGuid(entry.ItemId) }, [
+    return lmEl('li', { class: lmClass('entry') + (keep ? ' ' + lmClass('entry-keep') : ''), 'data-item-id': kit.id(entry.ItemId) }, [
         lmPoster(entry),
         lmEl('div', { class: lmClass('entry-body') }, [
             lmEl('div', { class: lmClass('entry-title') }, title),
@@ -254,7 +249,7 @@ function lmGroupCard(group, compare) {
     const libraries = {};
     (group.Entries || []).forEach(function (entry) {
         (entry.Libraries || []).forEach(function (l) {
-            libraries[lmGuid(l.Id)] = true;
+            libraries[kit.id(l.Id)] = true;
         });
     });
     const confidence = String(group.Confidence || '');
@@ -266,7 +261,7 @@ function lmGroupCard(group, compare) {
     });
     (group.Flags || []).forEach(function (flag) {
         if (flag === 'CrossLibrary') {
-            chips.push(lmChip('In ' + lmCount(Object.keys(libraries).length, 'library', 'libraries'), 'flag'));
+            chips.push(lmChip('In ' + kit.format.count(Object.keys(libraries).length, 'library', 'libraries'), 'flag'));
         } else if (LM_GROUP_FLAGS[flag]) {
             chips.push(lmChip(LM_GROUP_FLAGS[flag], LM_WARNING_FLAGS.indexOf(flag) >= 0 ? 'warning' : 'flag'));
         }
@@ -281,7 +276,7 @@ function lmGroupCard(group, compare) {
                 lmEl('span', { class: lmClass('group-years'), text: years })
             ]),
             lmEl('div', { class: lmClass('chips') }, chips),
-            lmEl('div', { class: lmClass('group-facts'), text: lmCount(entries.length, 'copy', 'copies') + ' · ' + lmBytes(group.ReclaimableBytes, group.ReclaimableIsLowerBound) + ' reclaimable' })
+            lmEl('div', { class: lmClass('group-facts'), text: kit.format.count(entries.length, 'copy', 'copies') + ' · ' + lmBytes(group.ReclaimableBytes, group.ReclaimableIsLowerBound) + ' reclaimable' })
         ]),
         lmEl('ul', { class: lmClass('entries') }, entries.map(function (entry) {
             return lmEntryRow(group, entry);
@@ -328,7 +323,7 @@ function lmGroupsView(ctx, host) {
     let shown = null;
     let pending = null;
     let error = null;
-    // A next page's failure (the third review): the cards shown, Load more and its focus stay, with this next to it.
+    // A next page's failure: the cards shown, Load more and its focus stay, with this next to it.
     let moreError = null;
     let moreKey = null;
     let moreTimer = null;
@@ -443,7 +438,7 @@ function lmGroupsView(ctx, host) {
     // The libraries' toggles (more than one library only), made again when the index's libraries change.
     function syncLibraries() {
         const choices = ((ctx.index && ctx.index.Libraries) || []).map(function (l) {
-            return { value: lmGuid(l.Id), label: String(l.Name || '') };
+            return { value: kit.id(l.Id), label: String(l.Name || '') };
         });
         const key = choices.map(function (c) {
             return c.value + '=' + c.label;
@@ -452,7 +447,7 @@ function lmGroupsView(ctx, host) {
             return;
         }
 
-        lmClear(libraryRow);
+        kit.clear(libraryRow);
         libraries = null;
         if (choices.length < 2) {
             return;
@@ -560,7 +555,7 @@ function lmGroupsView(ctx, host) {
         loading = true;
         more = next;
         render();
-        lmSettle(lmGet('Duplicates/Groups', { query: query(next ? items.length : 0) })).then(function (answer) {
+        kit.settle(lmGet('Duplicates/Groups', { query: query(next ? items.length : 0) })).then(function (answer) {
             if (mine !== generation) {
                 return;
             }
@@ -660,12 +655,12 @@ function lmGroupsView(ctx, host) {
             const label = (LM_MODES.filter(function (m) {
                 return m.value === result.Mode;
             })[0] || { label: result.Mode }).label;
-            const where = lmCount(effective.length, 'library', 'libraries') + ' (' + lmCount(result.TotalMovies, 'movie', 'movies') + ')';
+            const where = kit.format.count(effective.length, 'library', 'libraries') + ' (' + kit.format.count(result.TotalMovies, 'movie', 'movies') + ')';
             return [{
                 kind: 'empty',
                 text: 'No duplicate movies found in ' + where + ' using ' + label + '.',
                 action: result.Mode === 'TitleAndYear' && result.AlternateModeGroupCount > 0
-                    ? { label: 'Try Title only (' + lmCount(result.AlternateModeGroupCount, 'group', 'groups') + ')', onClick: titleOnly }
+                    ? { label: 'Try Title only (' + kit.format.count(result.AlternateModeGroupCount, 'group', 'groups') + ')', onClick: titleOnly }
                     : null
             }];
         }
@@ -690,7 +685,7 @@ function lmGroupsView(ctx, host) {
             return loading ? 'Looking for duplicates…' : '';
         }
 
-        return lmCount(result.GroupCount, 'group', 'groups') + ' · ' + lmBytes(result.ReclaimableBytes, result.ReclaimableIsLowerBound) + ' reclaimable'
+        return kit.format.count(result.GroupCount, 'group', 'groups') + ' · ' + lmBytes(result.ReclaimableBytes, result.ReclaimableIsLowerBound) + ' reclaimable'
             + (result.TotalRecordCount !== result.GroupCount ? ' · ' + Number(result.TotalRecordCount).toLocaleString() + ' match the filters' : '')
             + (items.length < result.TotalRecordCount ? ' · showing ' + items.length.toLocaleString() : '')
             + (loading && !more ? ' · updating…' : '');
@@ -724,7 +719,7 @@ function lmGroupsView(ctx, host) {
         }).join('\n');
         if (key !== stateKey) {
             stateKey = key;
-            lmClear(stateArea);
+            kit.clear(stateArea);
             now.forEach(function (n) {
                 stateArea.append(kit.notice(n));
             });
@@ -738,7 +733,7 @@ function lmGroupsView(ctx, host) {
                 return want[i] === group;
             });
             if (!extended) {
-                lmClear(list);
+                kit.clear(list);
             }
 
             (extended ? want.slice(shown.length) : want || []).forEach(function (group) {
@@ -753,7 +748,7 @@ function lmGroupsView(ctx, host) {
         const moreNow = moreError && want ? 'Couldn\'t load more groups: ' + lmErrorText(moreError) : '';
         if (moreNow !== moreKey) {
             moreKey = moreNow;
-            lmClear(moreState);
+            kit.clear(moreState);
             if (moreNow) {
                 moreState.append(kit.notice({ kind: 'error', text: moreNow }));
             }

@@ -328,7 +328,7 @@ test('a record older than 8 s is dropped, and counts as a miss of kit.actionShee
     assert.deepEqual(rows(late.scroller), ITEM_MENU);
     assert.equal(seen.length, 0);
     assert.deepEqual(plain(kit.health.missing()), [{ anchor: 'kit.actionSheet', view: 'menus', count: 1 }]);
-    assert.ok(page.warnings.includes('[jfkt] web anchor "kit.actionSheet" missing on menus (web 10.11.5)'));
+    assert.ok(page.warnings.includes('[Kit Test] web anchor "kit.actionSheet" missing on menus (web 10.11.5)'));
 
     // A record that a sheet took, or that a click dropped, is no miss.
     late.container.remove();

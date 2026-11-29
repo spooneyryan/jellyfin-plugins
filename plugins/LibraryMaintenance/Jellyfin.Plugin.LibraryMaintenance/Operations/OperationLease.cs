@@ -5,6 +5,7 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Operations;
 
 /// <summary>
 /// The operation lock of <see cref="LibraryOperationGate"/>, held until disposed (once; a second dispose does nothing).
+/// Not reached yet: only the move job, which isn't built, will take it.
 /// </summary>
 internal sealed class OperationLease : IDisposable
 {

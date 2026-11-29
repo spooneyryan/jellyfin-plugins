@@ -21,7 +21,7 @@ internal enum StoreStatus
     /// <summary>
     /// The store started empty with nothing lost: the file and its <c>.bak</c> held no data (no bytes or white space only;
     /// moved aside as <c>.corrupt-&lt;ts&gt;</c>) and no snapshot holds any, or an admin chose to start empty from a
-    /// read-only state (<see cref="JsonDocumentStore{TDoc}.RecoverAsync"/>). It never starts empty on its own where data may
+    /// read-only state (<see cref="JsonDocumentStore{TDoc}.RecoverAsync(string, bool, System.Threading.CancellationToken)"/>). It never starts empty on its own where data may
     /// be lost (the SQLite database's rule): an unreadable file is <see cref="ReadOnlyDataUnreadable"/>. The snapshots taken
     /// before are kept until one is restored (<c>.keep-snapshots</c>).
     /// </summary>
@@ -33,7 +33,7 @@ internal enum StoreStatus
     /// data (the newest; after a restore, the ones taken since it first; those dated more than a day after now last) was
     /// restored, given to the plugin's step after a restore, and saved, the file and <c>.bak</c> found moved aside first as
     /// <c>.corrupt-&lt;ts&gt;</c>. Or an admin restored a snapshot from a read-only state
-    /// (<see cref="JsonDocumentStore{TDoc}.RecoverAsync"/>). Changes made after that snapshot are missing; every snapshot
+    /// (<see cref="JsonDocumentStore{TDoc}.RecoverAsync(string, bool, System.Threading.CancellationToken)"/>). Changes made after that snapshot are missing; every snapshot
     /// there was, daily and pre-operation, is kept until one is restored or the marker is deleted (<c>.keep-snapshots</c>).
     /// </summary>
     RestoredFromSnapshot,
@@ -55,7 +55,7 @@ internal enum StoreStatus
     /// none of them could be restored (a newer schema version, unreadable, or no permission to read them). Nothing is
     /// written and the snapshots are left as they are (an empty file or <c>.bak</c> has still been moved aside as
     /// <c>.corrupt-&lt;ts&gt;</c>); the store serves an empty document read-only until an admin restores a snapshot or starts
-    /// empty (<see cref="JsonDocumentStore{TDoc}.RecoverAsync"/>), or a readable file is put back and the server restarted.
+    /// empty (<see cref="JsonDocumentStore{TDoc}.RecoverAsync(string, bool, System.Threading.CancellationToken)"/>), or a readable file is put back and the server restarted.
     /// </summary>
     ReadOnlyDataMissing,
 
@@ -63,9 +63,9 @@ internal enum StoreStatus
     /// The file, or its <c>.bak</c> beside a missing or empty file, holds something that can't be read (not JSON, or not
     /// this schema version's data), and nothing could take its place: no readable <c>.bak</c>, and no snapshot that could
     /// be read and held data. The data may be in what couldn't be read, so the store never starts empty on its own (the
-    /// SQLite database's rule; until Bookmarks 1.2 this was <see cref="RecoveredEmpty"/>): nothing unreadable is moved or
+    /// SQLite database's rule): nothing unreadable is moved or
     /// written, the snapshots are left as they are, and the store serves an empty document read-only until an admin
-    /// restores a snapshot or starts empty (<see cref="JsonDocumentStore{TDoc}.RecoverAsync"/>, which moves what couldn't be
+    /// restores a snapshot or starts empty (<see cref="JsonDocumentStore{TDoc}.RecoverAsync(string, bool, System.Threading.CancellationToken)"/>, which moves what couldn't be
     /// read aside as <c>.corrupt-&lt;ts&gt;</c> first), or a readable file is put back and the server restarted.
     /// </summary>
     ReadOnlyDataUnreadable

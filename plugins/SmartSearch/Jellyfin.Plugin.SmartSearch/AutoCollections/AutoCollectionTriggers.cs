@@ -109,13 +109,13 @@ internal sealed class AutoCollectionTriggers : KitBackgroundService
         catch (Exception ex)
         {
             // A saved query's write never fails because of us; the next pass catches up.
-            Logger.LogError(ex, "Auto-collections: the runs for changed saved queries couldn't be asked for.");
+            Logger.LogError(ex, "The runs for changed saved queries couldn't be asked for");
         }
     }
 
     private void Observe(Task task)
         => task.ContinueWith(
-            t => Logger.LogDebug(t.Exception, "An auto-collection run was refused."),
+            t => Logger.LogDebug(t.Exception, "A run of a dynamic collection was refused"),
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);

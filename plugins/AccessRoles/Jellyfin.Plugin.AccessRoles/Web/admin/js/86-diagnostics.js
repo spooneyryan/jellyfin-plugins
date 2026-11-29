@@ -3,7 +3,7 @@
 // the probes read them), then the settings filter's own state, the requests it blocked in the open window and the
 // server-wide rules' times, the rule table against this server, the web client's reports, and the whole document as text. A rule
 // name may be several joined with + (ServerHardening.RuleNames): shown as its rules, and the search finds a rule or the
-// name as it is. Since 0.9.15 also the actions for the users this server doesn't know (Remap by name, Apply deleted-user
+// name as it is. Also the actions for the users this server doesn't know (Remap by name, Apply deleted-user
 // policy) and Run maintenance now.
 
 // The settings locks: on or off and why, and the filter's counts since the start.
@@ -68,8 +68,9 @@ function arSyncRows(sync) {
         ['State', sync.State === 'Active' ? 'Active' : 'Paused: ' + sync.PausedBecause],
         ['Drift policy', sync.DriftPolicy],
         ['Backstop every', sync.ReconcileIntervalMinutes + ' min'],
-        ['Last sync', last ? arDate(last.Utc) + ' (' + last.Trigger + ', ' + last.DurationMs + ' ms)' : 'Not run yet'],
-        ['Last sync wrote', last ? last.Written + ' of ' + last.ManagedUsers + ' managed users, ' + last.Skipped + ' skipped' : ''],
+        ['Last sync', last ? kit.format.dateTime(last.Utc) + ' (' + last.Trigger + ', ' + last.DurationMs + ' ms)' : 'Not run yet'],
+        ['Last sync wrote', last ? last.Written + ' of ' + last.ManagedUsers + ' managed users'
+            + (last.WrittenNotRecorded ? ' (' + last.WrittenNotRecorded + ' not yet recorded in the data file)' : '') + ', ' + last.Skipped + ' skipped' : ''],
         ['Drift', sync.DriftCount],
         ['Releases waiting', sync.PendingReleases],
         ['Renames waiting', sync.PendingRenames],
@@ -77,8 +78,12 @@ function arSyncRows(sync) {
         ['Since the server started', totals.Writes + ' writes, ' + totals.Releases + ' releases, ' + totals.RevertedAfterWrite + ' written again after a revert, ' + totals.Aborted + ' aborted, ' + totals.Errors + ' errors'
             + (totals.UserRuns ? ', ' + totals.UserRuns + ' runs for one user' : '')]
     ];
+    if (last && last.FailedUsers) {
+        rows.splice(5, 0, ['Last sync couldn\'t finish', kit.format.count(last.FailedUsers, 'user') + '; the next run tries again']);
+    }
+
     if (sync.LastError) {
-        rows.push(['Last error', arDate(sync.LastErrorUtc) + ': ' + sync.LastError]);
+        rows.push(['Last error', kit.format.dateTime(sync.LastErrorUtc) + ': ' + sync.LastError]);
     }
 
     return rows;
@@ -157,7 +162,7 @@ function arDiagnosticsTab(ctx) {
     ]);
 
     function renderRules() {
-        arClear(rules);
+        kit.clear(rules);
         const d = last || {};
         const enforcement = d.Enforcement || {};
         const wanted = search.value;
@@ -199,7 +204,7 @@ function arDiagnosticsTab(ctx) {
         const je = table.JellyfinEnhanced || {};
         const plugins = table.PluginActions || {};
         const rows = [
-            ['Checked', arDate(table.CheckedUtc)],
+            ['Checked', kit.format.dateTime(table.CheckedUtc)],
             ['Filter registered', table.FilterRegistered ? 'Yes' : 'No'],
             ['Enforcement active', table.EnforcementActive ? 'Yes' : 'No'],
             ['Rule rows bound', table.Bound + ' of ' + table.WithRules]
@@ -225,7 +230,7 @@ function arDiagnosticsTab(ctx) {
         const snapshot = enforcement.Snapshot || {};
         return [
             ['Filter errors since the start', filter.FilterErrors || 0],
-            ['Last filter error', filter.LastError ? arDate(filter.LastErrorUtc) + ': ' + filter.LastError : 'None'],
+            ['Last filter error', filter.LastError ? kit.format.dateTime(filter.LastErrorUtc) + ': ' + filter.LastError : 'None'],
             ['Degraded', arDegradedRow(enforcement.Degraded) || filter.DegradedBecause || snapshot.DegradedBecause || 'No'],
             ['Lock snapshot', snapshot.Error ? snapshot.Error : (snapshot.ManagedUsers || 0) + ' managed users, ' + (snapshot.LockedUsers || 0) + ' with locks']
         ];
@@ -251,8 +256,13 @@ function arDiagnosticsTab(ctx) {
     function render(d) {
         last = d || {};
         arShow(loading, false);
-        arClear(status);
-        arClear(more);
+        kit.clear(status);
+        kit.clear(more);
+        // A part Diagnostics couldn't read (left out of d) is one "Couldn't be read" row where its rows would be.
+        const failed = ctx.failedParts || {};
+        const or = function (part, label, rows) {
+            return Object.prototype.hasOwnProperty.call(failed, part) ? [[label, arCouldntBeRead(failed[part])]] : rows();
+        };
         const abi = d.Abi || {};
         const store = d.Store || {};
         const records = d.Records || {};
@@ -261,37 +271,58 @@ function arDiagnosticsTab(ctx) {
         status.appendChild(arStatusSection('Plugin', [
             ['Version', d.PluginVersion],
             ['Framework', d.KitVersion],
-            ['Jellyfin', 'Built for ' + abi.Target + ', running on ' + abi.Server + (abi.Active ? '' : ' (inactive)')],
-            ['Enforcement', enforcement.Message || (enforcement.Active ? 'Active' : 'None')],
-            ['Settings locks', arSettingsLocksText(enforcement)],
-            ['Server-wide rules', arServerWideText(enforcement)],
-            ['Locks not enforced yet', arNotEnforcedText(enforcement)]
-        ]));
+            ['Jellyfin', 'Built for ' + abi.Target + ', running on ' + abi.Server + (abi.Active ? '' : ' (inactive)')]
+        ].concat(or('Enforcement', 'Enforcement', function () {
+            return [
+                ['Enforcement', enforcement.Message || (enforcement.Active ? 'Active' : 'None')],
+                ['Settings locks', arSettingsLocksText(enforcement)],
+                ['Server-wide rules', arServerWideText(enforcement)],
+                ['Locks not enforced yet', arNotEnforcedText(enforcement)]
+            ];
+        }))));
         status.appendChild(arStatusSection('Data', [
             ['File', store.File],
-            ['Schema', store.Version + (store.CurrentVersion && store.Version !== store.CurrentVersion ? ' (this build writes ' + store.CurrentVersion + ')' : '')],
-            ['Status', store.Status + (store.ReadOnly ? ', read-only' : '')],
-            ['Last snapshot', arDate(store.LastSnapshotUtc) || 'None yet'],
-            ['Roles', records.Roles],
-            ['Users with roles or overrides', records.Assignments],
-            ['Known libraries', records.KnownLibraries],
-            ['Ledger entries', records.LedgerEntries],
-            ['Library releases waiting for the sync', records.PendingReleases]
-        ]));
-        status.appendChild(arStatusSection('Library sync', arSyncRows(d.LibrarySync)));
-        status.appendChild(arStatusSection('Jellyfin API actions', arManifestRows(d.ActionManifest)));
-        status.appendChild(arStatusSection('Server users', [
-            ['Users', users.Users],
-            ['Administrators (never restricted)', users.Administrators],
-            ['Disabled', users.Disabled],
-            ['Listed through', users.ListedThrough]
-        ]));
-        more.appendChild(arStatusSection('Settings filter', filterRows(enforcement)));
-        more.appendChild(arStatusSection('Rule table', ruleTableRows(d.RuleTable)));
+            ['Schema', arStoreSchema(store)],
+            ['Status', arStoreStatus(store, ', read-only')],
+            ['Last snapshot', kit.format.dateTime(store.LastSnapshotUtc) || 'None yet']
+        ].concat(or('Records', 'Records', function () {
+            return [
+                ['Roles', records.Roles],
+                ['Users with roles or overrides', records.Assignments],
+                ['Known libraries', records.KnownLibraries],
+                ['Ledger entries', records.LedgerEntries],
+                ['Library releases waiting for the sync', records.PendingReleases]
+            ];
+        }))));
+        status.appendChild(arStatusSection('Library sync', or('LibrarySync', 'Problem', function () {
+            return arSyncRows(d.LibrarySync);
+        })));
+        status.appendChild(arStatusSection('Jellyfin API actions', or('ActionManifest', 'Problem', function () {
+            return arManifestRows(d.ActionManifest);
+        })));
+        status.appendChild(arStatusSection('Server users', or('ServerUsers', 'Problem', function () {
+            return [
+                ['Users', users.Users],
+                ['Administrators (never restricted)', users.Administrators],
+                ['Disabled', users.Disabled],
+                ['Listed through', users.ListedThrough]
+            ];
+        })));
+        more.appendChild(arStatusSection('Settings filter', or('Enforcement', 'Problem', function () {
+            return filterRows(enforcement);
+        })));
+        more.appendChild(arStatusSection('Rule table', or('RuleTable', 'Problem', function () {
+            return ruleTableRows(d.RuleTable);
+        })));
         more.appendChild(arStatusSection('Web client', webRows(d)));
         userActions.render(d);
         renderRules();
-        raw.textContent = JSON.stringify(d, null, 2);
+        // The whole answer, the parts it couldn't read included.
+        const whole = Object.assign({}, d);
+        Object.keys(failed).forEach(function (part) {
+            whole[part] = { FailedEntry: true, Error: failed[part] };
+        });
+        raw.textContent = JSON.stringify(whole, null, 2);
     }
 
     function failed() {
@@ -308,8 +339,8 @@ function arDegradedRow(degraded) {
         return null;
     }
 
-    return degraded.Because + ': ' + (degraded.EveryNonAdmin ? 'every non-admin' : arCount((degraded.Users || []).length, 'user'))
-        + (degraded.Source ? ', read from ' + degraded.Source : '') + ', since ' + arDate(degraded.SinceUtc)
+    return degraded.Because + ': ' + (degraded.EveryNonAdmin ? 'every non-admin' : kit.format.count((degraded.Users || []).length, 'user'))
+        + (degraded.Source ? ', read from ' + degraded.Source : '') + ', since ' + kit.format.dateTime(degraded.SinceUtc)
         + (degraded.FromEarlierStart ? ' (an earlier start; the data file is usable now)' : '')
         + (degraded.CanResolve ? '; can be ended on the Overview' : '; ends when a readable copy is put back');
 }
@@ -359,7 +390,7 @@ function arUsersActionDialog(opts) {
             go.disabled = true;
             error.textContent = '';
             again.hidden = true;
-            arClear(result);
+            kit.clear(result);
             return Promise.resolve().then(opts.load).then(function (answer) {
                 shown = answer;
                 result.appendChild(arList(answer.rows));
@@ -412,13 +443,14 @@ function arUserActions(ctx) {
     const canAct = function () {
         return writable && orphans.length > 0;
     };
+    // Off until a status says there is an unknown user and the data can be changed.
     const remap = arButton('Remap by name…', function () {
         arBusy(remap, remapByName, canAct);
-    });
+    }, { disabled: true });
     remap.id = 'AccessRolesRemap';
     const apply = arButton('Apply deleted-user policy…', function () {
         arBusy(apply, applyPolicy, canAct);
-    });
+    }, { disabled: true });
     apply.id = 'AccessRolesApplyPolicy';
     const maintenance = arButton('Run maintenance now', function () {
         arBusy(maintenance, runMaintenance);
@@ -460,9 +492,9 @@ function arUserActions(ctx) {
                     const mapped = (report && report.Mapped) || [];
                     const unmatched = (report && report.Unmatched) || [];
                     const rows = mapped.map(function (m) {
-                        return m.Name + ': id ' + arId(m.OldId) + ' becomes this server\'s ' + m.Name + ' (' + arCount(m.Records || 0, 'record') + ')';
+                        return m.Name + ': id ' + kit.id(m.OldId) + ' becomes this server\'s ' + m.Name + ' (' + kit.format.count(m.Records || 0, 'record') + ')';
                     }).concat(unmatched.map(function (u) {
-                        return (u.Name || 'id ' + arId(u.OldId)) + ': left alone, ' + (AR_REMAP_REASONS[u.Reason] || u.Reason);
+                        return (u.Name || 'id ' + kit.id(u.OldId)) + ': left alone, ' + (AR_REMAP_REASONS[u.Reason] || u.Reason);
                     }));
                     return { rows: rows.length ? rows : ['No unknown user id: nothing to remap.'], ready: mapped.length > 0 && !!report.PlanToken, report: report };
                 });
@@ -471,7 +503,7 @@ function arUserActions(ctx) {
                 return arAdmin.remapUsers({ dryRun: false, ifPlan: report.PlanToken });
             }
         }).then(function (answer) {
-            return answer ? done('Remapped ' + arCount(((answer.Mapped) || []).length, 'user') + ' (' + arCount(answer.MovedRecords || 0, 'record') + ').') : null;
+            return answer ? done('Remapped ' + kit.format.count(((answer.Mapped) || []).length, 'user') + ' (' + kit.format.count(answer.MovedRecords || 0, 'record') + ').') : null;
         });
     }
 
@@ -488,7 +520,7 @@ function arUserActions(ctx) {
             load: function () {
                 return Promise.resolve({
                     rows: orphans.length ? orphans.map(function (o) {
-                        return (o.LastKnownName || 'id ' + arId(o.UserId)) + ': ' + arCount(o.Records || 0, 'record') + (o.Marked ? ', reported deleted ' + arDate(o.MarkedUtc) : '');
+                        return (o.LastKnownName || 'id ' + kit.id(o.UserId)) + ': ' + kit.format.count(o.Records || 0, 'record') + (o.Marked ? ', reported deleted ' + kit.format.dateTime(o.MarkedUtc) : '');
                     }) : ['No unknown user id.'],
                     ready: ids.length > 0,
                     report: ids
@@ -498,7 +530,7 @@ function arUserActions(ctx) {
                 return arAdmin.applyPolicy(userIds);
             }
         }).then(function (answer) {
-            return answer ? done('The records of ' + arCount(((answer.Users) || []).length, 'unknown user') + ' are deleted (' + arCount(answer.Affected || 0, 'record') + ').') : null;
+            return answer ? done('The records of ' + kit.format.count(((answer.Users) || []).length, 'unknown user') + ' are deleted (' + kit.format.count(answer.Affected || 0, 'record') + ').') : null;
         });
     }
 
@@ -515,13 +547,13 @@ function arUserActions(ctx) {
     function render(d) {
         const users = (d && d.Users) || {};
         orphans = users.OrphanUsers || [];
-        arClear(list);
+        kit.clear(list);
         list.appendChild(orphans.length
             ? arList(orphans.map(function (o) {
-                return (o.LastKnownName || 'No name seen') + ' (id ' + arId(o.UserId) + '): ' + arCount(o.Records || 0, 'record') + (o.Marked ? ', reported deleted ' + arDate(o.MarkedUtc) : '');
+                return (o.LastKnownName || 'No name seen') + ' (id ' + kit.id(o.UserId) + '): ' + kit.format.count(o.Records || 0, 'record') + (o.Marked ? ', reported deleted ' + kit.format.dateTime(o.MarkedUtc) : '');
             }))
             : arHint('None: every record belongs to a user of this server.'));
-        writable = !(d && d.Store && d.Store.ReadOnly);
+        writable = !arStoreReadOnly(d);
         remap.disabled = !canAct();
         apply.disabled = !canAct();
     }

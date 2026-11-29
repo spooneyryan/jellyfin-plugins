@@ -211,7 +211,7 @@ internal sealed class LibrarySync : IDisposable
         => PauseReason(configuration, paths, store, confirmed: null, ignoreLibrarySync: true);
 
     // The pause, with the hold a confirmation confirmed lifted (its own hold only: another hold, or a restore in progress,
-    // still pauses; since 1.0.1).
+    // still pauses).
     private static string? PauseReason(PluginConfiguration configuration, AccessRolesPaths paths, AccessRolesStore store, RestoreHold.HoldIdentity? confirmed, bool ignoreLibrarySync = false)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -458,28 +458,51 @@ internal sealed class LibrarySync : IDisposable
 
         var user = plan.User;
         var listed = _catalog.Read();
+        string? dataFileError = null;
         if (decision.Merge is { } merged)
         {
-            if (!_store.Current.Ledger.ContainsKey(user.Id))
+            if (!merged.Same(decision.Posted))
             {
-                var now = Now();
-                var native = _users.Find(user.Id)?.Native ?? user.Native;
-                await _store.UpdateAsync(
-                    d => d.Ledger.ContainsKey(user.Id) ? d : d with { Ledger = new Dictionary<Guid, LedgerEntry>(d.Ledger) { [user.Id] = Capture(decision.Before, native.EnableUserPreferenceAccess, now) } },
-                    cancellationToken,
-                    notify: false).ConfigureAwait(false);
+                _logger.LogInformation(
+                    "Access Roles replaced the library access of user {UserId} that {ActorKind} {ActorUserId} saved with the roles' result: {Posted} → {Written}",
+                    user.Id,
+                    actor.Kind,
+                    actor.UserId,
+                    decision.Posted,
+                    merged);
             }
 
-            if (plan.Kind == SyncActionKind.Write)
+            // The save is made (the core wrote it): what the sync records about it is bookkeeping, and a data file that
+            // can't be saved doesn't lose the audit line.
+            try
             {
-                await RecordLastWriteAsync(user.Id, merged, null, cancellationToken).ConfigureAwait(false);
+                if (!_store.Current.Ledger.ContainsKey(user.Id))
+                {
+                    var now = Now();
+                    var native = _users.Find(user.Id)?.Native ?? user.Native;
+                    await _store.UpdateAsync(
+                        d => d.Ledger.ContainsKey(user.Id) ? d : d with { Ledger = new Dictionary<Guid, LedgerEntry>(d.Ledger) { [user.Id] = Capture(decision.Before, native.EnableUserPreferenceAccess, now) } },
+                        cancellationToken,
+                        notify: false).ConfigureAwait(false);
+                }
+
+                if (plan.Kind == SyncActionKind.Write)
+                {
+                    await RecordLastWriteAsync(user.Id, merged, null, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                NotSaved(ex, "the policy save", user.Id);
+                dataFileError = ex.Message;
+                _status.NotSaved(1, ex.Message, Now());
             }
 
             _writer.RecordAdminSave(user.Id, merged, decision.Before);
         }
 
         var outcome = decision.Merge is { } written && !written.Same(decision.Before) ? PolicyWriteOutcome.Written : PolicyWriteOutcome.Unchanged;
-        var done = plan with { Outcome = decision.Merge is null ? null : outcome };
+        var done = plan with { Outcome = decision.Merge is null ? null : outcome, DataFileError = dataFileError };
         AuditRecord line;
         if (plan.Kind == SyncActionKind.Write && decision.Edited)
         {
@@ -515,7 +538,7 @@ internal sealed class LibrarySync : IDisposable
             _status.Hook(LibrarySyncStatus.ManualEditsOverridden);
         }
 
-        await _audit.AppendAsync([line], cancellationToken).ConfigureAwait(false);
+        await _audit.AppendAsync([line], CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -593,9 +616,13 @@ internal sealed class LibrarySync : IDisposable
 
             if (planned.Plan is not { } plan)
             {
+                // Only bookkeeping: a save that fails is logged and shown in Diagnostics, and the sign-in isn't refused for it.
                 foreach (var (synced, fields) in planned.InSync)
                 {
-                    await RecordLastWriteAsync(synced.Id, fields, synced, CancellationToken.None).ConfigureAwait(false);
+                    if (await TryRecordLastWriteAsync(synced.Id, fields, synced).ConfigureAwait(false) is { } error)
+                    {
+                        _status.NotSaved(1, error, Now());
+                    }
                 }
 
                 return new UserCorrection(true, null);
@@ -1051,7 +1078,7 @@ internal sealed class LibrarySync : IDisposable
         // written at the first look, so a restart keeps it; a real run with confirmRestore=true lifts it, once a dry run was
         // made while held ("until the admin has seen the sync dry run"), and only once the run's
         // plan is the one the admin confirmed (ifPlan): until then the run is planned as it would be with
-        // the hold lifted, and a refused confirmation leaves it held. The confirmation is of one hold (since 1.0.1):
+        // the hold lifted, and a refused confirmation leaves it held. The confirmation is of one hold:
         // the one there was when its dry run was found seen, read before and after, so a restore that
         // began meanwhile (whose Begin forgets the dry run before it writes its hold) is never confirmed by it.
         RestoreHold.Ensure(_paths, _store, started, _logger);
@@ -1176,23 +1203,26 @@ internal sealed class LibrarySync : IDisposable
                 lifecycle = applied!;
                 plan = checkedPlan!;
                 ForgetRemoved(removed);
-                if (Release(releasing) == RestoreHold.ReleaseOutcome.AnotherHold)
+
+                // The lifecycle is saved: its lines are written whatever happens next (a cancelled request, a hold file
+                // that can't be deleted), since the next run finds it applied and has nothing to audit.
+                if (lifecycle.Events.Count > 0)
+                {
+                    await _audit.AppendAsync([.. lifecycle.Events.Select(e => LibrarySyncAudit.Library(request.Actor, e))], CancellationToken.None).ConfigureAwait(false);
+                }
+
+                if (Release(releasing, request.Actor) == RestoreHold.ReleaseOutcome.AnotherHold)
                 {
                     // A restore began after the plan was checked under the writer: its hold stays (its save comes after
                     // this run's), and the run writes the plan that was confirmed, of the data stored before it.
                     _logger.LogWarning("A restore began while Access Roles' library sync was being confirmed: the confirmed plan is written, and the new restore's hold stays until its own dry run is confirmed");
-                }
-
-                if (lifecycle.Events.Count > 0)
-                {
-                    await _audit.AppendAsync([.. lifecycle.Events.Select(e => LibrarySyncAudit.Library(request.Actor, e))], cancellationToken).ConfigureAwait(false);
                 }
             }
         }
         else
         {
             // Paused for another reason too (no plan to confirm), or a dry run: the hold goes as before, nothing else.
-            if (Release(releasing) == RestoreHold.ReleaseOutcome.AnotherHold)
+            if (Release(releasing, request.Actor) == RestoreHold.ReleaseOutcome.AnotherHold)
             {
                 throw AnotherHold();
             }
@@ -1207,7 +1237,7 @@ internal sealed class LibrarySync : IDisposable
             _lastPause = pause;
             if (pause is not null || previous is not "(not run yet)")
             {
-                await _audit.AppendAsync([LibrarySyncAudit.Pause(request.Actor, pause, previous is "(not run yet)" ? null : previous)], cancellationToken).ConfigureAwait(false);
+                await _audit.AppendAsync([LibrarySyncAudit.Pause(request.Actor, pause, previous is "(not run yet)" ? null : previous)], CancellationToken.None).ConfigureAwait(false);
                 if (pause is null)
                 {
                     _logger.LogInformation("Access Roles' library sync writes again");
@@ -1247,44 +1277,81 @@ internal sealed class LibrarySync : IDisposable
         if (confirming.Count > 0)
         {
             await _store.UpdateAsync(d => d with { Assignments = [.. d.Assignments.Select(a => confirming.Contains(a.UserId) && a.ConfirmedNoFullAdminUtc is null ? a with { ConfirmedNoFullAdminUtc = started } : a)] }, cancellationToken, notify: false).ConfigureAwait(false);
+            _logger.LogWarning(
+                "{ActorKind} {ActorUserId} confirmed a library sync that leaves {Count} administrators without access to every library",
+                request.Actor.Kind,
+                request.Actor.UserId,
+                confirming.Count);
+            await _audit.AppendAsync(
+                [new AuditRecord(request.Actor, AuditActions.LockoutGuardConfirmed, null, null, null, new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["Reason"] = "Sync",
+                    ["Users"] = AccessRolesAuditDetails.Ids(confirming)
+                })],
+                CancellationToken.None).ConfigureAwait(false);
         }
 
         // Once the run writes, what it wrote is recorded and audited even when its request is cancelled (an aborted POST
-        // Sync, a shutdown): it stops between users, and finishes its bookkeeping.
+        // Sync, a shutdown): it stops between users, and finishes its bookkeeping. A failure for one user (the data file
+        // can't be saved, say) is that user's result, and the run goes on with the next.
         var results = new List<SyncUserResult>();
+        var failed = new Dictionary<Guid, string>();
         var cancelled = false;
-        foreach (var action in plan)
+        try
         {
-            if (cancellationToken.IsCancellationRequested)
+            foreach (var action in plan)
             {
-                cancelled = true;
-                break;
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    cancelled = true;
+                    break;
+                }
+
+                try
+                {
+                    var result = await ExecuteAsync(action, cancellationToken).ConfigureAwait(false);
+                    results.Add(result);
+                    if (result.DataFileError is { } error)
+                    {
+                        failed[action.User.Id] = error;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    cancelled = true;
+                    break;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Not a data-file save (those are caught where they happen, so a write that was made is audited as
+                    // made): the policy writer threw, so the run can't say what was written. The next run plans from what
+                    // is enforced.
+                    _logger.LogError(ex, "Access Roles' library sync ({Trigger}) failed for user {UserId}; it goes on with the next user, and the next run tries again", request.Trigger, action.User.Id);
+                    results.Add(Failed(action));
+                    failed[action.User.Id] = ex.Message;
+                }
             }
 
-            try
+            // Users already in sync whose last write isn't recorded as their access (an admin set it by hand, or the access
+            // was right before the first write): recorded, so a later edit is seen as drift.
+            cancelled |= cancellationToken.IsCancellationRequested;
+            if (!cancelled)
             {
-                results.Add(await ExecuteAsync(action, cancellationToken).ConfigureAwait(false));
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                cancelled = true;
-                break;
+                foreach (var (user, fields) in inSync)
+                {
+                    _reported.TryRemove(user.Id, out _);
+                    if (await TryRecordLastWriteAsync(user.Id, fields, user).ConfigureAwait(false) is { } error)
+                    {
+                        failed[user.Id] = error;
+                    }
+                }
             }
         }
-
-        // Users already in sync whose last write isn't recorded as their access (an admin set it by hand, or the access was
-        // right before the first write): recorded, so a later edit is seen as drift.
-        cancelled |= cancellationToken.IsCancellationRequested;
-        if (!cancelled)
+        finally
         {
-            foreach (var (user, fields) in inSync)
-            {
-                _reported.TryRemove(user.Id, out _);
-                await RecordLastWriteAsync(user.Id, fields, user, CancellationToken.None).ConfigureAwait(false);
-            }
+            await AuditAsync(request, results, listed, CancellationToken.None).ConfigureAwait(false);
         }
 
-        await AuditAsync(request, results, listed, CancellationToken.None).ConfigureAwait(false);
         if (cancelled)
         {
             _logger.LogInformation("Access Roles' library sync ({Trigger}) was cancelled after {Done} of {Planned} users; what it wrote is audited", request.Trigger, results.Count, plan.Count);
@@ -1298,7 +1365,17 @@ internal sealed class LibrarySync : IDisposable
             _reported.TryRemove(id, out _);
         }
 
-        var finished = report with { Users = results, Duration = Now() - started };
+        var finished = report with { Users = results, Duration = Now() - started, FailedUsers = failed.Count, LastFailure = failed.Count > 0 ? failed.Values.Last() : null };
+        if (failed.Count > 0)
+        {
+            // Once per run: the store logged each failed save with its exception, and each user's own line is at Debug.
+            _logger.LogError(
+                "Access Roles' library sync ({Trigger}) couldn't finish for {Users} users (a data-file save or a write failed); the next run tries again. The last error: {Error}",
+                request.Trigger,
+                failed.Count,
+                finished.LastFailure);
+        }
+
         if (_writer.FailedSaves.Count > 0 || results.Any(r => r.Kind == SyncActionKind.Skip && r.Reason is SyncReasons.WriteAborted or SyncReasons.LockTimeout or SyncReasons.WriteFailed or SyncReasons.NativeChanged or SyncReasons.ConcurrentSave))
         {
             RetryWanted?.Invoke(this, EventArgs.Empty);
@@ -1340,21 +1417,32 @@ internal sealed class LibrarySync : IDisposable
         {
             case SyncActionKind.Write:
             {
-                // The ledger keeps the user's original access before the plugin's first write.
+                // The ledger keeps the user's original access before the plugin's first write: without it nothing is written,
+                // since Restore would have nothing to put back.
                 if (!_store.Current.Ledger.ContainsKey(user.Id))
                 {
                     var now = Now();
-                    await _store.UpdateAsync(
-                        d => d.Ledger.ContainsKey(user.Id) ? d : d with { Ledger = new Dictionary<Guid, LedgerEntry>(d.Ledger) { [user.Id] = Capture(action.Native, user.Native.EnableUserPreferenceAccess, now) } },
-                        cancellationToken,
-                        notify: false).ConfigureAwait(false);
+                    try
+                    {
+                        await _store.UpdateAsync(
+                            d => d.Ledger.ContainsKey(user.Id) ? d : d with { Ledger = new Dictionary<Guid, LedgerEntry>(d.Ledger) { [user.Id] = Capture(action.Native, user.Native.EnableUserPreferenceAccess, now) } },
+                            cancellationToken,
+                            notify: false).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        NotSaved(ex, "the original library access", user.Id);
+                        return FailedBeforeWrite(action, ex.Message);
+                    }
                 }
 
                 var write = await _writer.WriteAsync(user.Id, action.Target!, cancellationToken, force: action.Force, expected: action.Native, lockTimeout: lockTimeout).ConfigureAwait(false);
                 if (write.Outcome is PolicyWriteOutcome.Written or PolicyWriteOutcome.Unchanged)
                 {
-                    await RecordLastWriteAsync(user.Id, action.Target!, null, CancellationToken.None).ConfigureAwait(false);
-                    return action with { Outcome = write.Outcome, Differences = write.Differences, Write = write };
+                    var done = action with { Outcome = write.Outcome, Differences = write.Differences, Write = write };
+                    return await TryRecordLastWriteAsync(user.Id, action.Target!, null).ConfigureAwait(false) is { } error
+                        ? done with { DataFileError = error }
+                        : done;
                 }
 
                 return Skipped(action, write);
@@ -1374,24 +1462,26 @@ internal sealed class LibrarySync : IDisposable
                 var write = await _writer.WriteAsync(user.Id, action.Target!, cancellationToken, force: action.Force, expected: action.Native).ConfigureAwait(false);
                 if (write.Outcome is PolicyWriteOutcome.Written or PolicyWriteOutcome.Unchanged)
                 {
-                    await _store.UpdateAsync(d => DropRelease(d, user.Id, action.Effective?.PendingRelease), CancellationToken.None, notify: false).ConfigureAwait(false);
-                    return action with { Outcome = write.Outcome, Differences = write.Differences, Write = write };
+                    // A release whose drop can't be saved stays in the ledger; the next run finds it applied and drops it then.
+                    var done = action with { Outcome = write.Outcome, Differences = write.Differences, Write = write };
+                    return await TryDropReleaseAsync(action, CancellationToken.None).ConfigureAwait(false) is { } error ? done with { DataFileError = error } : done;
                 }
 
                 if (write.NativeChanged)
                 {
                     // The baseline no longer holds under the user's lock: an admin edited the unmanaged user since the run read
                     // them, so the release is dropped without a write (Storage/LedgerRelease's contract).
-                    await _store.UpdateAsync(d => DropRelease(d, user.Id, action.Effective?.PendingRelease), CancellationToken.None, notify: false).ConfigureAwait(false);
-                    return action with { Kind = SyncActionKind.DropRelease, Reason = SyncReasons.BaselineChanged, Outcome = write.Outcome, Write = write };
+                    var dropped = action with { Kind = SyncActionKind.DropRelease, Reason = SyncReasons.BaselineChanged, Outcome = write.Outcome, Write = write };
+                    return await TryDropReleaseAsync(action, CancellationToken.None).ConfigureAwait(false) is { } error ? dropped with { DataFileError = error } : dropped;
                 }
 
                 return Skipped(action, write);
             }
 
             case SyncActionKind.DropRelease:
-                await _store.UpdateAsync(d => DropRelease(d, user.Id, action.Effective?.PendingRelease), cancellationToken, notify: false).ConfigureAwait(false);
-                return action;
+                return await TryDropReleaseAsync(action, cancellationToken).ConfigureAwait(false) is { } dropError
+                    ? FailedBeforeWrite(action, dropError)
+                    : action;
 
             default:
                 return action;
@@ -1400,6 +1490,63 @@ internal sealed class LibrarySync : IDisposable
 
     private static SyncUserResult Skipped(SyncUserResult action, PolicyWriteResult write)
         => action with { Kind = SyncActionKind.Skip, Reason = SkipReason(write), Outcome = write.Outcome, Differences = write.Differences, Write = write };
+
+    // A user whose data-file save failed before anything was written for them (the ledger's capture before a write, which
+    // Restore needs, or a pending release's drop): a failed write, which the next run tries again, with the error for the
+    // audit line.
+    private static SyncUserResult FailedBeforeWrite(SyncUserResult action, string error)
+        => action with { Kind = SyncActionKind.Skip, Reason = SyncReasons.WriteFailed, Outcome = null, DataFileError = error };
+
+    // A user for whom the policy writer threw: the run can't say what was written, so the line says only that the write
+    // failed (the server log has the exception); the next run tries again from what is enforced.
+    private static SyncUserResult Failed(SyncUserResult action)
+        => action with { Kind = SyncActionKind.Skip, Reason = SyncReasons.WriteFailed, Outcome = null };
+
+    // The ledger's last write after a write (or for a user found in sync). A save that fails is logged and its error
+    // returned, never thrown, so the run's other users and its audit lines aren't lost; the next run records it.
+    private async Task<string?> TryRecordLastWriteAsync(Guid userId, LibraryFields fields, ServerUser? capture)
+    {
+        try
+        {
+            await RecordLastWriteAsync(userId, fields, capture, CancellationToken.None).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            NotSaved(ex, "the library access last written", userId);
+            return ex.Message;
+        }
+    }
+
+    // Drops a user's pending release from the ledger. A save that fails is logged and its error returned.
+    private async Task<string?> TryDropReleaseAsync(SyncUserResult action, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _store.UpdateAsync(d => DropRelease(d, action.User.Id, action.Effective?.PendingRelease), cancellationToken, notify: false).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            NotSaved(ex, "the drop of the pending release", action.User.Id);
+            return ex.Message;
+        }
+    }
+
+    // A data-file save that failed for one user. The store has already logged a failed save (a PluginException) at Error
+    // with its exception, and a run logs one Error with the count, so the user's own line is at Debug. Anything else
+    // reached no log yet and is logged here, with its exception.
+    private void NotSaved(Exception ex, string what, Guid userId)
+    {
+        if (ex is PluginException)
+        {
+            _logger.LogDebug("Access Roles couldn't save {What} of user {UserId} in its data file; the next run tries again: {Error}", what, userId, ex.Message);
+        }
+        else
+        {
+            _logger.LogError(ex, "Access Roles couldn't save {What} of user {UserId} in its data file; the next run tries again", what, userId);
+        }
+    }
 
     private async Task AuditAsync(SyncRequest request, IReadOnlyList<SyncUserResult> results, LibraryCatalog catalog, CancellationToken cancellationToken)
     {
@@ -1506,26 +1653,39 @@ internal sealed class LibrarySync : IDisposable
     }
 
     // The restore hold lifted, once the run may go on (its confirmed plan checked): what was lifted.
-    private RestoreHold.ReleaseOutcome Release(RestoreHold.HoldIdentity? releasing)
+    private RestoreHold.ReleaseOutcome Release(RestoreHold.HoldIdentity? releasing, AuditActor actor)
     {
         if (releasing is null)
         {
             return RestoreHold.ReleaseOutcome.NotHeld;
         }
 
-        // Only the hold confirmed (since 1.0.1): another one a restore wrote since stays.
-        var outcome = RestoreHold.Release(_paths, _store, releasing);
+        // Only the hold confirmed: another one a restore wrote since stays.
+        RestoreHold.ReleaseOutcome outcome;
+        try
+        {
+            outcome = RestoreHold.Release(_paths, _store, releasing);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Access Roles couldn't delete the library sync's hold file {File}, so the sync stays held", _paths.RestoreHoldFile);
+            throw new PluginException(
+                PluginErrorKind.Unavailable,
+                "The library sync's hold file couldn't be deleted, so the sync stays held. Check that Jellyfin can change the files in its data folder, then confirm again. The server log has the details.",
+                ex);
+        }
+
         if (outcome == RestoreHold.ReleaseOutcome.Released)
         {
             // The confirmation is audited (LibrarySyncResumed, the admin as actor) even when no run saw the hold before.
             _lastPause = SyncReasons.StoreRestored;
-            _logger.LogInformation("An admin confirmed Access Roles' library sync after its data file was restored from a snapshot");
+            _logger.LogInformation("{ActorKind} {ActorUserId} confirmed Access Roles' library sync after its data file was restored from a snapshot", actor.Kind, actor.UserId);
         }
 
         return outcome;
     }
 
-    // The confirmation's answer when the hold it confirmed isn't the one there now (since 1.0.1).
+    // The confirmation's answer when the hold it confirmed isn't the one there now.
     private static AccessRolesException AnotherHold() => new(
         PluginErrorKind.Conflict,
         AccessRolesException.DryRunRequired,

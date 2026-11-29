@@ -17,7 +17,7 @@ public sealed class AccessRolesSettingsDto
     /// <summary>Gets or sets a value indicating whether browsers report problems with the web client's anchors.</summary>
     public bool? ReportWebAnchorProblems { get; set; }
 
-    /// <summary>Gets or sets how many daily snapshots of the data file are kept: 0 to 100.</summary>
+    /// <summary>Gets or sets how many daily snapshots of the data file are kept: 0 to 365.</summary>
     public int? SnapshotsToKeep { get; set; }
 
     /// <summary>Gets or sets a value indicating whether anything is enforced (the master switch): off, nothing is, and the library sync writes nothing.</summary>
@@ -33,8 +33,8 @@ public sealed class AccessRolesSettingsDto
     public string? DriftPolicy { get; set; }
 
     /// <summary>
-    /// Gets or sets the library leak hardening for non-admins: <c>Off</c> or <c>Standard</c>; a stored <c>Strict</c> (1.1)
-    /// is answered as it is and applies as <c>Standard</c>, and can't be set.
+    /// Gets or sets the library leak hardening for non-admins: <c>Off</c> or <c>Standard</c>; a stored <c>Strict</c>
+    /// (a mode that isn't built yet) is answered as it is and applies as <c>Standard</c>, and can't be set.
     /// </summary>
     public string? LibraryHardening { get; set; }
 
@@ -56,7 +56,7 @@ public sealed class AccessRolesSettingsDto
 
     /// <summary>
     /// Gets or sets a value indicating whether a managed non-admin whose roles lock Profile, Display (account), Home, Playback
-    /// and Subtitles also gets native <c>EnableUserPreferenceAccess=false</c> (since 0.9.13). Off by
+    /// and Subtitles also gets native <c>EnableUserPreferenceAccess=false</c>. Off by
     /// default.
     /// </summary>
     public bool? MirrorPreferenceLockToPolicy { get; set; }

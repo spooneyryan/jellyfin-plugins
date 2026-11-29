@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// The warning that a clip folder lies in a Movies or TV library (since Bookmarks 1.2.1; clips should never go in one):
+/// The warning that a clip folder lies in a Movies or TV library (clips should never go in one):
 /// Jellyfin takes the clips there for the films or episodes they come from and shows them as duplicates. The settings page
 /// asks as the admin types (<see cref="Check"/>, <c>POST /Bookmarks/Admin/ClipFolder/Check</c>), and Diagnostics'
 /// <c>ClipStorage</c> warns of the saved folder (<see cref="AddTo"/>, code <see cref="WarningCode"/>).
@@ -24,6 +24,12 @@ internal sealed class ClipFolderInLibrary
 {
     /// <summary>The warning's code, in Diagnostics' <c>ClipStorage.Warnings</c> and the check's <c>Warnings</c>.</summary>
     public const string WarningCode = "InVideoLibrary";
+
+    /// <summary>The check's warning code for a folder that isn't a full path (<see cref="ClipRootPaths.IsFullPath"/>).</summary>
+    public const string NotAFullPathCode = "NotAFullPath";
+
+    /// <summary>The check's warning for a folder that isn't a full path.</summary>
+    public const string NotAFullPathMessage = "Give the folder's full path, such as D:\\Clips on Windows or /media/clips on Linux. Clips can't be made until it is one.";
 
     private readonly ClipLibraryLocations _locations;
     private readonly LibraryAccess _libraries;
@@ -86,7 +92,9 @@ internal sealed class ClipFolderInLibrary
 
     /// <summary>
     /// Checks a clip folder as the admin types it: <c>{Path, Valid, Warnings}</c>, the folder normalised (the default one for
-    /// an empty field), whether it is a folder path, and the warning when it lies in a Movies or TV library.
+    /// an empty field), whether it is a full folder path (otherwise <c>Valid: false</c> with the warning
+    /// <see cref="NotAFullPathCode"/>: clips are refused with such a folder), and the warning when it lies in a Movies or TV
+    /// library.
     /// </summary>
     /// <param name="path">The field's value.</param>
     /// <param name="adminId">The admin who asks, for the library's name.</param>
@@ -96,10 +104,11 @@ internal sealed class ClipFolderInLibrary
         var typed = string.IsNullOrWhiteSpace(path) ? _paths.DefaultClipsDirectory : path.Trim();
         var warnings = new List<IDictionary<string, object?>>();
         var result = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Warnings"] = warnings };
-        if (!ClipRootPaths.TryNormalize(typed, out var folder))
+        if (!ClipRootPaths.IsFullPath(typed) || !ClipRootPaths.TryNormalize(typed, out var folder))
         {
             result["Path"] = null;
             result["Valid"] = false;
+            warnings.Add(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Code"] = NotAFullPathCode, ["Message"] = NotAFullPathMessage });
             return result;
         }
 

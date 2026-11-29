@@ -23,9 +23,9 @@ namespace Jellyfin.Plugin.UserRatings.Lifecycle;
 /// <para>The log holds ids, reason codes and counts, never a review's text, and every writable connection has
 /// <c>secure_delete</c>, so a deleted row's bytes are overwritten.</para>
 /// <para>Every row is aged alike, whatever its action, but for the rows a restore reads: they stay while a kept snapshot is
-/// older than them. A moderator's <c>RemoveText</c> and <c>RemoveEntry</c> (since 0.3.21): a restore of that snapshot
-/// removes the review again from its row; once it was gone, the restore brought the moderated text back if the member had
-/// written again. And since 0.3.22 every
+/// older than them. A moderator's <c>RemoveText</c> and <c>RemoveEntry</c>: a restore of that snapshot
+/// removes the review again from its row (without the row, the restore would bring the moderated text back if the member
+/// had written again). And every
 /// <c>ImportEnvelope</c> (a Replace of another server's export tells the restore the log before it is the file's, and an
 /// import of this server's own export that its ledger rows are this server's) and <c>StartEmpty</c> (the restore says
 /// deletions made before it may be back). When the snapshots can't be listed, every such row stays that run.

@@ -73,7 +73,7 @@
     },
     {
       "name": "1a. the dialog: its title, Source and Destinations of the card's item, the preview-only note, no Move button",
-      "eval": "({ title: __lmm.dialog().querySelector('.formDialogHeader h3').textContent, item: __lmm.text('.jflm-move-item-title'), note: __lmm.text('.jflm-move-preview-only'), noteShown: !__lmm.q('.jflm-move-preview-only').classList.contains('hide'), lead: __lmm.notice().lead, runHidden: __lmm.q('.jflm-move-run').classList.contains('hide'), source: __lmm.log('/LibraryMaintenance/Move/Source').slice(-1)[0].query.itemId, destinations: __lmm.log('/LibraryMaintenance/Move/Destinations').slice(-1)[0].query.itemId, plans: __lmm.log('/LibraryMaintenance/Move/Plan').length, focus: document.activeElement && document.activeElement.className })",
+      "eval": "({ title: __lmm.dialog().querySelector('.formDialogHeader h3').textContent, item: __lmm.text('.jflm-move-item-title'), note: __lmm.text('.jflm-move-preview-only'), noteShown: !__lmm.q('.jflm-move-preview-only').classList.contains('hide'), lead: __lmm.notice().lead, runHidden: !__lmm.q('.jflm-move-run'), source: __lmm.log('/LibraryMaintenance/Move/Source').slice(-1)[0].query.itemId, destinations: __lmm.log('/LibraryMaintenance/Move/Destinations').slice(-1)[0].query.itemId, plans: __lmm.log('/LibraryMaintenance/Move/Plan').length, focus: document.activeElement && document.activeElement.className })",
       "save": "dialogA",
       "full": true
     },
@@ -297,7 +297,7 @@
       "sleep": 300
     },
     {
-      "name": "7. the bulk menu: no entry of ours (one item at a time in this version)",
+      "name": "7. the bulk menu: no entry of ours (Move takes one item at a time)",
       "eval": "({ rows: __lmm.rows(), ours: __lmm.ours() })",
       "full": true
     },

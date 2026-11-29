@@ -21,7 +21,8 @@ internal enum TextComparison
 /// </summary>
 /// <remarks>
 /// Empty means null, empty or white space. <c>Matches</c> runs the pattern (NonBacktracking, ignoring case, 250 ms
-/// timeout) on the text as stored, not folded; a timeout is not swallowed, so the engine can report it.
+/// timeout) on the text as stored, not folded; a timeout is not swallowed: the engine answers it as a Timeout refusal.
+/// Not reachable yet (<c>QueryOperators.Dormant</c>).
 /// </remarks>
 internal sealed class TextEvaluator : IRowEvaluator
 {

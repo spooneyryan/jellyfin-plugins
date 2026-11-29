@@ -18,7 +18,7 @@ namespace Jellyfin.Plugin.UserRatings.Tests.Storage;
 /// <summary>
 /// The SQLite tests on <c>userratings.db</c> through the kit's runner: the migrations from 0 to 3 with every
 /// table and index (M002 adds <c>Ratings.AttachedUtc</c>, and a version 1 database upgrades with its rows kept;
-/// M003 vacuums the file once, since 0.3.14), read-only for a newer schema, the CHECK constraints, a test migration that rebuilds
+/// M003 vacuums the file once), read-only for a newer schema, the CHECK constraints, a test migration that rebuilds
 /// <c>Ratings</c> with the kit's FK-safe procedure (and the control that shows the cascade it prevents), WAL readers during
 /// a write, the two snapshot classes, damage found by a snapshot, by <c>quick_check</c> and by a query, the corruption
 /// restore with a hot WAL, and the loose timing of the summary query on 50,000 rows.
@@ -415,7 +415,7 @@ public sealed class RatingsSchemaTests : IDisposable
         Assert.Equal(["userratings-20261020-032000.db", "userratings-20261021-032000.db"], snapshots.Where(s => s.Kind == SnapshotKind.Daily).Select(s => s.Name).Order(StringComparer.Ordinal));
         Assert.All(snapshots, s => Assert.Equal(RatingsSchema.CurrentVersion, s.SchemaVersion));
 
-        // The pre-op class keeps every one of the last 7 days (since 0.3.13) and, since 0.3.14, none older,
+        // The pre-op class keeps every one of the last 7 days and none older,
         // not even the newest five: a new one deletes them, and so does the daily snapshot.
         Assert.Equal(6, snapshots.Count(s => s.Kind == SnapshotKind.PreOp));
         _fx.Clock.Advance(TimeSpan.FromDays(8));

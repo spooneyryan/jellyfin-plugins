@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
-/// <summary>An auto-collection's safeguards against removing many members at once.</summary>
+/// <summary>A dynamic collection's safeguards against removing many members at once.</summary>
 public sealed class SmartSearchAutoCollectionSafetyDto
 {
     /// <summary>Gets or sets a value indicating whether a run may empty the collection without a review.</summary>

@@ -13,7 +13,8 @@ namespace Jellyfin.Plugin.TagCloud.Index;
 /// <remarks>
 /// Words are keyed by their trimmed text in lower case, so "Horror" and "horror" are one word (as
 /// <c>StringComparer.OrdinalIgnoreCase</c> compares them); the word shows the casing most of its titles use. A removed title
-/// keeps its ordinal as a gap until the next full build, so ordinals never move under a cached visibility mask.
+/// keeps its ordinal as a gap, and a new one takes the next ordinal; ordinals are renumbered only by a full build, so a
+/// patch is cheap.
 /// </remarks>
 internal sealed class IndexState
 {

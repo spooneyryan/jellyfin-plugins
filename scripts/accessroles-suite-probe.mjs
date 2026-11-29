@@ -36,6 +36,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -44,7 +45,7 @@ const PREFIX = 'Suite probe ';
 const PROBE_USER = 'suiteprobe-';
 // The suite plugins next to Access Roles. The optional one's part runs only when it is installed (main() decides).
 const OPTIONAL = 'Tag Cloud';
-let SUITE = ['Bookmarks', OPTIONAL, 'Library Maintenance'];
+let SUITE = ['Bookmarks And Clips', OPTIONAL, 'Library Maintenance'];
 let optional = true;
 const skipped = [];
 // "A, B and C" (or "A, B or C"), and a count in words, for the checks' names.
@@ -86,7 +87,7 @@ const baseUrl = (state.BaseUrl || '').replace(/\/+$/, '');
 const credentials = readJson(path.join(sandboxRoot, 'credentials.json')).users || {};
 if (!credentials.admin || !credentials.admin.token) throw new Error('no admin in credentials.json; run Initialize-Sandbox.ps1');
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid') };
 
@@ -143,7 +144,7 @@ function request(method, p, user = 'admin', body = null) {
 
 async function step(label, method, p, body = null, user = 'admin') {
     const r = await request(method, p, user, body);
-    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<${user === 'admin' ? 'admin' : user === null ? 'none' : 'user'}>"${body !== null ? ` -d '${(typeof body === 'string' ? body : JSON.stringify(body)).slice(0, 300)}'` : ''}`, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<${user === 'admin' ? 'admin' : user === null ? 'none' : 'user'}>"${body !== null ? ` -d '${(typeof body === 'string' ? body : JSON.stringify(body)).slice(0, 300)}'` : ''}`, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 

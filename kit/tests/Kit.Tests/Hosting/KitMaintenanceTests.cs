@@ -55,6 +55,13 @@ public sealed class KitMaintenanceTests
         Assert.Equal(1, run["Failed"]);
         Assert.Equal(new[] { 25.0, 50.0, 75.0, 100.0, 100.0 }, progress);
         Assert.Single(_logger.At(LogLevel.Error));
+        var summary = Assert.Single(_logger.At(LogLevel.Information));
+        Assert.StartsWith("Maintenance finished: 4 steps in ", summary.Message, StringComparison.Ordinal);
+        Assert.EndsWith(", 1 failed: Users", summary.Message, StringComparison.Ordinal);
+        var perStep = _logger.At(LogLevel.Debug).Where(e => e.Message.StartsWith("Maintenance step ", StringComparison.Ordinal)).Select(e => e.Message).ToList();
+        Assert.Equal(4, perStep.Count);
+        Assert.StartsWith("Maintenance step Snapshots: Done in ", perStep[0], StringComparison.Ordinal);
+        Assert.StartsWith("Maintenance step Users: Failed in ", perStep[2], StringComparison.Ordinal);
         Assert.Equal(1L, maintenance.Describe()["Runs"]);
         Assert.Same(run, maintenance.Describe()["LastRun"]);
     }
@@ -71,6 +78,8 @@ public sealed class KitMaintenanceTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => maintenance.RunAsync(null, cancel.Token));
 
         Assert.Equal(new[] { "First" }, ran);
+        var line = Assert.Single(_logger.At(LogLevel.Information));
+        Assert.Equal("Maintenance cancelled after 1 of 2 steps", line.Message);
     }
 
     [Fact]

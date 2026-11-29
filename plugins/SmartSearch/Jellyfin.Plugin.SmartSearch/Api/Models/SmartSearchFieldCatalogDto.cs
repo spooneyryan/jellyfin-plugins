@@ -31,7 +31,7 @@ public sealed class SmartSearchFieldCatalogDto
     public bool AllowQuerySharing { get; set; }
 
     /// <summary>
-    /// Gets or sets what the caller may do with auto-collections: given by <c>GET /SmartSearch/Fields</c> for the signed-in
+    /// Gets or sets what the caller may do with dynamic collections: given by <c>GET /SmartSearch/Fields</c> for the signed-in
     /// user, left out of the catalogue itself.
     /// </summary>
     public SmartSearchAutoCollectionAccessDto? AutoCollections { get; set; }

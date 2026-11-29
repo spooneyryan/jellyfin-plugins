@@ -6,7 +6,7 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Move;
 /// <summary>
 /// A movie's title with its year, as Move's texts and the wrap folder's name show it: <c>Title (Year)</c>, the year once.
 /// Jellyfin keeps the year in the name of a movie whose folder or file name it didn't parse ("Folder Movie (2008)" with
-/// the year 2008), which used to read "Folder Movie (2008) (2008)"; the dialog's own title has the same rule.
+/// the year 2008), which must not read "Folder Movie (2008) (2008)"; the dialog's own title has the same rule.
 /// </summary>
 internal static class MoveTitle
 {

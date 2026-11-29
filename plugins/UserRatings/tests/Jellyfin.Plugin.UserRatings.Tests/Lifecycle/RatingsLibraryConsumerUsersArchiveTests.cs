@@ -19,7 +19,7 @@ using Xunit;
 namespace Jellyfin.Plugin.UserRatings.Tests.Lifecycle;
 
 /// <summary>
-/// The fixes to the users' lifecycle (0.3.13.0), on the same fixture, from their repro tests (some are
+/// The fixes to the users' lifecycle, on the same fixture, from their repro tests (some are
 /// with the archive's and the merged versions' tests). The users' lifecycle takes
 /// the archive too: <c>Delete</c> leaves no archived review text and tombstones the archived ids, <c>Anonymize</c> and
 /// <i>Remap by name</i> re-key the archived ratings so they come back as the former member's or the new id's, and the counts

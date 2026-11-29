@@ -1,10 +1,10 @@
-// The note on an auto-collection's details page: "Updates automatically from a saved search · updated 5 minutes ago",
+// The note on a dynamic collection's details page: "Updates automatically from a saved search · updated 5 minutes ago",
 // right above the collection's item list (Web/anchors.json collectionNoteBefore, 10-selectors.js). Every user who can open the
-// collection sees it; a user who manages collections also gets Edit (the Auto-collections tab's editor, while the page
+// collection sees it; a user who manages collections also gets Edit (the Dynamic collections tab's editor, while the page
 // is on) and Refresh now, which queues an update and reads the note again every 4 s until the update is done. It shows
 // only while ShowCollectionNote is on (the entry points' JSON block, 70-entrypoints.js).
 //
-// Which collections are auto-collections comes from GET /SmartSearch/AutoCollections/Ids, read at most every 10 minutes
+// Which collections are dynamic collections comes from GET /SmartSearch/AutoCollections/Ids, read at most every 10 minutes
 // (and again after a note wasn't found); the note itself from GET /ByCollection/{id}, once per visit of the page. Both
 // answer only about collections the user can open. A page of any other item asks nothing more. Without the list there
 // is no note, and the kit's health check warns once and reports it.
@@ -14,19 +14,10 @@ const SS_NOTE_IDS_TTL_MS = 10 * 60 * 1000;
 const SS_NOTE_POLL_MS = 4000;
 // The polls after Refresh now: 3 minutes, beyond the queue's usual wait.
 const SS_NOTE_POLL_LIMIT = 45;
-const SS_DETAILS_ROUTE = '/details';
 
 const ssNote = { ids: null, idsAt: 0, idsUser: null, idsLoading: null, current: null };
 
-function ssNoteKey(id) {
-    return String(id === undefined || id === null ? '' : id).replace(/-/g, '').toLowerCase();
-}
-
-function ssOnDetailsRoute() {
-    return String(window.location.hash || '').replace(/^#!?/, '').split('?')[0] === SS_DETAILS_ROUTE;
-}
-
-// The auto-collections' ids the user can open, as a Set of keys; read again after 10 minutes or for another user.
+// The dynamic collections' ids the user can open, as a Set of keys; read again after 10 minutes or for another user.
 function ssNoteIds(fresh) {
     const user = kit.user.id();
     if (!fresh && ssNote.ids && ssNote.idsUser === user && Date.now() - ssNote.idsAt < SS_NOTE_IDS_TTL_MS) {
@@ -39,7 +30,7 @@ function ssNoteIds(fresh) {
 
     ssNote.idsUser = user;
     const loading = ssApi.acIds().then(function (ids) {
-        const set = new Set((Array.isArray(ids) ? ids : []).map(ssNoteKey));
+        const set = new Set((Array.isArray(ids) ? ids : []).map(kit.id));
         if (ssNote.idsLoading === loading) {
             ssNote.ids = set;
             ssNote.idsAt = Date.now();
@@ -68,7 +59,7 @@ function ssRemoveCollectionNotes(keep) {
 
 function ssNoteText(note) {
     return note.LastSuccessUtc
-        ? ssText('acNoteUpdated', { ago: kit.format.ago(note.LastSuccessUtc) })
+        ? kit.t('acNoteUpdated', { ago: kit.format.ago(note.LastSuccessUtc) })
         : SS_TEXT.acNoteNotUpdated;
 }
 
@@ -83,15 +74,15 @@ function ssBuildCollectionNote(entry) {
         if (kit.pages.enabled(SS_PAGE.key)) {
             actions.append(kit.h('a', {
                 class: kit.cls('button') + ' jfss-ac-note-edit',
-                href: kit.pages.href(SS_PAGE.key, { tab: 'collections', edit: ssNoteKey(note.DefinitionId) }),
-                title: ssText('acEditName', { name: note.Name }),
+                href: kit.pages.href(SS_PAGE.key, { tab: 'collections', edit: kit.id(note.DefinitionId) }),
+                title: kit.t('acEditName', { name: ssIsolate(note.Name) }),
                 text: SS_TEXT.acNoteEdit
             }));
         }
 
         entry.refreshButton = kit.button(SS_TEXT.acNoteRefresh, {
             className: 'jfss-ac-note-refresh',
-            title: ssText('acRefreshName', { name: note.Name }),
+            title: kit.t('acRefreshName', { name: ssIsolate(note.Name) }),
             onClick: function () {
                 ssRefreshFromNote(entry);
             }
@@ -181,34 +172,34 @@ function ssRefreshFromNote(entry) {
 
             entry.note = note || entry.note;
             if ((entry.note.LastSuccessUtc || null) !== before) {
-                done(ssText('acNoteDone', { name: entry.note.Name }));
+                done(kit.t('acNoteDone', { name: ssIsolate(entry.note.Name) }));
             } else if (tries >= SS_NOTE_POLL_LIMIT) {
                 done(SS_TEXT.acNoteStillQueued);
             } else {
                 setTimeout(poll, SS_NOTE_POLL_MS);
             }
         }, function (error) {
-            done(ssText('acNoteRefreshFailed', { message: error && error.message ? error.message : String(error) }));
+            done(kit.t('acNoteRefreshFailed', { message: error && error.message ? error.message : String(error) }));
         });
     }
 
     ssApi.acRefresh(entry.note.DefinitionId).then(function () {
         setTimeout(poll, SS_NOTE_POLL_MS);
     }, function (error) {
-        done(ssText('acNoteRefreshFailed', { message: error && error.message ? error.message : String(error) }));
+        done(kit.t('acNoteRefreshFailed', { message: error && error.message ? error.message : String(error) }));
     });
 }
 
-// The scanner: on a details page, find out once per visit whether the item is an auto-collection, then keep its note in
+// The scanner: on a details page, find out once per visit whether the item is a dynamic collection, then keep its note in
 // place. Never throws (the kit reports a rejection).
 function ssSyncCollectionNote() {
-    if (!ssEntryPoints().collectionNote || !ssOnDetailsRoute() || !kit.user.id()) {
+    if (!ssEntryPoints().collectionNote || !kit.route.isDetails() || !kit.user.id()) {
         ssNote.current = null;
         ssRemoveCollectionNotes(null);
         return null;
     }
 
-    const itemId = ssNoteKey(kit.hashParams().get('id'));
+    const itemId = kit.id(kit.hashParams().get('id'));
     if (!itemId) {
         return null;
     }
@@ -247,7 +238,7 @@ function ssSyncCollectionNote() {
                 throw error;
             }
 
-            // No longer an auto-collection (or not one this user can open): the list is read again next time.
+            // No longer a dynamic collection (or not one this user can open): the list is read again next time.
             ssNote.idsAt = 0;
         });
     });
@@ -256,7 +247,7 @@ function ssSyncCollectionNote() {
 kit.observe(ssSyncCollectionNote);
 kit.onView(function () {
     const entry = ssNote.current;
-    if (entry && entry.note && !entry.polling && ssOnDetailsRoute() && ssNoteKey(kit.hashParams().get('id')) === entry.itemId) {
+    if (entry && entry.note && !entry.polling && kit.route.isDetails() && kit.id(kit.hashParams().get('id')) === entry.itemId) {
         // Back on the page: the time shown is read again.
         ssLoadCollectionNote(entry).then(function () {
             ssPlaceCollectionNote(entry);

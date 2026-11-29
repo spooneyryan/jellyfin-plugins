@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    The developer demos of the shared kit (the identity, library-change, library and user-data demos, the page-hosting
+    demo pages and the developer clock) exist for the sandbox probes in scripts/ and for the tests that exercise the kit
+    through them. They are compiled only while IncludeKitDemos is true: by default in a Debug build (what the sandbox
+    scripts deploy), never in a Release build, which is the one that is packaged. A Release build with the demos, for
+    their tests: -p:IncludeKitDemos=true. The symbol KIT_DEMOS marks the code that only such a build has.
+    Imported by the plugin's project and by its test project, so both agree.
+  -->
+  <PropertyGroup>
+    <IncludeKitDemos Condition="'$(IncludeKitDemos)' == '' and '$(Configuration)' == 'Debug'">true</IncludeKitDemos>
+    <IncludeKitDemos Condition="'$(IncludeKitDemos)' != 'true'">false</IncludeKitDemos>
+    <DefineConstants Condition="'$(IncludeKitDemos)' == 'true'">$(DefineConstants);KIT_DEMOS</DefineConstants>
+  </PropertyGroup>
+</Project>

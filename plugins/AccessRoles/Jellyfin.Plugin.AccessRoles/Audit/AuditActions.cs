@@ -1,9 +1,9 @@
 namespace Jellyfin.Plugin.AccessRoles.Audit;
 
 /// <summary>
-/// The audit log's actions: the roles API's since 0.9.2, the library sync's and the library lifecycle's
-/// since 0.9.3, the user policy hooks', the default roles' and the import's since 0.9.4, and the settings filter's (blocked
-/// requests, filter errors) since 0.9.5.
+/// The audit log's actions: the roles API's, the library sync's and the library lifecycle's,
+/// the user policy hooks', the default roles' and the import's, and the settings filter's (blocked
+/// requests, filter errors).
 /// </summary>
 internal static class AuditActions
 {
@@ -109,7 +109,10 @@ internal static class AuditActions
     /// <summary>An admin purged a deleted library's references.</summary>
     public const string LibraryPurged = "LibraryPurged";
 
-    /// <summary>An admin changed Access Roles' settings on the Settings tab: each setting, before and after.</summary>
+    /// <summary>
+    /// Access Roles' settings changed: each setting, before and after. On the Settings tab, or (with
+    /// <c>Source</c> = <c>PluginConfigurationEndpoint</c>) through Jellyfin's own plugin configuration endpoint.
+    /// </summary>
     public const string SettingsChanged = "SettingsChanged";
 
     /// <summary>
@@ -141,4 +144,10 @@ internal static class AuditActions
     /// whether the original library access was restored too.
     /// </summary>
     public const string LocksReleased = "LocksReleased";
+
+    /// <summary>
+    /// An admin confirmed a change the lockout guard would have refused (<c>confirmNoFullAdmin</c>): it leaves no enabled
+    /// administrator with access to every library. A save names its reason; a sync names the users it confirmed.
+    /// </summary>
+    public const string LockoutGuardConfirmed = "LockoutGuardConfirmed";
 }

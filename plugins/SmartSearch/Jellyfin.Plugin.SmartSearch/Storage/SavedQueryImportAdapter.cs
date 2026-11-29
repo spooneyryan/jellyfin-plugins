@@ -163,7 +163,7 @@ internal sealed class SavedQueryImportAdapter : JsonImportAdapter<SavedQueriesDo
                 throw SavedQueryErrors.ReferencesUnknown;
             }
 
-            notes.Add("The auto-collections couldn't be loaded: an import that removes or changes queries is refused until they load.");
+            notes.Add("The dynamic collections couldn't be loaded: an import that removes or changes queries is refused until they load.");
         }
 
         Broken = _guard.FindBrokenReferences(change);

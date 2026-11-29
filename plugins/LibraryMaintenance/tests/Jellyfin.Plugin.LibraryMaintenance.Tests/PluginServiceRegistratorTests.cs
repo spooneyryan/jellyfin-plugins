@@ -106,8 +106,8 @@ public sealed class PluginServiceRegistratorTests
     [Fact]
     public async System.Threading.Tasks.Task On1011_RegistersTheIndexsFreshness_TheKitsMonitorWithDuplicatesConsumer()
     {
-        // The kit's library-change monitor, its only hosted service here, with Duplicates' consumer as
-        // the kit's KitComponent, and its Diagnostics entry.
+        // The kit's library-change monitor, with Duplicates' consumer as the kit's KitComponent, and its Diagnostics
+        // entry. The only other hosted service is the start-up line's.
         var registered = Register(JellyfinLine.ServerVersion);
         Assert.Equal(ServiceLifetime.Singleton, Assert.Single(registered, d => d.ServiceType == typeof(LibraryChangeMonitor)).Lifetime);
         Assert.Equal(ServiceLifetime.Singleton, Assert.Single(registered, d => d.ServiceType == typeof(DuplicatesChangeConsumer)).Lifetime);
@@ -116,7 +116,7 @@ public sealed class PluginServiceRegistratorTests
             registered.Where(d => d.ServiceType == typeof(KitComponent<ILibraryChangeConsumer>)).Select(d => ((KitComponent<ILibraryChangeConsumer>)d.ImplementationInstance!).Name));
         Assert.DoesNotContain(registered, d => d.ServiceType == typeof(ILibraryChangeConsumer));
         Assert.Equal(
-            [typeof(LibraryChangeMonitor).FullName],
+            [typeof(LibraryChangeMonitor).FullName, typeof(LibraryMaintenanceStartup).FullName],
             registered.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => (d.ImplementationType ?? d.ImplementationFactory?.Method.ReturnType)?.FullName));
 
         // Wired up: a scan's full pass, as the post-scan task flushes it, builds the index the controllers read.

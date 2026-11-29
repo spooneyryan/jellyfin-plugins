@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Kit.Api;
+using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.SmartSearch.Api.Models;
 using Jellyfin.Plugin.SmartSearch.Query;
@@ -180,7 +181,8 @@ internal sealed class SavedQueryService : ISmartSearchSavedQueries
                 };
             },
             cancellationToken).ConfigureAwait(false);
-        _logger.LogInformation("Saved query {QueryId} created ({Hash})", record.Id, record.QueryHash);
+        _logger.LogInformation("Saved query {QueryId} created by user {UserId} (shared: {Shared})", record.Id, user.Id, record.Shared);
+        _logger.LogDebug("Saved query {QueryId} has the query hash {Hash}", record.Id, record.QueryHash);
         return Full(record, user.Id, isAdmin, new OwnerNames(_users), []);
     }
 
@@ -208,10 +210,11 @@ internal sealed class SavedQueryService : ISmartSearchSavedQueries
         var ifUpdatedAt = request.IfUpdatedAt ?? throw SavedQueryErrors.Invalid(nameof(request.IfUpdatedAt), QueryErrorCodes.Required, "A change needs IfUpdatedAt.");
         var query = ToElement(definition);
 
-        // Checked before the guard too, and by the guard under its lock just before it detaches the auto-collections, so a
+        // Checked before the guard too, and by the guard under its lock just before it detaches the dynamic collections, so a
         // refused save detaches nothing; the save checks both again under the store's lock.
         CheckSaveable(_store.Current, id, ifUpdatedAt, name);
         SavedQueryRecord? saved = null;
+        SavedQueryRecord? before = null;
         var outcome = await _guard().UpdateAsync(
             new SavedQueryEdit(current, definition, facts.UsesPerUserFields, user, isAdmin, request.AcknowledgeAutoCollectionWarnings)
             {
@@ -224,6 +227,7 @@ internal sealed class SavedQueryService : ISmartSearchSavedQueries
                 document =>
                 {
                     var stored = CheckSaveable(document, id, ifUpdatedAt, name);
+                    before = stored;
                     saved = stored with
                     {
                         Name = name,
@@ -243,7 +247,8 @@ internal sealed class SavedQueryService : ISmartSearchSavedQueries
             throw refused;
         }
 
-        _logger.LogInformation("Saved query {QueryId} changed ({Hash})", id, facts.Hash);
+        _logger.LogInformation("Saved query {QueryId} of user {OwnerId} changed by user {UserId} (shared: {WasShared} to {Shared}, query changed: {QueryChanged})", id, before?.OwnerUserId, user.Id, before?.Shared, request.Shared, !string.Equals(before?.QueryHash, facts.Hash, StringComparison.Ordinal));
+        _logger.LogDebug("Saved query {QueryId} has the query hash {Hash}", id, facts.Hash);
         return Full(saved!, user.Id, isAdmin, new OwnerNames(_users), outcome.References);
     }
 
@@ -297,7 +302,7 @@ internal sealed class SavedQueryService : ISmartSearchSavedQueries
                 };
             },
             cancellationToken).ConfigureAwait(false);
-        _logger.LogInformation("Saved query {QueryId} duplicated as {CopyId}", id, copy!.Id);
+        _logger.LogInformation("Saved query {QueryId} duplicated as {CopyId} by user {UserId}", id, copy!.Id, user.Id);
         return Full(copy, user.Id, isAdmin, new OwnerNames(_users), []);
     }
 
@@ -320,7 +325,7 @@ internal sealed class SavedQueryService : ISmartSearchSavedQueries
             throw refused;
         }
 
-        _logger.LogInformation("Saved query {QueryId} deleted", id);
+        _logger.LogInformation("Saved query {QueryId} deleted by user {UserId} (its dynamic collections keep a copy: {Detach})", id, user.Id, detachAutoCollections);
     }
 
     /// <inheritdoc />
@@ -452,7 +457,7 @@ internal sealed class SavedQueryService : ISmartSearchSavedQueries
     private static SavedQueryRecord CheckSaveable(SavedQueriesDocument document, Guid id, DateTime ifUpdatedAt, string name)
     {
         var stored = document.Queries.FirstOrDefault(q => q.Id.Equals(id)) ?? throw SavedQueryErrors.NotFound;
-        if (UtcDateTimeConverter.Utc(stored.UpdatedUtc).Ticks != UtcDateTimeConverter.Utc(ifUpdatedAt).Ticks)
+        if (!KitTime.MatchesToken(stored.UpdatedUtc, ifUpdatedAt))
         {
             throw new PluginException(PluginErrorKind.Conflict, "The query was changed elsewhere since you opened it. Reload it, or save yours as a new query.") { Code = SavedQueryErrors.ChangedCode };
         }
@@ -549,18 +554,10 @@ internal sealed class SavedQueryService : ISmartSearchSavedQueries
     }
 
     // Times to the millisecond, so the UpdatedUtc a client reads back compares equal as IfUpdatedAt.
-    private DateTime Now()
-    {
-        var now = _clock.GetUtcNow().UtcDateTime;
-        return new DateTime(now.Ticks - (now.Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
-    }
+    private DateTime Now() => KitTime.ToMilliseconds(_clock.GetUtcNow().UtcDateTime);
 
     // A change's time: now, and always after the one it replaces, so an IfUpdatedAt read before it never matches after it.
-    private DateTime Later(DateTime previous)
-    {
-        var now = Now();
-        return now > previous ? now : previous.AddMilliseconds(1);
-    }
+    private DateTime Later(DateTime previous) => KitTime.NextToken(previous, Now());
 
     private SmartSearchSavedQuerySummaryDto Summary(SavedQueryRecord query, Guid callerId, bool isAdmin, OwnerNames owners)
     {
@@ -580,7 +577,7 @@ internal sealed class SavedQueryService : ISmartSearchSavedQueries
             Supported = facts.Supported,
             Valid = facts.Valid,
 
-            // Which auto-collections use a query is its owner's and the administrators' business, not every viewer's.
+            // Which dynamic collections use a query is its owner's and the administrators' business, not every viewer's.
             AutoCollectionCount = isAdmin || query.OwnerUserId.Equals(callerId) ? _guard().CountReferences(query.Id) : 0
         };
     }
@@ -595,7 +592,7 @@ internal sealed class SavedQueryService : ISmartSearchSavedQueries
     /// <param name="callerId">The caller's id (empty for an API key).</param>
     /// <param name="isAdmin">Whether the caller is an administrator.</param>
     /// <param name="references">What references it.</param>
-    /// <param name="affected">The auto-collections a change affected.</param>
+    /// <param name="affected">The dynamic collections a change affected.</param>
     /// <returns>The DTO.</returns>
     internal static SmartSearchSavedQueryDto ToDto(SavedQueryRecord query, SavedQueryFacts facts, User? owner, Guid callerId, bool isAdmin, int references, IReadOnlyList<SmartSearchAutoCollectionRefDto> affected)
     {

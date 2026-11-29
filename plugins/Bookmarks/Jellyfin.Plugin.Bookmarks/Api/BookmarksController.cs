@@ -22,7 +22,7 @@ using JellyfinUser = Jellyfin.Database.Implementations.Entities.User;
 namespace Jellyfin.Plugin.Bookmarks.Api;
 
 /// <summary>
-/// Per-user bookmarks and clip extraction, and since 1.1 the My Bookmarks page's lists and the users' naming preferences.
+/// Per-user bookmarks and clip extraction, and the My Bookmarks page's lists and the users' naming preferences.
 /// </summary>
 /// <remarks>
 /// A query-string value of an enum that names no member (a <c>sortBy</c> of the other list, say) is a 400: the kit's

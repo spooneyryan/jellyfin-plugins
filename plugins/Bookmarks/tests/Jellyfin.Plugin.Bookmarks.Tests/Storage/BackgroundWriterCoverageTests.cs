@@ -115,12 +115,14 @@ public sealed class BackgroundWriterCoverageTests
 
         Assert.True(ungated.Count == 0, "These run on their own and use the bookmark store without asking BackgroundWriteGate: " + string.Join(", ", ungated));
 
-        // The developer user data demo's owner keeps its own file (userdata-demo.json) and reports that store's IsReadOnly.
         Assert.Contains(typeof(ClipExtractionService), own);
         Assert.Contains(typeof(BookmarkIdentityService), own);
         Assert.Contains(typeof(BookmarkUserDataOwner), own);
+#if KIT_DEMOS
+        // The developer user data demo's owner keeps its own file (userdata-demo.json) and reports that store's IsReadOnly.
         Assert.Contains(typeof(UserDataDemoOwner), own);
         Assert.False(UsesTheStore(typeof(UserDataDemoOwner)));
+#endif
 
         // A reader runs on its own, reads the store and writes nothing (the ClipRootsV1 facade's source answers while read-only too).
         Assert.All(Readers.Keys, t =>

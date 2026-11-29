@@ -2,7 +2,7 @@
 // admin changed as PUT Settings?dryRun=true, whose answer lists each change (before → after), what it means (Warnings)
 // and the configuration keys added that carry secrets; Save sends the same body with the dry run's PreviewToken as
 // ifPreview (409 Changed when a setting changed meanwhile: nothing saved, look again), and confirmSecretKeys=true only once
-// the admin ticked the box that names those keys. LibraryHardening Strict arrives in 1.1: offered only when it is stored.
+// the admin ticked the box that names those keys. LibraryHardening Strict isn't built: offered only when it is stored.
 
 const AR_SETTINGS_GROUPS = [
     {
@@ -78,7 +78,7 @@ const AR_SETTINGS_GROUPS = [
     {
         title: 'Data',
         items: [
-            { name: 'SnapshotsToKeep', kind: 'number', min: 0, max: 100, label: 'Snapshots of the data file to keep (0 to 100)' },
+            { name: 'SnapshotsToKeep', kind: 'number', min: 0, max: 365, label: 'Snapshots of the data file to keep (0 to 365)' },
             { name: 'AuditRetentionMonths', kind: 'number', min: 0, max: 120, label: 'Keep the audit log for (months, 0 to 120; 50 MB at most)' }
         ]
     }
@@ -170,9 +170,9 @@ function arSettingsReview(body) {
 
         function render(dry) {
             shown = dry;
-            arClear(result);
+            kit.clear(result);
             const changes = dry.Changes || [];
-            result.appendChild(arEl('p', { class: arClass('preview-summary'), text: changes.length ? 'Saving changes ' + arCount(changes.length, 'setting') + ':' : 'Nothing would change: the settings are already so.' }));
+            result.appendChild(arEl('p', { class: arClass('preview-summary'), text: changes.length ? 'Saving changes ' + kit.format.count(changes.length, 'setting') + ':' : 'Nothing would change: the settings are already so.' }));
             if (changes.length) {
                 result.appendChild(arEl('ul', { class: arClass('list'), id: 'AccessRolesSettingsChanges' }, changes.map(function (c) {
                     return arEl('li', { 'data-setting': c.Name, text: arSettingLabel(c.Name) + ': ' + (c.Before || '(none)') + ' → ' + (c.After || '(none)') });
@@ -209,7 +209,7 @@ function arSettingsReview(body) {
                 }
             }, function (e) {
                 if (mine === seq) {
-                    arClear(result);
+                    kit.clear(result);
                     error.textContent = arErrorText(e, 'The change could not be previewed.');
                 }
             });
@@ -238,7 +238,7 @@ function arSettingsReview(body) {
                 saving = false;
                 if (arChanged(e)) {
                     shown = null;
-                    arClear(result);
+                    kit.clear(result);
                     staleText.textContent = arErrorText(e, 'The settings changed since this preview; nothing was saved.') + ' Look again before you save.';
                     arShow(staleBox, true);
                     update();
@@ -306,7 +306,7 @@ function arSettingsTab(ctx) {
                     return o.value === value;
                 });
                 if (!known && value) {
-                    input.appendChild(arEl('option', { value: value, text: value === 'Strict' ? 'Strict (stored; arrives in 1.1, acts as Standard until then)' : String(value) }));
+                    input.appendChild(arEl('option', { value: value, text: value === 'Strict' ? 'Strict (stored; not available, acts as Standard)' : String(value) }));
                 }
 
                 input.value = value;
@@ -412,7 +412,7 @@ function arSettingsTab(ctx) {
         const count = Object.keys(edited()).length;
         const found = problems();
         error.textContent = found.join(' ');
-        status.textContent = !loaded ? '' : (count ? arCount(count, 'setting') + ' changed, not saved yet.' : 'No changes.');
+        status.textContent = !loaded ? '' : (count ? kit.format.count(count, 'setting') + ' changed, not saved yet.' : 'No changes.');
         review.disabled = !loaded || count === 0 || found.length > 0;
         undo.disabled = count === 0;
     }

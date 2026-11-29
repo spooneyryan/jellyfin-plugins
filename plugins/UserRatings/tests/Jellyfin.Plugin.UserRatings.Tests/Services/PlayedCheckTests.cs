@@ -5,12 +5,14 @@ using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Kit.Library;
 using Jellyfin.Plugin.Kit.TestSupport;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.UserRatings.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 
@@ -81,6 +83,26 @@ public sealed class PlayedCheckTests
 
         _fresh = null;
         Assert.Null(Check().HasPlayed(cached, _viewer));
+    }
+
+    // A page asks on every view: the Warning once per item, the rest at Debug.
+    [Fact]
+    public void UserDataThatCantBeRead_IsAWarningOncePerItem()
+    {
+        var logger = new ListLogger<PlayedCheck>();
+        var check = new PlayedCheck(_library.Object, new FreshUserData(_library.Object, _userData.Object), logger);
+        var first = Cached(new Episode { Name = "Pilot" });
+        var second = Cached(new Episode { Name = "Second" });
+        _fresh = null;
+
+        Assert.Null(check.HasPlayed(first, _viewer));
+        Assert.Null(check.HasPlayed(first, _viewer));
+        Assert.Null(check.HasPlayed(second, _viewer));
+
+        Assert.Equal(
+            [first.Id.ToString(), second.Id.ToString()],
+            logger.At(LogLevel.Warning).Select(e => e.Message.Split(' ')[5]));
+        Assert.Single(logger.At(LogLevel.Debug));
     }
 
     [Fact]

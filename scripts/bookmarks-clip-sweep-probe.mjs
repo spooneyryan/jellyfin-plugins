@@ -546,8 +546,9 @@ async function run(context) {
     const s1 = await runMaintenance('S1: four files gone, every clip folder there');
     const marks1 = Object.fromEntries(Object.keys(context.ids).map((k) => [k, missingSince(context.ids[k])]));
     evidence.s1 = { marks: marks1, step: s1.sweepStep && s1.sweepStep.Outcome, unavailable: s1.sweep && s1.sweep.UnavailableFolders };
-    check('S1: the maintenance ran its last step MissingClips (after ClipFiles) without a failure; the sweep\'s run is Diagnostics\' ClipSweep entry',
-        s1.run && s1.run.Failed === 0 && s1.sweepStep && s1.sweepStep.Outcome === 'Done' && s1.run.Steps[s1.run.Steps.length - 1].Name === 'MissingClips'
+    check('S1: the maintenance ran its step MissingClips (after ClipFiles, before ClipArtwork) without a failure; the sweep\'s run is Diagnostics\' ClipSweep entry',
+        s1.run && s1.run.Failed === 0 && s1.sweepStep && s1.sweepStep.Outcome === 'Done'
+        && s1.run.Steps.slice(-3).map((s) => s.Name).join() === 'ClipFiles,MissingClips,ClipArtwork'
         && s1.sweep && !s1.sweep.Skipped && !s1.sweep.Error && s1.sweep.RetentionDays === 30, evidence.runs[evidence.runs.length - 1]);
     check('S1: the four files gone from a clip folder that is there are marked missing (Bravo, Charlie, Delta, Foxtrot); Alpha and Echo, there, aren\'t',
         ['b', 'c', 'd', 'f'].every((k) => typeof marks1[k] === 'string') && marks1.a === null && marks1.e === null

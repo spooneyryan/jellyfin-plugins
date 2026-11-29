@@ -23,7 +23,7 @@ internal sealed class AutoCollectionCheckContextSource
     /// <param name="savedQueries">The saved queries.</param>
     /// <param name="users">The user manager.</param>
     /// <param name="allowedItemKinds">The setting <c>AllowedItemKinds</c>, read on each call.</param>
-    /// <param name="settings">The auto-collection settings.</param>
+    /// <param name="settings">The dynamic collection settings.</param>
     public AutoCollectionCheckContextSource(AutoCollectionStore store, SavedQueryStore savedQueries, IUserManager users, Func<IReadOnlyCollection<BaseItemKind>> allowedItemKinds, AutoCollectionSettings settings)
         : this(store, savedQueries, users, allowedItemKinds, () => settings)
     {
@@ -36,7 +36,7 @@ internal sealed class AutoCollectionCheckContextSource
     /// <param name="savedQueries">The saved queries.</param>
     /// <param name="users">The user manager.</param>
     /// <param name="allowedItemKinds">The setting <c>AllowedItemKinds</c>, read on each call.</param>
-    /// <param name="settings">The auto-collection settings, read on each use.</param>
+    /// <param name="settings">The dynamic collection settings, read on each use.</param>
     public AutoCollectionCheckContextSource(AutoCollectionStore store, SavedQueryStore savedQueries, IUserManager users, Func<IReadOnlyCollection<BaseItemKind>> allowedItemKinds, Func<AutoCollectionSettings> settings)
     {
         _store = store;
@@ -46,7 +46,7 @@ internal sealed class AutoCollectionCheckContextSource
         _settings = settings;
     }
 
-    /// <summary>Gets the auto-collection settings as they are now.</summary>
+    /// <summary>Gets the dynamic collection settings as they are now.</summary>
     public AutoCollectionSettings Settings => _settings();
 
     /// <summary>Finds a user by id.</summary>

@@ -6,7 +6,7 @@ namespace Jellyfin.Plugin.Kit.Storage;
 
 /// <summary>
 /// The file format of <see cref="JsonDocumentStore{TDoc}"/>: PascalCase property names (no naming policy),
-/// indented, enums as strings, nulls omitted, UTF-8 without a byte order mark. This is the format Bookmarks 1.0 wrote.
+/// indented, enums as strings, nulls omitted, UTF-8 without a byte order mark.
 /// </summary>
 internal static class JsonStoreFormat
 {

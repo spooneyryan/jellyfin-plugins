@@ -11,7 +11,8 @@ using MediaBrowser.Model.Serialization;
 namespace Jellyfin.Plugin.LibraryMaintenance;
 
 /// <summary>
-/// The Library Maintenance plugin: an admin-only Dashboard page that lists duplicate movies (1.0, read-only).
+/// The Library Maintenance plugin: an admin-only Dashboard page that finds duplicate movies and compares their copies,
+/// and, on a Windows server, a preview of moving an item from the web client. Nothing it does changes the library.
 /// </summary>
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
@@ -66,7 +67,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public override Guid Id => Guid.Parse(PluginId);
 
     /// <inheritdoc />
-    public override string Description => "Find the movies you have more than once, and preview moving media.";
+    public override string Description => "Find the movies you have more than once. On a Windows server, also preview moving media.";
 
     /// <inheritdoc />
     /// <remarks>Jellyfin's <c>ConfigurationChanged</c> gives only the new settings; the index needs the old ones too, to

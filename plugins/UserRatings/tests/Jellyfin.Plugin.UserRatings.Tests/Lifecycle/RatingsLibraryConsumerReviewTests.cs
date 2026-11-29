@@ -121,7 +121,7 @@ public sealed partial class RatingsLibraryConsumerTests
         var row = _fx.Store.Get(rating.Id)!;
         Assert.Equal((album2.Id, true, Now), (row.ItemId, row.IsAttached, row.AttachedUtc));
         AssertMemberFieldsKept(rating, row);
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"Rating {rating.Id} moved from item {album.Id} to item {album2.Id} (Resolve: Strong, ProviderIds)", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains($"Rating {rating.Id} moved from item {album.Id} to item {album2.Id} (Resolve: Strong, ProviderIds)", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -138,9 +138,12 @@ public sealed partial class RatingsLibraryConsumerTests
         await monitor.FlushAsync(fullPass: true, duringPostScan: true, null, Ct);
 
         Assert.True(_fx.Store.Get(rating.Id)!.IsAttached);
-        var information = _logger.At(LogLevel.Information).Select(e => e.Message).ToList();
-        Assert.Contains(information, m => m.Contains($"Rating {rating.Id} reattached to item {movie.Id} (Resolve: Exact, Id)", StringComparison.Ordinal));
-        Assert.DoesNotContain(information, m => m.Contains($"moved from item {movie.Id} to item {movie.Id}", StringComparison.Ordinal));
+        var debug = _logger.At(LogLevel.Debug).Select(e => e.Message).ToList();
+        Assert.Contains(debug, m => m.Contains($"Rating {rating.Id} reattached to item {movie.Id} (Resolve: Exact, Id)", StringComparison.Ordinal));
+        Assert.DoesNotContain(debug, m => m.Contains($"moved from item {movie.Id} to item {movie.Id}", StringComparison.Ordinal));
+
+        // The pass's summary at Information counts it as reattached, not moved.
+        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"Resolve: 0 ratings moved to another item, 1 reattached to their own, 0 detached as Ambiguous (their member's newer rating is on the item): {rating.Id}", StringComparison.Ordinal));
     }
 
     // ---------------------------------------------------------------------------------------- the mass-detach guard
@@ -389,7 +392,7 @@ public sealed partial class RatingsLibraryConsumerTests
         }
 
         Assert.Equal((movie.Id, RatingValues.DetachReason.Ambiguous), (row.ItemId, row.DetachReason));
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"Rating {rating.Id} (item {movie.Id}) needs a manual relink: KindChanged, candidates {video.Id}", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains($"Rating {rating.Id} (item {movie.Id}) needs a manual relink: KindChanged, candidates {video.Id}", StringComparison.Ordinal));
         Assert.Equal(RatingsLibraryConsumer.AmbiguousActivityName(1), Assert.Single(_entries).Name);
 
         // The daily re-resolution leaves it so (the Video is no Movie, and shares no id).
@@ -458,9 +461,10 @@ public sealed partial class RatingsLibraryConsumerTests
 
         Assert.Equal((heat.Id, RatingValues.DetachReason.Ambiguous), (_fx.Store.Get(onHeat.Id)!.ItemId, _fx.Store.Get(onHeat.Id)!.DetachReason));
         Assert.Equal((ronin.Id, RatingValues.DetachReason.Ambiguous), (_fx.Store.Get(onRonin.Id)!.ItemId, _fx.Store.Get(onRonin.Id)!.DetachReason));
-        var information = _logger.At(LogLevel.Information).Select(e => e.Message).ToList();
-        Assert.Contains(information, m => m.Contains($"Rating {onHeat.Id} (item {heat.Id}) needs a manual relink: ConflictingProviderIds, candidates {otherFilm.Id}", StringComparison.Ordinal));
-        Assert.Contains(information, m => m.Contains($"Rating {onRonin.Id} (item {ronin.Id}) needs a manual relink: KindChanged, candidates {video.Id}", StringComparison.Ordinal));
+        var debug = _logger.At(LogLevel.Debug).Select(e => e.Message).ToList();
+        Assert.Contains(debug, m => m.Contains($"Rating {onHeat.Id} (item {heat.Id}) needs a manual relink: ConflictingProviderIds, candidates {otherFilm.Id}", StringComparison.Ordinal));
+        Assert.Contains(debug, m => m.Contains($"Rating {onRonin.Id} (item {ronin.Id}) needs a manual relink: KindChanged, candidates {video.Id}", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Warning), e => e.Message.StartsWith("2 ratings need a manual relink", StringComparison.Ordinal));
         Assert.Empty(Held());
         Assert.Equal(RatingsLibraryConsumer.AmbiguousActivityName(2), Assert.Single(_entries).Name);
     }
@@ -484,7 +488,7 @@ public sealed partial class RatingsLibraryConsumerTests
 
         var row = _fx.Store.Get(rating.Id)!;
         Assert.Equal((movie.Id, false, RatingValues.DetachReason.Ambiguous), (row.ItemId, row.IsAttached, row.DetachReason));
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"Rating {rating.Id} (item {movie.Id}) needs a manual relink: ConflictingProviderIds, candidates {movie.Id}", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains($"Rating {rating.Id} (item {movie.Id}) needs a manual relink: ConflictingProviderIds, candidates {movie.Id}", StringComparison.Ordinal));
         Assert.True(_consumer.RelinkPolicy.RefuseConflictingExact);
     }
 
@@ -525,7 +529,7 @@ public sealed partial class RatingsLibraryConsumerTests
         Assert.Equal((ronin.Id, true), (_fx.Store.Get(current.Id)!.ItemId, _fx.Store.Get(current.Id)!.IsAttached));
         var old = _fx.Store.Get(stale.Id)!;
         Assert.Equal((RatingValues.DetachReason.Ambiguous, (DateTime?)StoreFixture.T0.AddDays(-10)), (old.DetachReason, old.DetachedUtc));
-        Assert.DoesNotContain(_logger.At(LogLevel.Information), e => e.Message.Contains(stale.Id.ToString(), StringComparison.Ordinal) && e.Message.Contains("moved", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(_logger.Entries, e => e.Message.StartsWith($"Rating {stale.Id}", StringComparison.Ordinal) && e.Message.Contains("moved", StringComparison.OrdinalIgnoreCase));
         var resolved = Lifecycle("StartupResolve");
         Assert.Equal((2, 1), ((int)resolved["Checked"]!, (int)resolved["Relinked"]!));
     }
@@ -573,7 +577,8 @@ public sealed partial class RatingsLibraryConsumerTests
         Assert.Equal((RatingsLibraryConsumer.HeldDetachedActivityName(1), RatingsLibraryConsumer.HeldDetachedActivityType, admin.Id), (entry.Name, entry.Type, entry.UserId));
         Assert.Contains(rating.Id.ToString(), entry.Overview, StringComparison.Ordinal);
         Assert.Contains(movie.Id.ToString(), entry.Overview, StringComparison.Ordinal);
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"1 ratings on item {movie.Id} detached (Missing: an admin detached them from Data → Detached & ambiguous): {rating.Id}", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains($"1 ratings on item {movie.Id} detached (Missing: detached from Data > Detached & ambiguous by {admin.Id:N}): {rating.Id}", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"1 ratings on 1 items detached (detached from Data > Detached & ambiguous by {admin.Id:N}): {rating.Id}", StringComparison.Ordinal));
 
         // Again: nothing is held any more.
         Assert.Equal((0, 0, 1), await _consumer.DetachHeldAsync([movie.Id], admin.Id, Ct));
@@ -655,13 +660,25 @@ public sealed partial class RatingsLibraryConsumerTests
         _library.Remove(ronin, raiseEvent: false);
         await _verifier.SweepAsync(VerifySweepReason.Startup, Ct);
         Assert.Equal(2, Held().Count);
-        await using var host = await StartAdminHostAsync(new UserRatingsAdminApi(_consumer, NoUsers, NoOwner));
         var admin = ServicesFixture.NewUser("admin");
+        var restricted = ServicesFixture.NewUser("restricted");
+        await using var host = await StartAdminHostAsync(new UserRatingsAdminApi(_consumer, NoUsers, NoOwner, hasAllLibraries: id => id != restricted.Id));
         string Body(params Guid[] ids) => JsonSerializer.Serialize(new { ItemIds = ids });
 
         // Only an admin or an API key; nothing changes before.
         Assert.Equal(401, await StatusAsync(host, null, null, Body(movie.Id)));
         Assert.Equal(403, await StatusAsync(host, "user", _alice.Id, Body(movie.Id)));
+        Assert.Equal(2, Held().Count);
+
+        // An admin without every library: 403 AllLibrariesNeeded before the ids are looked at, as the other tools that
+        // cover every library.
+        using (var refused = await PostHeldDetachAsync(host, "admin", restricted.Id, Body(movie.Id)))
+        {
+            Assert.Equal(403, (int)refused.StatusCode);
+            Assert.Contains(RatingsData.AllLibrariesCode, await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(403, await StatusAsync(host, "admin", restricted.Id, "{}"));
         Assert.Equal(2, Held().Count);
 
         // No body (415, as on the member routes), no ids, an empty list, too many: 400, with the service's sentence for a list.
@@ -698,7 +715,7 @@ public sealed partial class RatingsLibraryConsumerTests
         store.Setup(s => s.ThrowIfReadOnly()).Throws(PluginException.Unavailable("The ratings database is read-only."));
         var journal = new MoveJournalReader(JournalFile, _logger);
         using var consumer = new RatingsLibraryConsumer(_host.Object, store.Object, _library.Object, _users.Object, journal, () => _verifier, () => _detached, _activity.Object, _logger, _fx.Clock);
-        await using var host = await StartAdminHostAsync(new UserRatingsAdminApi(consumer, NoUsers, NoOwner));
+        await using var host = await StartAdminHostAsync(new UserRatingsAdminApi(consumer, NoUsers, NoOwner, hasAllLibraries: _ => true));
 
         Assert.Equal(503, await StatusAsync(host, "admin", Guid.NewGuid(), JsonSerializer.Serialize(new { ItemIds = new[] { Guid.NewGuid() } })));
         await Assert.ThrowsAsync<PluginException>(() => consumer.DetachHeldAsync([Guid.NewGuid()], null, Ct));

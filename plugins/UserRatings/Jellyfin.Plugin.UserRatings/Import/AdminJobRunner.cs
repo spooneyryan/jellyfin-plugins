@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Kit.Api;
 using Jellyfin.Plugin.UserRatings.Api.Models;
+using Jellyfin.Plugin.UserRatings.Services;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.UserRatings.Import;
@@ -21,14 +22,19 @@ namespace Jellyfin.Plugin.UserRatings.Import;
 /// deleted <see cref="FileLifetime"/> after its job succeeded (checked every minute and at every read of the jobs), on
 /// <c>DELETE Jobs/{id}</c> (<see cref="Cancel"/>), when a failed or cancelled job ends, when its job leaves the list, and when
 /// the runner stops; <see cref="SweepTemp"/> deletes what a kill left in <c>tmp/</c>, at the next start and in the daily
-/// maintenance. The daily maintenance holds the runner too (<see cref="HoldWhenIdleAsync"/>, its gate since the
-/// 0.3.19 verification): a restore or an import writes the database and then the archive, and the maintenance's Archive
-/// step mustn't run between the two.
+/// maintenance. The daily maintenance holds the runner too (<see cref="HoldWhenIdleAsync"/>, its gate): a restore or an
+/// import writes the database and then the archive, and the maintenance's Archive step mustn't run between the two.
 /// </summary>
 internal sealed class AdminJobRunner : IDisposable
 {
     /// <summary>The finished jobs kept.</summary>
     public const int KeepFinished = 10;
+
+    /// <summary>The kind of the envelope export's job.</summary>
+    public const string ExportKind = "Export";
+
+    /// <summary>The kind of the envelope import's job.</summary>
+    public const string ImportKind = "Import";
 
     /// <summary>The 409's code when a job is running.</summary>
     public const string BusyCode = "JobRunning";
@@ -51,7 +57,7 @@ internal sealed class AdminJobRunner : IDisposable
     /// <summary>How long the daily maintenance waits for a restore, Start empty or a data job before it skips its run.</summary>
     public static readonly TimeSpan MaintenanceWait = TimeSpan.FromMinutes(10);
 
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
     private readonly LinkedList<AdminJob> _finished = new();
 
     // Jobs that left the list of the last 10 while their file's delete was pending: the per-minute expiry tries again.
@@ -100,9 +106,13 @@ internal sealed class AdminJobRunner : IDisposable
     /// <param name="kind">The kind (<c>Export</c>, <c>Import</c>).</param>
     /// <param name="dryRun">Whether it writes nothing.</param>
     /// <param name="work">The work: its report, given the job (progress, the write phase, a file) and the cancellation.</param>
+    /// <param name="actor">Who started it, for the log: the admin's user id, or null for an API key.</param>
     /// <returns>The job as it starts.</returns>
     /// <exception cref="PluginException">409 <see cref="BusyCode"/> while another job runs.</exception>
-    public UserRatingsJobDto Start(string kind, bool dryRun, Func<AdminJob, CancellationToken, Task<object?>> work)
+    /// <remarks>The log has a line when the job starts and one when it ends (its state and how long it took), at
+    /// Information for a job that writes or copies ratings out (an export), at Debug for a dry run; a job refused with a
+    /// <see cref="PluginException"/> is a Warning with its code and words, an unexpected failure an Error.</remarks>
+    public UserRatingsJobDto Start(string kind, bool dryRun, Func<AdminJob, CancellationToken, Task<object?>> work, Guid? actor = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(kind);
         ArgumentNullException.ThrowIfNull(work);
@@ -114,6 +124,7 @@ internal sealed class AdminJobRunner : IDisposable
 
             job = new AdminJob(Guid.NewGuid(), kind, dryRun, _clock.GetUtcNow().UtcDateTime, CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token));
             _running = job;
+            _logger.Log(LevelOf(job), "Data job {JobId} started: {Kind}, dry run {DryRun}, by {Actor}", job.Id, kind, dryRun, AdminActor.Of(actor));
             job.Task = Task.Run(() => RunAsync(job, work));
         }
 
@@ -255,7 +266,7 @@ internal sealed class AdminJobRunner : IDisposable
     /// </summary>
     /// <param name="id">Its id.</param>
     /// <returns>True when it is done (the job asked to stop, or the file gone); false when the file is withdrawn but still
-    /// open (a download in progress), so its delete waits for the per-minute expiry (found while verifying 0.3.19).</returns>
+    /// open (a download in progress), so its delete waits for the per-minute expiry.</returns>
     /// <exception cref="PluginException">404 unknown; 409 <see cref="FinishedCode"/> finished without a file,
     /// <see cref="WritingCode"/> in its write phase.</exception>
     public bool Cancel(Guid id)
@@ -309,7 +320,7 @@ internal sealed class AdminJobRunner : IDisposable
 
     /// <summary>
     /// Deletes the files of exports that succeeded more than <see cref="FileLifetime"/> ago, and tries again those withdrawn
-    /// whose delete failed (a download held them open; found while verifying 0.3.19).
+    /// whose delete failed (a download held them open).
     /// </summary>
     /// <returns>The files deleted.</returns>
     public int ExpireFiles()
@@ -432,8 +443,7 @@ internal sealed class AdminJobRunner : IDisposable
     }
 
     // A failure after the write committed: the changes stay, and the snapshot taken before them
-    // undoes them, the deletions the job made too; deletions made on this server since stay deleted (the rule
-    // since the 0.3.19 verification).
+    // undoes them, the deletions the job made too; deletions made on this server since stay deleted.
     private static string AfterCommit(AdminJob job, string reason)
         => "The job's changes were written, but a step after them failed: " + reason + " "
             + (job.SafetySnapshot is { } snapshot ? "Restore " + snapshot : "Restore the snapshot taken before them")
@@ -499,21 +509,30 @@ internal sealed class AdminJobRunner : IDisposable
         }
     }
 
+    // A dry run only reads: Debug. A job that writes, or copies every rating out of the server (an export), is an admin's
+    // action the log keeps at Information.
+    private static LogLevel LevelOf(AdminJob job)
+        => job.DryRun && !string.Equals(job.Kind, ExportKind, StringComparison.Ordinal) ? LogLevel.Debug : LogLevel.Information;
+
     private async Task RunAsync(AdminJob job, Func<AdminJob, CancellationToken, Task<object?>> work)
     {
+        var started = _clock.GetTimestamp();
         job.MarkRunning();
         try
         {
             var report = await work(job, job.Token).ConfigureAwait(false);
             job.Finish(AdminJob.Succeeded, report, null, _clock.GetUtcNow().UtcDateTime);
+            _logger.Log(LevelOf(job), "Data job {JobId} finished: {Kind}, dry run {DryRun}, {State} in {ElapsedMs} ms", job.Id, job.Kind, job.DryRun, job.State, ElapsedMs(started));
         }
         catch (OperationCanceledException) when (job.Token.IsCancellationRequested)
         {
             job.Finish(AdminJob.Cancelled, null, null, _clock.GetUtcNow().UtcDateTime, message: "Cancelled. Nothing was written.");
+            _logger.LogInformation("Data job {JobId} was cancelled: {Kind}, dry run {DryRun}, nothing written, after {ElapsedMs} ms", job.Id, job.Kind, job.DryRun, ElapsedMs(started));
         }
         catch (PluginException ex)
         {
             job.Finish(AdminJob.Failed, null, ex, _clock.GetUtcNow().UtcDateTime, message: job.Committed ? AfterCommit(job, ex.Message) : null);
+            _logger.LogWarning("Data job {JobId} was refused: {Kind}, dry run {DryRun}, {Code}: {Message} (written before: {Committed}, after {ElapsedMs} ms)", job.Id, job.Kind, job.DryRun, ex.Code ?? ex.Kind.ToString(), ex.Message, job.Committed, ElapsedMs(started));
         }
         catch (Exception ex)
         {
@@ -559,6 +578,8 @@ internal sealed class AdminJobRunner : IDisposable
             job.DisposeToken();
         }
     }
+
+    private long ElapsedMs(long started) => (long)_clock.GetElapsedTime(started).TotalMilliseconds;
 
     private sealed class Release(Action release) : IDisposable
     {

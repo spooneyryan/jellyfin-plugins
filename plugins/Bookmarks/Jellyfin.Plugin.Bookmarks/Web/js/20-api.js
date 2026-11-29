@@ -6,6 +6,11 @@ const CAPABILITIES_TTL_MS = 5 * 60 * 1000;
 // A failed capabilities read (offline, a 401 at session expiry) keeps its fallback this long only, then asks again;
 // never the full five minutes.
 const CAPABILITIES_RETRY_MS = 10 * 1000;
+// A poll that fails (a timeout, the server restarting) is tried again: at its own interval a few times, then this often,
+// and gives up after this many failures in a row (about half an hour).
+const POLL_QUICK_RETRIES = 3;
+const POLL_RETRY_MS = 30 * 1000;
+const POLL_MAX_FAILURES = 60;
 const NON_BOOKMARKABLE_TYPES = ['TvChannel', 'Program', 'LiveTvChannel', 'LiveTvProgram'];
 
 const h = kit.h;
@@ -16,6 +21,19 @@ const formatTime = kit.format.time;
 const parseTime = kit.format.parseTime;
 const formatSize = kit.format.size;
 const report = kit.report;
+
+// How long a poll waits after its failures-th failure in a row.
+function pollRetryDelay(failures, interval) {
+    return failures <= POLL_QUICK_RETRIES ? interval : POLL_RETRY_MS;
+}
+
+// Whether a poll tries again after its failures-th failure in a row: for a network error, a timeout (408), a rate limit
+// (429) or a server error (5xx), up to POLL_MAX_FAILURES; never for an answer that won't get better by asking again
+// (401 signed out, 403 not allowed, 404 gone, any other 4xx).
+function pollMayRetry(error, failures) {
+    const status = error && error.status;
+    return failures < POLL_MAX_FAILURES && (!status || status === 408 || status === 429 || status >= 500);
+}
 
 const state = {
     playback: null,
@@ -93,10 +111,6 @@ function unavailableReason(bookmark) {
 function offeredPages(capabilities) {
     const pages = (capabilities && capabilities.Pages) || {};
     return { bookmarks: pages.Bookmarks === true, clips: pages.Clips === true };
-}
-
-function linkButton(text, onClick, attrs) {
-    return h('button', Object.assign({ type: 'button', class: kit.cls('link'), text: text, onclick: onClick }, attrs || {}));
 }
 
 // A clip file's URL with the token, as Jellyfin's own media URLs carry it: the owner's route, or with `admin` the

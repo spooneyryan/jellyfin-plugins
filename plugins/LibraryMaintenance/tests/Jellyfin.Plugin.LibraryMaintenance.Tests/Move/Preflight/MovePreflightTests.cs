@@ -140,7 +140,7 @@ public sealed class MovePreflightTests : IDisposable
     [Fact]
     public async Task TheJobStartProbeFile_CatchesWhatTheAccessCheckCant_AndChangesTheFolder()
     {
-        // DestinationWriteCheck.ProbeFile (job start, inside step 3a's suppression scope): the access check, then the
+        // DestinationWriteCheck.ProbeFile (the move job's, while the watcher's events are suppressed): the access check, then the
         // dot-named probe file, which the watcher does see; deleted at once.
         var (movie, _, _) = OwnFolderMovie();
         var unit = _w.Plan(movie, _w.MoviesLibrary, _w.CultLibrary);

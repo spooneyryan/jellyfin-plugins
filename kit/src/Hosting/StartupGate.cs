@@ -10,8 +10,8 @@ namespace Jellyfin.Plugin.Kit.Hosting;
 /// </summary>
 /// <remarks>
 /// <para>Hosted services start before Jellyfin runs its startup tasks, which register the scheduled tasks and locate ffmpeg;
-/// <c>IServerApplicationHost.CoreStartupHasCompleted</c> turns true after them (<c>v10.11.5:
-/// Emby.Server.Implementations/ApplicationHost.cs:426</c>). Nothing heavy runs before the gate opens, and event handlers
+/// <c>IServerApplicationHost.CoreStartupHasCompleted</c> turns true after them (<c>Emby.Server.Implementations/ApplicationHost.cs</c>,
+/// line 426 at v10.11.5, 438 at v12.4). Nothing heavy runs before the gate opens, and event handlers
 /// that only enqueue are subscribed after it.</para>
 /// <para>It polls once a second on the given clock; the flag has no event. <see cref="KitBackgroundService"/> waits on it
 /// before its <c>RunAsync</c>.</para>

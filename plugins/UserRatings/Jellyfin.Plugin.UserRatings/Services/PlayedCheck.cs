@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Kit.Library;
@@ -11,7 +12,7 @@ namespace Jellyfin.Plugin.UserRatings.Services;
 
 /// <summary>
 /// <c>RequirePlayedToRate</c>'s check, the plugin's first use of the kit's <see cref="FreshUserData"/>. A leaf item (a movie, an episode, a video, a book…) is played when
-/// its user data, read fresh from the database, says so: on 10.11.5 <c>GetUserData</c> on core's cached instance can answer
+/// its user data, read fresh from the database, says so: on 10.11 <c>GetUserData</c> on core's cached instance can answer
 /// with a blank record (core sets a parent's snapshot to null when a child changes), and the fresh read repairs that
 /// snapshot too. On Jellyfin 12 an unplayed video is played when another version of it is (a count query with the user's
 /// <c>IsPlayed</c> filter). A Series, Season or MusicAlbum is played when any of its episodes or tracks is, which a count query with
@@ -19,9 +20,16 @@ namespace Jellyfin.Plugin.UserRatings.Services;
 /// </summary>
 internal sealed class PlayedCheck
 {
+    /// <summary>The most items whose Warning is remembered.</summary>
+    public const int MaxWarned = 1000;
+
     private readonly ILibraryManager _library;
     private readonly FreshUserData _userData;
     private readonly ILogger _logger;
+
+    // The items whose unreadable user data was logged at Warning: once per item, the rest at Debug (a page asks on every
+    // view). Cleared when it reaches MaxWarned.
+    private readonly ConcurrentDictionary<Guid, byte> _warned = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PlayedCheck"/> class.
@@ -70,7 +78,15 @@ internal sealed class PlayedCheck
 
         if (_userData.Read(item.Id, user) is not { } fresh)
         {
-            _logger.LogWarning("The user data of item {ItemId} couldn't be read from the database, so whether it was played isn't known", item.Id);
+            if (_warned.Count >= MaxWarned)
+            {
+                _warned.Clear();
+            }
+
+            _logger.Log(
+                _warned.TryAdd(item.Id, 0) ? LogLevel.Warning : LogLevel.Debug,
+                "The user data of item {ItemId} couldn't be read from the database, so whether it was played isn't known",
+                item.Id);
             return null;
         }
 

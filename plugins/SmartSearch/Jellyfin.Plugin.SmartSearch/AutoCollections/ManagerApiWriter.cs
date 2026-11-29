@@ -70,7 +70,7 @@ internal sealed class ManagerApiWriter
 
         if (_warned.TryAdd(definition.Id, true))
         {
-            _logger.LogWarning("Auto-collection {Id} is sorted by its query, which the server's collection calls can't keep; it is sorted by name.", definition.Id);
+            _logger.LogWarning("Dynamic collection {DefinitionId} is sorted by its query, which the server's collection calls can't keep; it is sorted by name", definition.Id);
         }
 
         return definition with { Presentation = definition.Presentation with { SortMode = SmartSearchSortMode.SortName } };
@@ -124,7 +124,7 @@ internal sealed class ManagerApiWriter
             var fresh = _persistence.Reload(box.Id);
             if (fresh is null || !CollectionLocator.HasTether(fresh, definition.Id))
             {
-                _logger.LogWarning("Auto-collection {Id}: its collection changed hands during the write; its presentation is left for the next run.", definition.Id);
+                _logger.LogWarning("Dynamic collection {DefinitionId}: its collection changed hands during the write; its presentation is left for the next run", definition.Id);
                 return true;
             }
 

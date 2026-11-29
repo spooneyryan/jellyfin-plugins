@@ -10,8 +10,8 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
 /// A user's delete of several records' clip files, file first (as one delete does): the bulk delete of bookmarks
-/// with their clips (<c>POST /Bookmarks/BulkDelete</c> with <c>DeleteClips</c>) and of clips (since 1.2.0,
-/// <c>POST /Bookmarks/Clips/BulkDelete</c>). Each record's file is deleted inside the store's write of the records, so the
+/// with their clips (<c>POST /Bookmarks/BulkDelete</c> with <c>DeleteClips</c>) and of clips
+/// (<c>POST /Bookmarks/Clips/BulkDelete</c>). Each record's file is deleted inside the store's write of the records, so the
 /// record checked is the one written, and only once it is gone does the record change; a file in use is tried again in the
 /// next write, after the pause outside the store's lock, up to <see cref="ClipFileOps.Attempts"/> times. A path the guard
 /// refuses and a clip folder that can't be reached are found before the first write, so a slow drive never holds the store's
@@ -43,7 +43,7 @@ internal static class ClipFileBatchDelete
     /// <param name="requireRecognisedFolder">Whether a file gone from a clip folder that is there but isn't recognised as the
     /// clips' own (no marker file of its own; <see cref="ClipFileOps.IsRecognisedRoot"/>) is left as it is, reported as refused
     /// (<see cref="ClipFileOps.Unrecognised"/>), instead of counting as deleted: the clips' bulk delete of the My Clips page
-    /// and, since 1.2.0, the bookmarks' bulk delete with their clips (whose record would otherwise go while
+    /// and the bookmarks' bulk delete with their clips (whose record would otherwise go while
     /// the file is probably fine in the real folder).</param>
     /// <param name="cancellationToken">Cancels waiting for the store and the pauses.</param>
     /// <returns>The records changed, those left as they were with the result of their file's delete, and those left because
@@ -125,7 +125,7 @@ internal static class ClipFileBatchDelete
                     keptNow.Clear();
                     looks.Clear();
 
-                    // The records this write lets go of their files may name one file between them (Bookmarks 1.1.3): it is
+                    // The records this write lets go of their files may name one file between them: it is
                     // deleted once, for them all; one any other record names is kept for that one.
                     var deletedWith = document.Bookmarks
                         .Where(b => attemptPending.Contains(b.Id) && isTarget(b) && isInProgress?.Invoke(b) != true)
@@ -216,7 +216,7 @@ internal static class ClipFileBatchDelete
             }
         }
 
-        // Since 1.3.0: the artwork of the clip files the records let go of, once nothing names them (never failing the delete).
+        // The artwork of the clip files the records let go of, once nothing names them (never failing the delete).
         if (changed.Count > 0)
         {
             await files.ArtworkAfterLetGoAsync(changed.Values.Select(b => b.Clip?.FilePath)).ConfigureAwait(false);

@@ -14,6 +14,8 @@ using Jellyfin.Plugin.AccessRoles.Configuration;
 using Jellyfin.Plugin.AccessRoles.Enforcement;
 using Jellyfin.Plugin.AccessRoles.Sync;
 using Jellyfin.Plugin.Kit.Api;
+using Jellyfin.Plugin.Kit.Storage;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.AccessRoles.Services;
 
@@ -23,12 +25,17 @@ namespace Jellyfin.Plugin.AccessRoles.Services;
 /// before and after, with its <c>PreviewToken</c>, and the save checked against that token (409 <c>Changed</c> naming the
 /// settings changed meanwhile, nothing saved). A key whose type carries secrets added to the configuration-read
 /// allow-list needs the admin's confirmation. A save is the plugin configuration's own (Jellyfin's
-/// <c>UpdateConfiguration</c>, so whatever reads it sees it at once), audited <c>SettingsChanged</c>.
+/// <c>UpdateConfiguration</c>, so whatever reads it sees it at once), audited <c>SettingsChanged</c> and logged with the
+/// actor (a Warning when it switches a protection off). A change through Jellyfin's own plugin configuration endpoint is
+/// noticed by <see cref="AccessRolesSettingsWatch"/>.
 /// </summary>
 internal sealed partial class AccessRolesSettingsService : IAccessRolesSettings
 {
     /// <summary>The most keys the allow-list takes.</summary>
     public const int MaxAllowListKeys = 50;
+
+    /// <summary>The most daily snapshots <c>SnapshotsToKeep</c> may ask for; the daily snapshot step holds the setting to it too.</summary>
+    public const int MaxSnapshotsToKeep = SnapshotRotation.MaxDailySnapshots;
 
     /// <summary>The configuration keys whose type carries secrets.</summary>
     public static readonly IReadOnlyList<string> SecretKeys = ["network", "livetv", "database", "subtitles"];
@@ -48,6 +55,8 @@ internal sealed partial class AccessRolesSettingsService : IAccessRolesSettings
     private readonly IPluginConfigurationProvider _configuration;
     private readonly IServerUsers _users;
     private readonly AccessRolesAuditLog _audit;
+    private readonly ILogger _logger;
+    private readonly AccessRolesSettingsWatch? _watch;
     private readonly object _save = new();
 
     /// <summary>
@@ -56,14 +65,19 @@ internal sealed partial class AccessRolesSettingsService : IAccessRolesSettings
     /// <param name="configuration">The plugin configuration.</param>
     /// <param name="users">The server's users, for the audit line's actor.</param>
     /// <param name="audit">The audit log.</param>
-    public AccessRolesSettingsService(IPluginConfigurationProvider configuration, IServerUsers users, AccessRolesAuditLog audit)
+    /// <param name="logger">The logger.</param>
+    /// <param name="watch">The watch on changes made outside the Settings API, told about each save; <c>null</c> for none.</param>
+    public AccessRolesSettingsService(IPluginConfigurationProvider configuration, IServerUsers users, AccessRolesAuditLog audit, ILogger logger, AccessRolesSettingsWatch? watch = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(users);
         ArgumentNullException.ThrowIfNull(audit);
+        ArgumentNullException.ThrowIfNull(logger);
         _configuration = configuration;
         _users = users;
         _audit = audit;
+        _logger = logger;
+        _watch = watch;
     }
 
     /// <summary>
@@ -79,7 +93,7 @@ internal sealed partial class AccessRolesSettingsService : IAccessRolesSettings
         {
             EnableWebUi = configuration.EnableWebUi,
             ReportWebAnchorProblems = configuration.ReportWebAnchorProblems,
-            SnapshotsToKeep = Math.Max(0, configuration.SnapshotsToKeep),
+            SnapshotsToKeep = SnapshotRotation.DailySnapshotsToKeep(configuration.SnapshotsToKeep, MaxSnapshotsToKeep),
             EnforcementEnabled = configuration.EnforcementEnabled,
             LibrarySyncEnabled = configuration.LibrarySyncEnabled,
             ReconcileIntervalMinutes = Math.Clamp(configuration.ReconcileIntervalMinutes, 1, 60),
@@ -116,11 +130,13 @@ internal sealed partial class AccessRolesSettingsService : IAccessRolesSettings
         // Read, checked and saved under one lock, so two saves can't both pass the same token; the audit line after it.
         AccessRolesSettingsChangeDto answer;
         List<string> secrets;
+        List<string> off;
         lock (_save)
         {
             var current = _configuration.GetConfiguration();
             var before = Read(current);
             var after = Merge(before, body);
+            off = ProtectionsOff(before, after);
             var changes = Changes(before, after);
             secrets = [.. (after.ConfigurationReadAllowList ?? []).Where(k => SecretKeys.Contains(k, StringComparer.Ordinal) && !(before.ConfigurationReadAllowList ?? []).Contains(k, StringComparer.Ordinal))];
             var lines = Lines(changes);
@@ -161,21 +177,93 @@ internal sealed partial class AccessRolesSettingsService : IAccessRolesSettings
                 return answer;
             }
 
-            _configuration.Save(Apply(Copy(current), after, changes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal)));
+            var expectation = _watch?.Expect(after);
+            var saved = false;
+            try
+            {
+                _configuration.Save(Apply(Copy(current), after, changes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal)));
+                saved = true;
+            }
+            finally
+            {
+                if (expectation is not null)
+                {
+                    _watch!.Forget(expectation, saveFailed: !saved);
+                }
+            }
         }
 
+        // Logged before the audit line, so a change is in the server log even when the audit folder can't be written.
         var actor = AuditActor.Of(caller, id => _users.Find(id)?.Name);
+        var changed = string.Join(", ", answer.Changes.Select(c => c.Name));
+        if (off.Count > 0 || secrets.Count > 0)
+        {
+            _logger.LogWarning(
+                "Access Roles' settings were changed by {ActorKind} {ActorUserId}, switching protections off ({Off}); changed: {Names}",
+                actor.Kind,
+                actor.UserId,
+                string.Join(", ", secrets.Count > 0 ? [.. off, nameof(AccessRolesSettingsDto.ConfigurationReadAllowList) + " (" + string.Join(", ", secrets) + ")"] : off),
+                changed);
+        }
+        else
+        {
+            _logger.LogInformation("Access Roles' settings were changed by {ActorKind} {ActorUserId}: {Names}", actor.Kind, actor.UserId, changed);
+        }
+
         await _audit.AppendAsync(
             [
                 new AuditRecord(actor, AuditActions.SettingsChanged, null, null, null, new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
-                    ["Changes"] = answer.Changes.Select(c => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = c.Name, ["Before"] = c.Before, ["After"] = c.After }).ToList(),
+                    ["Changes"] = ChangeDetails(answer.Changes),
                     ["SecretKeysAdded"] = secrets
                 })
             ],
             CancellationToken.None).ConfigureAwait(false);
         return answer;
     }
+
+    /// <summary>
+    /// Gets the settings whose change switches a protection off (enforcement, the library sync, the hardening, the
+    /// configuration-read guard, the restart block, the public user list's trim, the web client's guard).
+    /// </summary>
+    /// <param name="before">The settings before.</param>
+    /// <param name="after">The settings after.</param>
+    /// <returns>Their names, in the Settings tab's order.</returns>
+    internal static List<string> ProtectionsOff(AccessRolesSettingsDto before, AccessRolesSettingsDto after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        var off = new List<string>();
+        void Off(bool switchedOff, string name)
+        {
+            if (switchedOff)
+            {
+                off.Add(name);
+            }
+        }
+
+        Off(before.EnforcementEnabled == true && after.EnforcementEnabled == false, nameof(AccessRolesSettingsDto.EnforcementEnabled));
+        Off(before.LibrarySyncEnabled == true && after.LibrarySyncEnabled == false, nameof(AccessRolesSettingsDto.LibrarySyncEnabled));
+        Off(!Is(before.LibraryHardening, "Off") && Is(after.LibraryHardening, "Off"), nameof(AccessRolesSettingsDto.LibraryHardening));
+        Off(Is(before.NonAdminConfigurationReads, "AllowList") && Is(after.NonAdminConfigurationReads, "Redact"), nameof(AccessRolesSettingsDto.NonAdminConfigurationReads));
+        Off(before.BlockNonAdminRestart == true && after.BlockNonAdminRestart == false, nameof(AccessRolesSettingsDto.BlockNonAdminRestart));
+        Off(before.TrimPublicUsers == true && after.TrimPublicUsers == false, nameof(AccessRolesSettingsDto.TrimPublicUsers));
+        Off(before.EnableWebUi == true && after.EnableWebUi == false, nameof(AccessRolesSettingsDto.EnableWebUi));
+        return off;
+    }
+
+    /// <summary>Gets the settings that differ, each before and after as text.</summary>
+    /// <param name="before">The settings before.</param>
+    /// <param name="after">The settings after.</param>
+    /// <returns>The changes, in the Settings tab's order.</returns>
+    internal static List<AccessRolesSettingChangeDto> Changes(AccessRolesSettingsDto before, AccessRolesSettingsDto after)
+        => [.. Names.Select(n => new AccessRolesSettingChangeDto { Name = n, Before = Text(before, n), After = Text(after, n) }).Where(c => !string.Equals(c.Before, c.After, StringComparison.Ordinal))];
+
+    /// <summary>Gets the changes as a <c>SettingsChanged</c> line's <c>Changes</c> detail.</summary>
+    /// <param name="changes">The changes.</param>
+    /// <returns>The detail.</returns>
+    internal static List<Dictionary<string, object?>> ChangeDetails(IEnumerable<AccessRolesSettingChangeDto> changes)
+        => [.. changes.Select(c => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = c.Name, ["Before"] = c.Before, ["After"] = c.After })];
 
     private static bool Is(string? value, string expected) => string.Equals(value?.Trim(), expected, StringComparison.OrdinalIgnoreCase);
 
@@ -184,7 +272,7 @@ internal sealed partial class AccessRolesSettingsService : IAccessRolesSettings
     {
         EnableWebUi = body.EnableWebUi ?? before.EnableWebUi,
         ReportWebAnchorProblems = body.ReportWebAnchorProblems ?? before.ReportWebAnchorProblems,
-        SnapshotsToKeep = Range(body.SnapshotsToKeep, before.SnapshotsToKeep, 0, 100, nameof(body.SnapshotsToKeep)),
+        SnapshotsToKeep = Range(body.SnapshotsToKeep, before.SnapshotsToKeep, 0, MaxSnapshotsToKeep, nameof(body.SnapshotsToKeep)),
         EnforcementEnabled = body.EnforcementEnabled ?? before.EnforcementEnabled,
         LibrarySyncEnabled = body.LibrarySyncEnabled ?? before.LibrarySyncEnabled,
         ReconcileIntervalMinutes = Range(body.ReconcileIntervalMinutes, before.ReconcileIntervalMinutes, 1, 60, nameof(body.ReconcileIntervalMinutes)),
@@ -217,7 +305,7 @@ internal sealed partial class AccessRolesSettingsService : IAccessRolesSettings
             ?? throw PluginException.Invalid(name + " must be " + string.Join(" or ", allowed) + ".");
     }
 
-    // Off or Standard; Strict (1.1) only as it is stored already.
+    // Off or Standard; Strict only as it is stored already (it isn't built yet, and acts as Standard).
     private static string? Hardening(string? value, string? current)
     {
         if (value is null)
@@ -229,7 +317,7 @@ internal sealed partial class AccessRolesSettingsService : IAccessRolesSettings
         {
             return string.Equals(current, "Strict", StringComparison.Ordinal)
                 ? current
-                : throw PluginException.Invalid("LibraryHardening Strict arrives in 1.1: choose Off or Standard.");
+                : throw PluginException.Invalid("LibraryHardening Strict isn't available: choose Off or Standard.");
         }
 
         return OneOf(value, current, nameof(AccessRolesSettingsDto.LibraryHardening), "Off", "Standard");
@@ -275,9 +363,6 @@ internal sealed partial class AccessRolesSettingsService : IAccessRolesSettings
             var other => other?.ToString() ?? string.Empty
         }
     };
-
-    private static List<AccessRolesSettingChangeDto> Changes(AccessRolesSettingsDto before, AccessRolesSettingsDto after)
-        => [.. Names.Select(n => new AccessRolesSettingChangeDto { Name = n, Before = Text(before, n), After = Text(after, n) }).Where(c => !string.Equals(c.Before, c.After, StringComparison.Ordinal))];
 
     private static Dictionary<string, string> Lines(IReadOnlyList<AccessRolesSettingChangeDto> changes)
     {

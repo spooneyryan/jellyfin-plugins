@@ -117,13 +117,14 @@
 [aria-invalid="true"].jfss-rule-input,[aria-invalid="true"].jfss-picker-input,.jfss-advanced select[aria-invalid="true"]{outline:2px solid var(--jfss-warning);outline-offset:1px}
 .jfss-node-action:focus-visible,.jfss-add-rule:focus-visible,.jfss-add-group:focus-visible{outline:2px solid var(--jfss-accent);outline-offset:2px}
 .jfss-tv .jfss-rule-line{flex-direction:column;align-items:stretch}
+.jfss-tv .jfss-rule-editor{flex:0 0 auto}
 .jfss-tv .jfss-rule-field,.jfss-tv .jfss-rule-op,.jfss-tv .jfss-rule-input,.jfss-tv .jfss-picker-input{width:100%;max-width:none}
 .jfss-tv .jfss-node-tools{margin-inline-start:0}
 .jfss-tv .jfss-children{margin-inline-start:1.6em}
 @media (max-width:40em){.jfss-children{margin-inline-start:.5em}.jfss-group{padding:.4em}.jfss-rule-line{align-items:stretch}.jfss-rule-field,.jfss-rule-op{flex:1 1 100%;min-width:0;width:100%}.jfss-rule-editor{flex-basis:100%}.jfss-rule-input,.jfss-rule-input[type="number"]{flex:1 1 0;width:auto}.jfss-node-tools{margin-inline-start:0}}
 @media (pointer:coarse){.jfss-node-action,.jfss-choice{min-width:40px;min-height:40px}.jfss-add-rule,.jfss-add-group,.jfss-picker-add{min-height:40px}}
 @media (forced-colors:active){.jfss-group{border:1px solid CanvasText}[aria-invalid="true"].jfss-rule-input,[aria-invalid="true"].jfss-picker-input,.jfss-advanced select[aria-invalid="true"]{outline:2px solid Mark}}
-/* The Auto-collections tab: rows like the saved tab's, a status chip, panels for what needs a manager; the editor a
+/* The Dynamic collections tab: rows like the saved tab's, a status chip, panels for what needs a manager; the editor a
    wide dialog (the whole screen on a phone) of sections, with the preview's posters in rows that scroll sideways. */
 .jfss-ac-tools{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:.4em 1.4em;margin-bottom:.4em}
 .jfss-ac-list{display:flex;flex-direction:column}

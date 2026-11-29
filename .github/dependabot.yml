@@ -1,0 +1,8 @@
+# Proposes updates of the actions the workflow uses. NuGet packages are left out on purpose: the server packages are
+# pinned to what each Jellyfin line ships (ServerPackagePinTests).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

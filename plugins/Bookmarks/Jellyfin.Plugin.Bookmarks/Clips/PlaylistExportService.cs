@@ -19,7 +19,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// Playlist exports (since 1.5.0 / 2.3.0, <see cref="IBookmarkPlaylistExport"/>): a background worker that joins a
+/// Playlist exports (<see cref="IBookmarkPlaylistExport"/>): a background worker that joins a
 /// playlist's videos into one MP4 in the clip folder, one export at a time, beside the clip jobs.
 /// </summary>
 /// <remarks>
@@ -111,7 +111,7 @@ internal sealed class PlaylistExportService : IBookmarkPlaylistExport, IDisposab
         string? problem = plan.Problem;
         if (problem is null)
         {
-            var space = await _guard.CheckBeforeQueueAsync(plan.OutputFolder, plan.EstimatedBytes, Guid.Empty, cancellationToken).ConfigureAwait(false);
+            var space = await _guard.CheckBeforeQueueAsync(plan.OutputFolder, plan.EstimatedBytes, ClipJobRef.None, cancellationToken).ConfigureAwait(false);
             if (space.Refused)
             {
                 problem = isAdmin ? space.AdminMessage : space.UserMessage;
@@ -154,6 +154,11 @@ internal sealed class PlaylistExportService : IBookmarkPlaylistExport, IDisposab
         var plan = PlanFor(user, playlistId);
         if (plan.Problem is not null)
         {
+            if (plan.FfmpegLacking)
+            {
+                _logger.LogWarning("Refused the export of playlist {PlaylistId} for user {UserId}: {Problem}", playlistId, user.Id, plan.Problem);
+            }
+
             throw BookmarkException.Invalid(plan.Problem);
         }
 
@@ -168,7 +173,7 @@ internal sealed class PlaylistExportService : IBookmarkPlaylistExport, IDisposab
             throw BookmarkException.Conflict(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"You have {active.Count} exports waiting or being made; start another once one is done."));
         }
 
-        var space = await _guard.CheckBeforeQueueAsync(plan.OutputFolder, plan.EstimatedBytes, Guid.Empty, cancellationToken).ConfigureAwait(false);
+        var space = await _guard.CheckBeforeQueueAsync(plan.OutputFolder, plan.EstimatedBytes, ClipJobRef.ExportOf(plan.PlaylistId), cancellationToken).ConfigureAwait(false);
         if (space.Refused)
         {
             throw new BookmarkException(PluginErrorKind.Unavailable, isAdmin ? space.AdminMessage : space.UserMessage);
@@ -376,10 +381,10 @@ internal sealed class PlaylistExportService : IBookmarkPlaylistExport, IDisposab
 
             using (var watch = CancellationTokenSource.CreateLinkedTokenSource(running.Token))
             {
-                var watchdog = _guard.WatchAsync(plan.OutputFolder, running, job.Id, watch.Token);
+                var watchdog = _guard.WatchAsync(plan.OutputFolder, running, ClipJobRef.Export(job.Id), watch.Token);
                 try
                 {
-                    await _runner.RunAsync(plan.EncoderPath, arguments, plan.Duration, running, running.Token).ConfigureAwait(false);
+                    await _runner.RunAsync(_logger, FfmpegRunLog.PlaylistExport, job.Id, plan.EncoderPath, arguments, plan.Duration, running, running.Token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -424,10 +429,13 @@ internal sealed class PlaylistExportService : IBookmarkPlaylistExport, IDisposab
         {
             var diskFull = ex is ClipExtractionException { FromStorageGuard: true }
                 ? null
-                : await _guard.DescribeFailureAsync(ex, plan.OutputFolder, tempPath is not null, job.Id).ConfigureAwait(false);
+                : await _guard.DescribeFailureAsync(ex, plan.OutputFolder, tempPath is not null, ClipJobRef.Export(job.Id)).ConfigureAwait(false);
             await DeleteTemporaryAsync(tempPath, job.Id).ConfigureAwait(false);
             var expected = diskFull is not null || ex is ClipExtractionException or IOException or UnauthorizedAccessException;
-            var message = diskFull ?? RedactPaths(ex.Message, plan, tempPath);
+            // An ffmpeg whose version Jellyfin couldn't read isn't refused up front; when it lacks what an export needs,
+            // the user gets the same plain sentence as for a known older one.
+            var lacking = ex is ClipExtractionException { ExitCode: not null } ? FfmpegRequirements.ExportRunProblem(ex.Message) : null;
+            var message = diskFull ?? lacking ?? RedactPaths(ex.Message, plan, tempPath);
             job.Finish(BookmarkPlaylistExportState.Failed, expected ? message : "Unexpected error: " + message);
             if (expected)
             {
@@ -453,7 +461,7 @@ internal sealed class PlaylistExportService : IBookmarkPlaylistExport, IDisposab
         await _files.NameGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var space = await _guard.CheckAtClaimAsync(plan.OutputFolder, plan.EstimatedBytes, job.Id, cancellationToken).ConfigureAwait(false);
+            var space = await _guard.CheckAtClaimAsync(plan.OutputFolder, plan.EstimatedBytes, ClipJobRef.Export(job.Id), cancellationToken).ConfigureAwait(false);
             if (space.Refused)
             {
                 throw new ClipExtractionException(space.UserMessage) { FromStorageGuard = true };
@@ -532,7 +540,7 @@ internal sealed class PlaylistExportService : IBookmarkPlaylistExport, IDisposab
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _logger.LogWarning("Could not give playlist export {ExportId} its poster: {Error}", exportId, ex.GetType().Name);
+            _logger.LogWarning("Could not give playlist export {ExportId} its poster: {Error}", exportId, ClipFiles.DescribeFileError(ex, image, target));
             _logger.LogDebug(ex, "Could not copy {Image} to {Path}", image, target);
         }
     }

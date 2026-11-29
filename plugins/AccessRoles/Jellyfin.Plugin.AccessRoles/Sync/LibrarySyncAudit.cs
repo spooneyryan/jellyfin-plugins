@@ -95,6 +95,12 @@ internal static class LibrarySyncAudit
             details["ChangedFields"] = result.Differences;
         }
 
+        if (result.DataFileError is { } dataFileError)
+        {
+            details["DataFileNotSaved"] = true;
+            details["DataFileError"] = dataFileError;
+        }
+
         if (result.Kind is SyncActionKind.Release or SyncActionKind.DropRelease && result.Effective?.PendingRelease is { } release)
         {
             details["Choice"] = release.Choice.Name;
@@ -225,7 +231,7 @@ internal static class LibrarySyncAudit
         ArgumentNullException.ThrowIfNull(catalog);
         var posted = result.Native;
         var written = result.Target ?? posted;
-        return new AuditRecord(actor, AuditActions.ManualEditOverridden, result.User.Id, null, result.User.Name, new Dictionary<string, object?>(StringComparer.Ordinal)
+        var details = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["Reason"] = result.Reason,
             ["Trigger"] = SyncTrigger.PolicySave.ToString(),
@@ -237,7 +243,15 @@ internal static class LibrarySyncAudit
             ["Overridden"] = Change(written, posted, catalog),
             ["EnabledFolders"] = Change(before, written, catalog),
             ["Outcome"] = result.Outcome?.ToString()
-        });
+        };
+        if (result.DataFileError is { } dataFileError)
+        {
+            // The save is made; what the sync records about it wasn't saved (the next run records it).
+            details["DataFileNotSaved"] = true;
+            details["DataFileError"] = dataFileError;
+        }
+
+        return new AuditRecord(actor, AuditActions.ManualEditOverridden, result.User.Id, null, result.User.Name, details);
     }
 
     /// <summary>
@@ -358,6 +372,16 @@ internal static class LibrarySyncAudit
         if (write.NativeChanged && write.Before is { } found)
         {
             details["Found"] = Fields(found, catalog);
+        }
+
+        if (write.Error is { } error)
+        {
+            details["Error"] = error;
+        }
+
+        if (write.FailedSaveError is { } failedSave)
+        {
+            details["FailedSaveError"] = failedSave;
         }
     }
 

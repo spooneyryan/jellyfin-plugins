@@ -49,6 +49,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -100,7 +101,7 @@ for (const name of ['admin', 'viewer', 'viewer2']) {
     if (!credentials[name]) throw new Error(`no ${name} in credentials.json; run Initialize-Sandbox.ps1`);
 }
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', 'AccessRoles', 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', 'AccessRoles', buildFileFor(sandboxRoot)), 'utf8');
 const plugin = { version: (/^version:\s*"?([^"\r\n]+)"?\s*$/m.exec(yaml) || [])[1] };
 
 const checks = [];
@@ -135,7 +136,7 @@ function request(method, p, body = null) {
 
 async function step(label, method, p, body = null) {
     const r = await request(method, p, body);
-    transcript.push({ step: label, request: `${method} ${p}`, body: body === null ? undefined : body, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, request: `${method} ${p}`, body: body === null ? undefined : body, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 

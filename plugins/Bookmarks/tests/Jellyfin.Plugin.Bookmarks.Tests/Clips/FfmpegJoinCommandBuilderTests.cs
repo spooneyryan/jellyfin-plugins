@@ -6,7 +6,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Bookmarks.Tests.Clips;
 
 /// <summary>
-/// The playlist export's ffmpeg command (since 1.5.0 / 2.3.0): one input per video, each read for its length only; a filter
+/// The playlist export's ffmpeg command: one input per video, each read for its length only; a filter
 /// graph (in a file) that brings every picture to one size, shape kept with black bars, square pixels, one frame rate,
 /// 4:2:0, and every sound to 48 kHz stereo (silence for a video without sound), each cut to exactly its video's length so
 /// sound and picture stay together, then joined in order; H.264 and AAC with the clip settings, into an MP4.

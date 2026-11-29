@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// A clip's video's artwork beside the clip file (since 1.3.0 / 2.1.0, the setting <c>GiveClipsVideoArtwork</c>): when the
+/// A clip's video's artwork beside the clip file (the setting <c>GiveClipsVideoArtwork</c>): when the
 /// clip folder is a Home Videos and Photos library, Jellyfin shows the film's poster and backdrop for the clip instead of a
 /// frame. Beside <c>&lt;clip&gt;.mp4</c> it writes <c>&lt;clip&gt;-poster.&lt;ext&gt;</c> from the video's Primary image and
 /// <c>&lt;clip&gt;-fanart.&lt;ext&gt;</c> from its first Backdrop; for an episode, the series' Primary image as the poster, the
@@ -20,7 +20,7 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// (<see cref="ClipArtworkNames"/>, <see cref="IClipArtworkSource"/>).
 /// </summary>
 /// <remarks>
-/// <para><b>The clip's first frame</b> (since 1.7.0 / 2.5.0, the setting <c>UseClipFirstFrameAsThumbnail</c>, on by
+/// <para><b>The clip's first frame</b> (the setting <c>UseClipFirstFrameAsThumbnail</c>, on by
 /// default): Jellyfin's ffmpeg takes the clip file's very first frame (<see cref="IClipFrameExtractor"/>) as
 /// <c>&lt;clip&gt;-poster.jpg</c>, and a copy of it as <c>&lt;clip&gt;-thumb.jpg</c>, in place of the film's poster and an
 /// episode's image; <c>-fanart</c> stays the film's backdrop while <c>GiveClipsVideoArtwork</c> is on (the frame is written
@@ -32,7 +32,9 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// poster or thumb that is the clip file's frame (its time) goes when the video has no image of that kind to replace it.</para>
 /// <para><b>Written</b> only for a clip that is <c>Completed</c>, whose file is there in a recorded clip folder or a folder
 /// directly inside it, as the guard sees it (<see cref="ClipFileOps.Check"/>: no link on the way, no rename under way), whose
-/// file name is one Bookmarks gives (<see cref="ClipNamePattern"/>), and whose video is still in the library. Only image files
+/// clip folder is recognised by its marker (<see cref="ClipFileOps.IsRecognisedRoot"/>: nothing is written into a folder that
+/// isn't proven to be the clips' own), whose file name is one Bookmarks gives (<see cref="ClipNamePattern"/>), and whose
+/// video is still in the library. Only image files
 /// stored locally are copied (never a remote URL), in their own format when it is JPEG, PNG or WebP. Each copy is written
 /// under a temporary name of its own (<c>&lt;name&gt;.&lt;32 hex digits&gt;.tmp</c>) and then moved over the artwork file of
 /// that exact name, the only files ever replaced; a copy whose size and last write time are the image's already is left as it
@@ -110,7 +112,7 @@ internal sealed class ClipArtwork : IDisposable
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await SyncOneAsync(record, run, cancellationToken).ConfigureAwait(false);
+            await SyncOneAsync(record, run, [], cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -141,10 +143,11 @@ internal sealed class ClipArtwork : IDisposable
         {
             if (Enabled)
             {
+                var recognised = new Dictionary<string, bool>(ClipRootPaths.Comparer);
                 foreach (var record in _store.GetClipRecords(null))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await SyncOneAsync(record, run, cancellationToken).ConfigureAwait(false);
+                    await SyncOneAsync(record, run, recognised, cancellationToken).ConfigureAwait(false);
                 }
             }
             else
@@ -202,13 +205,7 @@ internal sealed class ClipArtwork : IDisposable
                     continue;
                 }
 
-                if (!recognised.TryGetValue(clip.Root, out var isOurs))
-                {
-                    isOurs = _files.IsRecognisedRoot(clip.Root);
-                    recognised[clip.Root] = isOurs;
-                }
-
-                if (!isOurs || !IsOrphaned(clip.Folder, clip.Stem, named))
+                if (!IsRecognised(clip.Root, recognised) || !IsOrphaned(clip.Folder, clip.Stem, named))
                 {
                     continue;
                 }
@@ -268,7 +265,7 @@ internal sealed class ClipArtwork : IDisposable
 
             if (Enabled && _store.Get(bookmarkId) is { } record)
             {
-                await SyncOneAsync(record, run, cancellationToken).ConfigureAwait(false);
+                await SyncOneAsync(record, run, [], cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -285,17 +282,31 @@ internal sealed class ClipArtwork : IDisposable
     private static bool IsFrameOf(ClipFileIdentity? image, ClipFileIdentity clipFile)
         => image is not null && image.Length > 0 && image.WrittenUtc.Ticks == clipFile.WrittenUtc.Ticks;
 
+    // Whether a clip folder is recognised as the clips' own (its marker), looked at once per folder in a run.
+    private bool IsRecognised(string root, Dictionary<string, bool> recognised)
+    {
+        if (!recognised.TryGetValue(root, out var isOurs))
+        {
+            isOurs = _files.IsRecognisedRoot(root);
+            recognised[root] = isOurs;
+        }
+
+        return isOurs;
+    }
+
     // One clip's artwork, when it may have some; a failure is a Warning and counted. The video's artwork needs its library
-    // item; the clip's first frame (since 1.7.0 / 2.5.0) only the clip file. A frame that couldn't be taken leaves the poster
-    // and the thumb to the video's images, as without the setting.
-    private async Task SyncOneAsync(Bookmark record, ClipArtworkRun run, CancellationToken cancellationToken)
+    // item; the clip's first frame only the clip file. A frame that couldn't be taken leaves the poster
+    // and the thumb to the video's images, as without the setting. A clip in a folder that isn't recognised as the clips'
+    // own gets none: nothing is written there until the folder is confirmed.
+    private async Task SyncOneAsync(Bookmark record, ClipArtworkRun run, Dictionary<string, bool> recognised, CancellationToken cancellationToken)
     {
         var videoArtwork = VideoArtwork && BookmarkRecordRules.HasLibraryItem(record);
         var frames = Frames;
         if (record.Clip is not { Status: BookmarkClipStatus.Completed, FilePath: { Length: > 0 } path }
             || !(videoArtwork || frames)
             || Locate(path) is not { } clip
-            || clip.Verdict != ClipPathVerdict.Exists)
+            || clip.Verdict != ClipPathVerdict.Exists
+            || !IsRecognised(clip.Root, recognised))
         {
             return;
         }
@@ -351,7 +362,7 @@ internal sealed class ClipArtwork : IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             run.Failed++;
-            _logger.LogWarning("Could not give the clip of bookmark {BookmarkId} its video's artwork: {Error}", record.Id, ex.GetType().Name);
+            _logger.LogWarning("Could not give the clip of bookmark {BookmarkId} its video's artwork: {Error}", record.Id, ClipFiles.DescribeFileError(ex, clip.FullPath));
             _logger.LogDebug(ex, "Could not give {Path} its video's artwork", clip.FullPath);
         }
     }
@@ -397,7 +408,7 @@ internal sealed class ClipArtwork : IDisposable
                 // Nothing partial stays: the temporary file goes (or the daily clean-up deletes it, as a stale .tmp of ours).
                 TryDelete(temporary);
                 run.FramesFailed++;
-                _logger.LogWarning("Could not take the first frame of the clip of bookmark {BookmarkId} ({Error}); its video's images are used", bookmarkId, ex.GetType().Name);
+                _logger.LogWarning("Could not take the first frame of the clip of bookmark {BookmarkId} ({Error}); its video's images are used", bookmarkId, ClipFiles.DescribeFileError(ex, clip.FullPath));
                 _logger.LogDebug(ex, "Could not take the first frame of {Path}", clip.FullPath);
                 return null;
             }
@@ -561,7 +572,7 @@ internal sealed class ClipArtwork : IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
                 run.FoldersLeftOut++;
-                _logger.LogWarning("Could not look for orphaned clip artwork in a clip folder ({Error}); it is looked at again tomorrow", ex.GetType().Name);
+                _logger.LogWarning("Could not look for orphaned clip artwork in a clip folder ({Error}); it is looked at again tomorrow (the clip folder {RootId}: {Reason})", ex.GetType().Name, ClipRootPaths.RootId(root), ClipFiles.DescribeFolderError(ex, root));
                 _logger.LogDebug(ex, "Could not list {Folder}", root);
                 continue;
             }
@@ -655,7 +666,7 @@ internal sealed class ClipArtwork : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             run.NotDeleted++;
-            _logger.LogWarning("Could not delete an orphaned clip artwork file ({Error}); it is tried again tomorrow", ex.GetType().Name);
+            _logger.LogWarning("Could not delete an orphaned clip artwork file ({Error}); it is tried again tomorrow: {Reason}", ex.GetType().Name, ClipFiles.DescribeFileError(ex, path));
             _logger.LogDebug(ex, "Could not delete {Path}", path);
         }
     }
@@ -680,7 +691,7 @@ internal sealed class ClipArtwork : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _logger.LogWarning("Could not move a renamed clip's artwork file ({Error}); it is written again under the new name", ex.GetType().Name);
+            _logger.LogWarning("Could not move a renamed clip's artwork file ({Error}); it is written again under the new name: {Reason}", ex.GetType().Name, ClipFiles.DescribeFileError(ex, from, to));
             _logger.LogDebug(ex, "Could not move {From} to {To}", from, to);
         }
     }

@@ -5,7 +5,7 @@ namespace Jellyfin.Plugin.Bookmarks.Library;
 
 /// <summary>
 /// Bookmarks' post-scan task: inside every library scan it flushes the kit's library-change monitor as a full pass,
-/// synchronously, to Bookmarks' consumers (the identity service, and the developer library change demo). It runs before
+/// synchronously, to Bookmarks' consumers (the identity service; in a build with the developer demos, also the library demos). It runs before
 /// Jellyfin's own post-scan tasks, whose changes (items whose parent is gone, by-name artists, genres, studios, box sets)
 /// reach the consumers as the batch right after the scan (<c>AfterFullPass</c>).
 /// </summary>

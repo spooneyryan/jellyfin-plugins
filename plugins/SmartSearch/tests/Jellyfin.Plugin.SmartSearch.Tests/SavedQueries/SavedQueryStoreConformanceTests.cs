@@ -65,7 +65,7 @@ internal sealed class SavedQueryStoreConformance : StoreConformance<SavedQueries
         ILogger logger,
         TimeProvider timeProvider)
         => currentVersion == CurrentVersion && migrations.Count == 0
-            ? SavedQueryStore.CreateStore(file, logger, timeProvider)
+            ? SavedQueryStore.CreateStore(file, logger, timeProvider, recoveryPage: true)
             : base.CreateStore(file, currentVersion, createEmpty, migrations, logger, timeProvider);
 
     public override bool AddUnknownRecordField(JsonObject root, string name, JsonNode value)

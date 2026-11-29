@@ -25,7 +25,7 @@ using Xunit;
 namespace Jellyfin.Plugin.UserRatings.Tests.Services;
 
 /// <summary>
-/// The fixes of the 0.3.19 verification (0.3.20.0): the ledger keeps pointing at a deleted rating through Replace
+/// The fixes of the 0.3.19 verification: the ledger keeps pointing at a deleted rating through Replace
 /// and through a restore, a restore undoes what an import did and keeps only this server's own deletions, a moderated
 /// review never comes back, the export's file really goes, and the rest.
 /// </summary>

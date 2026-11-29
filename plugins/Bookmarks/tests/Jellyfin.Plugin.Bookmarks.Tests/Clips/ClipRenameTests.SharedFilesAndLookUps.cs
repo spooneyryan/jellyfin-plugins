@@ -12,7 +12,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Bookmarks.Tests.Clips;
 
 /// <summary>
-/// A clip's rename, guarded since 1.2.0: a clip file another record names too (two records
+/// A clip's rename, guarded: a clip file another record names too (two records
 /// left on one file by a version before 1.1.3) is never moved away from it, and a clip folder that can't answer a look-up of
 /// a new name ends the rename at the first one.
 /// </summary>
@@ -81,7 +81,7 @@ public sealed partial class ClipRenameTests
 
         Assert.Equal((PluginErrorKind.Unavailable, ClipFileOps.FolderUnreachableMessage), (error.Kind, error.Message));
 
-        // Since 1.2.0 the attempt is made once more after a pause, outside the store's lock: two look-ups.
+        // The attempt is made once more after a pause, outside the store's lock: two look-ups.
         Assert.Equal(2, lookups);
         Assert.Empty(_fileSystem.Moves);
         Assert.True(File.Exists(file));

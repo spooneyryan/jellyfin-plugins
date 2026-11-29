@@ -4,7 +4,7 @@ using System.Threading;
 namespace Jellyfin.Plugin.Bookmarks.Integration;
 
 /// <summary>
-/// The clip folders, for other plugins (since 1.2.0): Library Maintenance's Duplicates excludes them from its duplicate
+/// The clip folders, for other plugins: Library Maintenance's Duplicates excludes them from its duplicate
 /// search next to its own path exclusions, so clips taken from a film are never offered as
 /// its duplicates when an admin keeps clips inside a library.
 /// </summary>

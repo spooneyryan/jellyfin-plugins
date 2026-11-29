@@ -19,8 +19,9 @@
   </ItemGroup>
 
   <!--
-    KitUseSqlite: the real Microsoft.Data.Sqlite 9.0.11 with its bundle_e_sqlite3, the same
-    native SQLite 3.46.1 build the server ships, in the test output only. A plugin's own reference is PrivateAssets=all, so
+    KitUseSqlite: the real Microsoft.Data.Sqlite of the build's line (9.0.11 for 10.11, 10.0.14 for 12) with its
+    bundle_e_sqlite3, the same native SQLite build the server of that line ships (3.46.1 on 10.11.5, 3.53.3 on 12.4),
+    in the test output only. A plugin's own reference is PrivateAssets=all, so
     nothing flows from it: Kit.Tests and every test project of a SQLite plugin set KitUseSqlite to true.
   -->
   <ItemGroup Condition="'$(KitUseSqlite)' == 'true'">
@@ -44,10 +45,10 @@
     Repo.Tests references every plugin without that access and sets KitStoreConformance to false.
   -->
   <ItemGroup>
-    <Compile Include="$(KitRoot)testsupport\**\*.cs" Exclude="$(KitRoot)testsupport\Storage\**" LinkBase="KitTestSupport" />
-    <Compile Include="$(KitRoot)testsupport\Storage\**\*.cs" LinkBase="KitTestSupport\Storage" Condition="'$(KitStoreConformance)' != 'false'" />
-    <EmbeddedResource Include="$(KitRoot)testdata\openapi-schema-ids.txt" LogicalName="Jellyfin.Plugin.Kit.TestData.openapi-schema-ids.txt" />
-    <EmbeddedResource Include="$(KitRoot)testdata\reserved-controller-names.txt" LogicalName="Jellyfin.Plugin.Kit.TestData.reserved-controller-names.txt" />
-    <EmbeddedResource Include="$(KitRoot)testdata\web\index.html" LogicalName="Jellyfin.Plugin.Kit.TestData.web.index.html" />
+    <Compile Include="$(KitRoot)testsupport/**/*.cs" Exclude="$(KitRoot)testsupport/Storage/**" LinkBase="KitTestSupport" />
+    <Compile Include="$(KitRoot)testsupport/Storage/**/*.cs" LinkBase="KitTestSupport/Storage" Condition="'$(KitStoreConformance)' != 'false'" />
+    <EmbeddedResource Include="$(KitRoot)testdata/openapi-schema-ids.txt" LogicalName="Jellyfin.Plugin.Kit.TestData.openapi-schema-ids.txt" />
+    <EmbeddedResource Include="$(KitRoot)testdata/reserved-controller-names.txt" LogicalName="Jellyfin.Plugin.Kit.TestData.reserved-controller-names.txt" />
+    <EmbeddedResource Include="$(KitRoot)testdata/web/index.html" LogicalName="Jellyfin.Plugin.Kit.TestData.web.index.html" />
   </ItemGroup>
 </Project>

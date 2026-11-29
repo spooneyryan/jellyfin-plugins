@@ -28,7 +28,7 @@ public sealed class BookmarkUpdateRequest
     public long? EndTicks { get; set; }
 
     /// <summary>
-    /// Gets or sets the name, or <c>null</c> to clear it (new in 1.1). The rules of
+    /// Gets or sets the name, or <c>null</c> to clear it. The rules of
     /// <see cref="BookmarkCreateRequest.Name"/> apply. Left out of a body that has no <see cref="IfUpdatedAt"/> either
     /// (Bookmarks 1.0's body), the bookmark keeps its name; left out of any other body, it is cleared.
     /// </summary>
@@ -48,7 +48,7 @@ public sealed class BookmarkUpdateRequest
     public string? Note { get; set; }
 
     /// <summary>
-    /// Gets or sets the bookmark's <see cref="BookmarkDto.UpdatedAt"/> as the client last read it (new in 1.1).
+    /// Gets or sets the bookmark's <see cref="BookmarkDto.UpdatedAt"/> as the client last read it.
     /// When it is set and the bookmark was changed since, nothing is written and the answer is 409; without it the
     /// change is made whatever happened meanwhile, as in 1.0.
     /// </summary>

@@ -2,6 +2,12 @@
 
   <!-- xunit v3, Moq, Jellyfin.Controller with runtime assets and RollForward=Major come from TestSupport.props. -->
   <Import Project="$(KitRoot)build\TestSupport.props" />
+  <!-- The plugin's IncludeKitDemos: the demos' own tests are compiled only when the demos are. -->
+  <Import Project="..\..\KitDemos.props" />
+
+  <ItemGroup Condition="'$(IncludeKitDemos)' != 'true'">
+    <Compile Remove="Services\*DemoTests.cs;Storage\*DemoStoreConformanceTests.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\Jellyfin.Plugin.Bookmarks\Jellyfin.Plugin.Bookmarks.csproj" />

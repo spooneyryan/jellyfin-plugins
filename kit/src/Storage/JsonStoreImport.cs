@@ -25,7 +25,39 @@ namespace Jellyfin.Plugin.Kit.Storage;
 internal static class JsonStoreImport
 {
     /// <summary>
-    /// Runs an import.
+    /// Runs an import; its pre-operation snapshot goes to the store's own
+    /// <see cref="JsonDocumentStore{TDoc}.SnapshotDirectory"/>. Plugin code calls this overload.
+    /// </summary>
+    /// <typeparam name="TDoc">The store's document.</typeparam>
+    /// <param name="store">The store.</param>
+    /// <param name="envelope">The export (<see cref="ExportEnvelope.ReadAsync"/>).</param>
+    /// <param name="request">Mode, dry run and user matching.</param>
+    /// <param name="adapter">The plugin's part.</param>
+    /// <param name="options">The plugin's kit options.</param>
+    /// <param name="serverUsers">This server's users, id to name.</param>
+    /// <param name="deletedUsers">The users deleted on this server (<see cref="Users.UserReconciler.DeletedUserIds"/>).</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the import.</param>
+    /// <returns>The report.</returns>
+    /// <exception cref="Api.PluginException">400, 409 as above; 503 the store can't be read or written.</exception>
+    public static Task<ImportReport> RunAsync<TDoc>(
+        JsonDocumentStore<TDoc> store,
+        ExportEnvelope envelope,
+        ImportRequest request,
+        JsonImportAdapter<TDoc> adapter,
+        KitOptions options,
+        IReadOnlyDictionary<Guid, string> serverUsers,
+        IReadOnlySet<Guid> deletedUsers,
+        ILogger logger,
+        CancellationToken cancellationToken)
+        where TDoc : class, IVersionedDocument
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return RunAsync(store, envelope, request, adapter, options, serverUsers, deletedUsers, store.SnapshotDirectory, logger, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs an import with its pre-operation snapshot in a given folder (tests; a folder other than the store's own).
     /// </summary>
     /// <typeparam name="TDoc">The store's document.</typeparam>
     /// <param name="store">The store.</param>

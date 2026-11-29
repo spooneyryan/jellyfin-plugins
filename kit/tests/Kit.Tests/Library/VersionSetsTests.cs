@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using Jellyfin.Plugin.Kit.Library;
 using Jellyfin.Plugin.Kit.TestSupport.Library;
@@ -392,13 +393,15 @@ public sealed class VersionSetsTests
     [Fact]
     public void LibraryPaths_MakesARelativePathAbsolute_AndNeverAsksForABlankOne()
     {
+        // An absolute folder on the platform the test runs on, so the relative path is made absolute as on the server.
+        var folder = Path.Combine(Path.GetTempPath(), "media", "Movies", "Heat (1995)");
         var library = new FakeLibrary();
-        var movie = library.Add(new Movie { Name = "Heat 720p", Path = @"C:\media\Movies\Heat (1995)\Heat 720p.mkv" });
+        var movie = library.Add(new Movie { Name = "Heat 720p", Path = Path.Combine(folder, "Heat 720p.mkv") });
         var find = VersionSets.LibraryPaths(library.Object);
-        var root = new VersionMember { Id = P, Path = @"C:\media\Movies\Heat (1995)\Heat (1995).mkv" };
+        var root = new VersionMember { Id = P, Path = Path.Combine(folder, "Heat (1995).mkv") };
 
         Assert.Equal(movie.Id, find(root, "Heat 720p.mkv"));
-        Assert.Equal(movie.Id, find(root, @"C:\media\Movies\Heat (1995)\Heat 720p.mkv"));
+        Assert.Equal(movie.Id, find(root, Path.Combine(folder, "Heat 720p.mkv")));
         Assert.Null(find(root, " "));
         Assert.DoesNotContain(library.PathLookups, string.IsNullOrWhiteSpace);
     }

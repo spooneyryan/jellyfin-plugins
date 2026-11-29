@@ -105,6 +105,8 @@ async function admin(method, p, options) {
     return r.json;
 }
 
+// Only inside the sandbox media folder. Drive Z: is also refused by name: a second guard against a mapped drive of
+// real media, should the media folder ever resolve there.
 function inMedia(p) {
     const resolved = path.resolve(p).toLowerCase();
     return resolved.startsWith(path.resolve(mediaRoot).toLowerCase() + path.sep) && !/^z:/i.test(resolved);

@@ -578,6 +578,27 @@ public sealed class PolicyWriterTests
     }
 
     [Fact]
+    public async Task TheLoopGuard_KnowsTheWriteInsideItsOwnSave_AndForgetsAWriteThatFailed()
+    {
+        // Jellyfin 12.1+ raises UserUpdatedEventArgs inside UpdatePolicyAsync, before the call returns.
+        var user = _server.Add("guard-inside", allFolders: true);
+        var writer = Writer();
+        var target = LibraryFields.Of(false, [Movies]);
+        bool? seenInside = null;
+        _server.DuringSave = id => seenInside = writer.IsOwnRecentWrite(id, target);
+        await writer.WriteAsync(user.Id, target, TestContext.Current.CancellationToken);
+        Assert.True(seenInside);
+
+        // A save that throws leaves no note of a write that didn't happen.
+        var other = _server.Add("guard-failed", allFolders: true);
+        _server.DuringSave = null;
+        _server.FailWrites = true;
+        var failed = await writer.WriteAsync(other.Id, target, TestContext.Current.CancellationToken);
+        Assert.Equal(PolicyWriteOutcome.Failed, failed.Outcome);
+        Assert.False(writer.IsOwnRecentWrite(other.Id, target));
+    }
+
+    [Fact]
     public void OnlyThePolicyWriter_CallsTheUserManagersWrites()
     {
         // PolicyWriter is the only code in the suite that writes a user's policy, and nothing

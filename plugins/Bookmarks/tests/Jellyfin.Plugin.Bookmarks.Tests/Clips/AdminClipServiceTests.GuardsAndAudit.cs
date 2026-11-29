@@ -133,7 +133,7 @@ public sealed partial class AdminClipServiceTests
         service.GetClipFilePath(key, bank.Id, download: true, logAccess: true);
         var asKey = service.GetClips(key, new BookmarkClipQueryFilter(), null, null);
 
-        // Since 1.2.1 a user that no longer exists sees no clip (it has no libraries to open): 404, and nothing listed.
+        // A user that no longer exists sees no clip (it has no libraries to open): 404, and nothing listed.
         Assert.Equal(PluginErrorKind.NotFound, Assert.Throws<BookmarkException>(() => service.GetClipFilePath(gone, bank.Id, download: true, logAccess: true)).Kind);
         Assert.Empty(service.GetClips(gone, new BookmarkClipQueryFilter(), null, null).Items);
 

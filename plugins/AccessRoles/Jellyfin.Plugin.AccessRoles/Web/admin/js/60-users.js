@@ -75,9 +75,9 @@ function arRebaseAssignment(before, mine, now) {
 function arRoleNames(ctx, roleIds) {
     return (roleIds || []).map(function (id) {
         const role = ctx.roles.filter(function (r) {
-            return arSameId(r.Id, id);
+            return kit.sameId(r.Id, id);
         })[0];
-        return role ? role.Name : arId(id);
+        return role ? role.Name : kit.id(id);
     }).join(', ');
 }
 
@@ -92,7 +92,7 @@ function arBulkRoles(ctx, userIds, removing) {
                 go.disabled = ctx.readOnly || chosen().length === 0;
             }
         });
-        check.input.setAttribute('data-role-id', arId(role.Id));
+        check.input.setAttribute('data-role-id', kit.id(role.Id));
         return { role: role, check: check };
     });
     function chosen() {
@@ -133,7 +133,7 @@ function arBulkRoles(ctx, userIds, removing) {
                     UserIds: userIds.slice(),
                     IfUpdatedAt: userIds.map(function (id) {
                         const listed = ctx.users.filter(function (u) {
-                            return arSameId(u.UserId, id);
+                            return kit.sameId(u.UserId, id);
                         })[0];
                         return { UserId: id, UpdatedUtc: (listed && listed.UpdatedUtc) || null };
                     })
@@ -210,11 +210,11 @@ function arUsersTab(ctx) {
     }
 
     function render() {
-        arClear(element);
+        kit.clear(element);
         const users = ctx.users;
         const known = ctx.selected.filter(function (id) {
             return users.some(function (u) {
-                return arSameId(u.UserId, id);
+                return kit.sameId(u.UserId, id);
             });
         });
         ctx.selected = known;
@@ -252,12 +252,12 @@ function arUsersTab(ctx) {
         }
 
         const rows = users.map(function (user) {
-            const id = arId(user.UserId);
+            const id = kit.id(user.UserId);
             const select = arCheckbox('Select ' + user.Name, {
                 checked: isSelected(user.UserId),
                 onChange: function (checked) {
                     ctx.selected = ctx.selected.filter(function (s) {
-                        return !arSameId(s, user.UserId);
+                        return !kit.sameId(s, user.UserId);
                     });
                     if (checked) {
                         ctx.selected.push(user.UserId);

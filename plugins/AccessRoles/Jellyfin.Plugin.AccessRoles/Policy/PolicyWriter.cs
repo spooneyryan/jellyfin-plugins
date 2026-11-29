@@ -307,7 +307,7 @@ internal sealed class PolicyWriter
         write.EnableLyricManagement = row.Lyric;
         try
         {
-            await _userManager.UpdatePolicyAsync(userId, write).ConfigureAwait(false);
+            await SaveAsync(userId, write).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -432,7 +432,7 @@ internal sealed class PolicyWriter
             write.EnableLyricManagement = lyric;
             try
             {
-                await _userManager.UpdatePolicyAsync(userId, write).ConfigureAwait(false);
+                await SaveAsync(userId, write).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -504,7 +504,9 @@ internal sealed class PolicyWriter
 
     /// <summary>
     /// The loop guard: whether a user's library fields are what this writer wrote for them a moment ago, so an
-    /// event about the write (12.1+ publishes one per <c>UpdatePolicyAsync</c>) can be skipped.
+    /// event about the write (12.1+ publishes one per <c>UpdatePolicyAsync</c>) can be skipped. A write is noted just
+    /// before its <c>UpdatePolicyAsync</c>, since Jellyfin (checked on the v12.4 tag) awaits the event inside that call, so
+    /// the event of the write itself is recognised too.
     /// </summary>
     /// <param name="userId">The user.</param>
     /// <param name="fields">The fields the event shows.</param>
@@ -568,7 +570,7 @@ internal sealed class PolicyWriter
 
             var before = LibraryOf(cache.Policy);
 
-            // A user who already has the target needs nothing, whatever the caller planned against: since 0.9.4 an admin's
+            // A user who already has the target needs nothing, whatever the caller planned against: an admin's
             // own save of a managed user is pre-merged with the rules' result, so the sync often finds it written already.
             if (!fromCommitted && target.Same(before))
             {
@@ -667,7 +669,7 @@ internal sealed class PolicyWriter
             write.EnableLyricManagement = lyric;
             try
             {
-                await _userManager.UpdatePolicyAsync(userId, write).ConfigureAwait(false);
+                await SaveAsync(userId, write).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -747,6 +749,32 @@ internal sealed class PolicyWriter
         {
             _logger.LogWarning(ex, "Access Roles couldn't read the stored policy of user {UserId}", userId);
             return new CommittedRead(false, null);
+        }
+    }
+
+    // The policy save. The write is noted as the writer's own before the save, because Jellyfin 12.1 and later raise
+    // UserUpdatedEventArgs inside UpdatePolicyAsync, before it returns: the loop guard (IsOwnRecentWrite) then knows that
+    // event's write. A save that throws puts the earlier note back.
+    private async Task SaveAsync(Guid userId, UserPolicy write)
+    {
+        var earlier = _recent.TryGetValue(userId, out var noted) ? noted : ((DateTime Utc, LibraryFields Fields)?)null;
+        _recent[userId] = (_timeProvider.GetUtcNow().UtcDateTime, LibraryOf(write));
+        try
+        {
+            await _userManager.UpdatePolicyAsync(userId, write).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (earlier is { } put)
+            {
+                _recent[userId] = put;
+            }
+            else
+            {
+                _recent.TryRemove(userId, out _);
+            }
+
+            throw;
         }
     }
 

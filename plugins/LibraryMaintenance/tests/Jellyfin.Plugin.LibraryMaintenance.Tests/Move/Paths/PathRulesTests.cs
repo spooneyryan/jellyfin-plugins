@@ -9,20 +9,28 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Tests.Move.Paths;
 
 /// <summary>
 /// The path matrix: the forms of location that are never opened, the names a client may send, Jellyfin's
-/// ignored names (our copy pinned against 10.11.5's list), and the separator-aware location test.
+/// ignored names (our copy pinned against each Jellyfin line's list), and the separator-aware location test.
 /// </summary>
 public sealed class PathRulesTests
 {
-    // v10.11.5:Emby.Server.Implementations/Library/IgnorePatterns.cs:14-100, the patterns that aren't comments, in order
-    // (checked with `git show v10.11.5:…` on 2026-11-01). A change on Jellyfin's side is a change here and in PathRules.
+    // Emby.Server.Implementations/Library/IgnorePatterns.cs at v10.11.5, and at v12.4 for the Jellyfin 12 build: the
+    // patterns that aren't comments, in order. A change on Jellyfin's side is a change here and in PathRules.
     private static readonly string[] _upstreamIgnorePatterns =
     [
         "**/small.jpg", "**/albumart.jpg",
         "**/sample.?", "**/sample.??", "**/sample.???", "**/sample.????", "**/sample.?????",
         "**/*.sample.?", "**/*.sample.??", "**/*.sample.???", "**/*.sample.????", "**/*.sample.?????", "**/sample/*",
+        .. JellyfinLine.Is12
+            ? new[]
+            {
+                "**/minta.?", "**/minta.??", "**/minta.???", "**/minta.????", "**/minta.?????",
+                "**/*.minta.?", "**/*.minta.??", "**/*.minta.???", "**/*.minta.????", "**/*.minta.?????", "**/minta/*",
+            }
+            : [],
         "**/metadata/**", "**/metadata", "**/ps3_update/**", "**/ps3_update", "**/ps3_vprm/**", "**/ps3_vprm",
         "**/extrafanart/**", "**/extrafanart", "**/extrathumbs/**", "**/extrathumbs", "**/.actors/**", "**/.actors",
         "**/.wd_tv/**", "**/.wd_tv", "**/lost+found/**", "**/lost+found", "**/subs/**", "**/subs",
+        .. JellyfinLine.Is12 ? new[] { "**/.snapshots/**", "**/.snapshots", "**/.snapshot/**", "**/.snapshot" } : [],
         "**/*.trickplay", "**/*.trickplay/**", "**/TempRec/**", "**/TempRec", "**/TempSBE/**", "**/TempSBE",
         "**/eaDir/**", "**/eaDir", "**/@eaDir/**", "**/@eaDir", "**/#recycle/**", "**/#recycle",
         "**/@Recycle/**", "**/@Recycle", "**/.@__thumb/**", "**/.@__thumb", "**/$RECYCLE.BIN/**", "**/$RECYCLE.BIN",
@@ -274,8 +282,30 @@ public sealed class PathRulesTests
     }
 
     [Fact]
-    public void IgnorePatterns_AreJellyfin10115s()
+    public void IgnorePatterns_AreThoseOfTheJellyfinLineTheBuildIsFor()
         => Assert.Equal(_upstreamIgnorePatterns, PathRules.IgnorePatterns);
+
+    [Theory]
+    [InlineData("minta")]
+    [InlineData("Minta")]
+    [InlineData("minta.mkv")]
+    [InlineData("minta.webm")]
+    [InlineData("film.minta.mkv")]
+    public void TheHungarianSampleNames_AreIgnoredOnJellyfin12Only(string name)
+    {
+        // Jellyfin 12.4 ignores them (a folder named minta takes what is moved into it out of the library); 10.11.5 reads
+        // them as ordinary names.
+        Assert.Equal(JellyfinLine.Is12, PathRules.IsIgnoredName(name));
+    }
+
+    [Theory]
+    [InlineData(".snapshot")]
+    [InlineData(".snapshots")]
+    public void TheSnapshotFolders_AreIgnoredOnBothLines(string name)
+    {
+        // Jellyfin 12.4 names them; on 10.11.5 "**/.*" already ignores them.
+        Assert.True(PathRules.IsIgnoredName(name));
+    }
 
     [Theory]
     [MemberData(nameof(IgnoredNames))]

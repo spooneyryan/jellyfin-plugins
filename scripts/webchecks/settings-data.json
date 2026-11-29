@@ -23,7 +23,7 @@
     },
     {
       "name": "open Bookmarks' settings page",
-      "goto": "/web/index.html#/configurationpage?name=Bookmarks"
+      "goto": "/web/index.html#/configurationpage?name=Bookmarks%20And%20Clips"
     },
     {
       "name": "the page is loaded",
@@ -70,8 +70,14 @@
       "full": true
     },
     {
-      "name": "the kit's envelope of Bookmarks 1.2.2.0, schema 2, with the settings",
-      "assert": "__vars.export.format === 'jellyfin-plugin-export/1' && __vars.export.plugin === 'Bookmarks' && __vars.export.version === '1.2.2.0' && __vars.export.schema === 2 && __vars.export.settings === true"
+      "name": "the plugin as the server lists it (its name and version)",
+      "eval": "(p => ({ name: p.Name, version: p.Version }))((await ApiClient.getInstalledPlugins()).find(p => p.Id.replace(/-/g, '').toLowerCase() === 'd0ee1b2a7f7146548ff2163a81441b03'))",
+      "save": "plugin",
+      "full": true
+    },
+    {
+      "name": "the kit's envelope of the installed Bookmarks And Clips, schema 2, with the settings",
+      "assert": "__vars.export.format === 'jellyfin-plugin-export/1' && __vars.export.plugin === __vars.plugin.name && __vars.export.version === __vars.plugin.version && __vars.export.schema === 2 && __vars.export.settings === true"
     },
     {
       "name": "choose the export as the file to import (Merge, users by id)",
@@ -98,7 +104,7 @@
     },
     {
       "name": "the export of this server's own bookmarks: nothing new, each one unchanged (or skipped: a user deleted here), users found; Import offered",
-      "assert": "(m => !!m && Number(m[1]) + Number(m[2]) === __vars.export.records)(/The import would add 0, update 0, leave (\\d+) unchanged, keep 0 newer here, remove 0, and skip (\\d+) /.exec(__vars.dry.summary)) && __vars.dry.summary.indexOf('The file is an export of Bookmarks 1.2.2.0 (schema 2) from ') > 0 && __vars.dry.users.some(u => u[1] === 'Found') && __vars.dry.html === 0 && __vars.dry.applyDisabled === false"
+      "assert": "(m => !!m && Number(m[1]) + Number(m[2]) === __vars.export.records)(/The import would add 0, update 0, leave (\\d+) unchanged, keep 0 newer here, remove 0, and skip (\\d+) /.exec(__vars.dry.summary)) && __vars.dry.summary.indexOf('The file is an export of Bookmarks ' + __vars.plugin.version + ' (schema 2) from ') > 0 && __vars.dry.users.some(u => u[1] === 'Found') && __vars.dry.html === 0 && __vars.dry.applyDisabled === false"
     },
     {
       "name": "bring the import into view",

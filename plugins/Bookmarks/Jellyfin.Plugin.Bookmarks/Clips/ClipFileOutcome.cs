@@ -22,7 +22,7 @@ internal enum ClipFileOutcome
     /// Nothing changed.</summary>
     Failed,
 
-    /// <summary>A delete kept the file because another record still names it (Bookmarks 1.1.3): the caller's record may let
+    /// <summary>A delete kept the file because another record still names it: the caller's record may let
     /// go of it, as after a delete, and the file stays for the other record. Logged as a Warning.</summary>
     NamedByAnotherRecord
 }

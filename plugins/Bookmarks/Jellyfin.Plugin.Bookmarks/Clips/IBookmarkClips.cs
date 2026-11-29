@@ -53,8 +53,8 @@ public interface IBookmarkClips
     IReadOnlyList<BookmarkClipStatusDto> GetStatus(User user, IReadOnlyList<Guid>? ids);
 
     /// <summary>
-    /// Gets what a video's page needs to show some of the caller's clips as cards (<c>GET /Bookmarks/Clips/Media</c>, since
-    /// 1.6.0 / 2.4.0), in the order asked: for a clip file that is there, the library item that file is when the caller can
+    /// Gets what a video's page needs to show some of the caller's clips as cards (<c>GET /Bookmarks/Clips/Media</c>),
+    /// in the order asked: for a clip file that is there, the library item that file is when the caller can
     /// open it (Jellyfin's own check as the caller), and its artwork files. Ids that are no clip of the caller are left out.
     /// </summary>
     /// <param name="user">The caller.</param>
@@ -64,8 +64,8 @@ public interface IBookmarkClips
     IReadOnlyList<BookmarkClipMediaDto> GetMedia(User user, IReadOnlyList<Guid>? ids);
 
     /// <summary>
-    /// Gets the full path of one of the caller's clip's artwork files (<c>GET /Bookmarks/Clips/{id}/Artwork/{kind}</c>, since
-    /// 1.6.0 / 2.4.0): beside a clip file that is there, in the server's clip folders.
+    /// Gets the full path of one of the caller's clip's artwork files (<c>GET /Bookmarks/Clips/{id}/Artwork/{kind}</c>):
+    /// beside a clip file that is there, in the server's clip folders.
     /// </summary>
     /// <param name="user">The caller.</param>
     /// <param name="clipId">The clip's id.</param>

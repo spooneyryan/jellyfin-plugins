@@ -48,12 +48,12 @@ namespace Jellyfin.Plugin.AccessRoles.Enforcement;
 /// <item><b>The hooks</b> (<see cref="RuleOwner.LibraryHooks"/>): the library structure filter and user policy filter
 /// (the per-user lock, the <c>UpdateUserPolicy</c> pre-merge, the sign-in hook, a plugin's <c>AuthenticationResult</c>)
 /// run as they did when they were filters of their own, inside this one.</item>
-/// <item><b>The hardening rules</b> (<see cref="RuleOwner.ServerHardening"/>, since 0.9.7) go to <see cref="ServerHardening"/> for every
+/// <item><b>The hardening rules</b> (<see cref="RuleOwner.ServerHardening"/>) go to <see cref="ServerHardening"/> for every
 /// caller that is neither an administrator nor an API key, after the settings rules: the <c>AdminSurfaces</c> and
 /// <c>UserDirectory</c> locks, the configuration reads, the restart block and the public user list (anonymous callers too
 /// for those two), and the library leak hardening (every signed-in non-admin). Each one's own time per request is recorded
 /// (<see cref="HardeningCost"/>). The <c>Strict</c> rules are classified and not applied.</item>
-/// <item><b>Failure modes</b>: a settings rule or (since 0.9.7) an admin-surface, server-wide or hardening rule that
+/// <item><b>Failure modes</b>: a settings rule or an admin-surface, server-wide or hardening rule that
 /// throws, before the action or on its result, or a lock snapshot that can't be built (the store unreadable), refuses that
 /// request with 403 <c>Locked</c> "temporarily unavailable" (fail closed), counted; a store that
 /// can't be trusted locks every server-enforced section for every non-admin (<see cref="LockSnapshot"/>). An action whose

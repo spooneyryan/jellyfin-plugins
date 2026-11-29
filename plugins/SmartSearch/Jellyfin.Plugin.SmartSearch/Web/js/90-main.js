@@ -41,7 +41,7 @@ function renderSsPage(body, params, context) {
             tv: tv,
             libraries: libraries,
             allowSharing: fields.AllowQuerySharing !== false,
-            // What the user may do with auto-collections ({ Enabled, CanManage, IsAdmin }); a manager's page has their tab.
+            // What the user may do with dynamic collections ({ Enabled, CanManage, IsAdmin }); a manager's page has their tab.
             acAccess: fields.AutoCollections || null,
             catalog: Object.assign(ssCatalog(fields, kinds), {
                 sortKeys: fields.SortKeys && fields.SortKeys.length ? fields.SortKeys : [SS_DEFAULT_SORT]
@@ -50,8 +50,7 @@ function renderSsPage(body, params, context) {
             // Render the page again for these hash parameters (a new history entry): a saved query read afresh.
             reload: function (next) {
                 kit.pages.setParams(SS_PAGE.key, ssWriteParams(Object.assign({ kinds: [], genres: [] }, next)));
-                body.replaceChildren();
-                renderSsPage(body, next, context);
+                context.reload();
             }
         };
         page.state = ssReadState(params, {
@@ -75,19 +74,22 @@ function renderSsPage(body, params, context) {
 
         page.mode = page.state.mode === 'adv' ? 'advanced' : 'basic';
         page.tree = ssTreeFromWhere(page.state.where, page.catalog);
+        if (page.state.whereDropped) {
+            kit.toast(SS_TEXT.whereDropped);
+        }
         const builder = kit.h('div', { class: 'jfss-builder' }, [ssBuildScopeBar(page), ssBuildBasicForm(page)]);
         ['input', 'change', 'click'].forEach(function (type) {
             builder.addEventListener(type, function () {
                 ssSyncActions(page);
             });
         });
-        page.searchPanel = kit.h('div', { class: 'jfss-tabpanel jfss-search-panel', role: 'tabpanel', id: ssNextId('panel-search') }, [
+        page.searchPanel = kit.h('div', { class: 'jfss-tabpanel jfss-search-panel', role: 'tabpanel', id: kit.nextId('panel-search') }, [
             ssBuildSavedHeader(page),
             builder,
             ssBuildResults(page)
         ]);
         page.collectionsPanel = ssCanManageCollections(page) ? ssBuildCollectionsTab(page) : null;
-        root.replaceChildren.apply(root, [ssBuildTabs(page), page.searchPanel, ssBuildSavedTab(page), page.collectionsPanel].filter(Boolean));
+        kit.clear(root).append.apply(root, [ssBuildTabs(page), page.searchPanel, ssBuildSavedTab(page), page.collectionsPanel].filter(Boolean));
         ssRenderTree(page, null);
         ssSetSaved(page, saved, savedState);
         if (answer && answer.error) {
@@ -96,7 +98,7 @@ function renderSsPage(body, params, context) {
         }
 
         if (savedForm && savedForm.dropped.length > 0) {
-            page.kindsNote.textContent = ssText('kindsDropped', { kinds: savedForm.dropped.map(function (kind) {
+            page.kindsNote.textContent = kit.t('kindsDropped', { kinds: savedForm.dropped.map(function (kind) {
                 return SS_KIND_LABELS[kind] || ssDisplayText(kind);
             }).join(', ') });
         }
@@ -123,12 +125,11 @@ function renderSsPage(body, params, context) {
         }
 
         const message = error && error.message ? error.message : String(error);
-        root.replaceChildren(kit.notice({
+        kit.clear(root).append(kit.notice({
             kind: 'error',
-            text: error && error.isFeatureDisabled ? message : ssText('loadFailed', { message: message }),
+            text: error && error.isFeatureDisabled ? message : kit.t('loadFailed', { message: message }),
             action: error && error.isFeatureDisabled ? null : { label: SS_TEXT.retry, onClick: function () {
-                body.replaceChildren();
-                renderSsPage(body, params, context);
+                context.reload();
             } }
         }));
     });

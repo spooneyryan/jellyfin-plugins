@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Kit.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.AccessRoles.Audit;
@@ -66,7 +67,7 @@ internal sealed partial class AccessRolesAuditLog : IDisposable
     public static JsonSerializerOptions Options { get; } = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter(), new AuditGuidConverter() }
+        Converters = { new JsonStringEnumConverter(), new AnyFormatGuidConverter(AnyFormatGuidConverter.Digits) }
     };
 
     /// <summary>Gets the audit folder.</summary>

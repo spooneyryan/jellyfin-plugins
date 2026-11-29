@@ -11,7 +11,7 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// <summary>
 /// The real file system behind <see cref="ClipFileOps"/>: the only code of Bookmarks that deletes or moves a file (checked
 /// on the compiled code by the tests' <c>Clips/FileOperationsCoverageTests</c>), so every clip file operation goes
-/// through <see cref="ClipFileGuard"/> first. Since 1.2.0 it also reads and writes the clip folders' marker files
+/// through <see cref="ClipFileGuard"/> first. It also reads and writes the clip folders' marker files
 /// (<see cref="ClipRootMarker"/>), the one file Bookmarks writes in a clip folder besides clips; it also writes
 /// and deletes the entries of the clip file renames' journal (<see cref="ClipRenameJournal"/>), in the plugin's data folder,
 /// and the renames' history next to it (<see cref="ClipRenameHistory"/>), and makes a rename durable

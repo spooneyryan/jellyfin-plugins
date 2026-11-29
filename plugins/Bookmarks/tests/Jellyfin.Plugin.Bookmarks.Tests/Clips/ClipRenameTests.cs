@@ -429,6 +429,25 @@ public sealed partial class ClipRenameTests : IDisposable
         Assert.Equal(ClipPathVerdict.Exists, Files.Check(file).Verdict);
     }
 
+    [Theory]
+    [InlineData(17)] // EEXIST, as .NET reports it on Linux
+    [InlineData(unchecked((int)0x80070050))] // ERROR_FILE_EXISTS
+    public async Task ANewNameTakenJustBeforeTheMove_IsChosenAgain_OnLinuxToo(int hresult)
+    {
+        var record = await _fixture.AddAsync(_alice.Id, new ClipSpec { Name = "Bank job" }, Ct);
+        var file = record.Clip!.FilePath!;
+        var renamedPath = Path.Combine(Path.GetDirectoryName(file)!, "Vault - Heat (1995) [00.01.00-00.01.30].mp4");
+        _fileSystem.MoveFailure = (source, attempt) => string.Equals(source, file, StringComparison.OrdinalIgnoreCase) && attempt == 1
+            ? new IOException("The file exists.", hresult)
+            : null;
+
+        var renamed = await Service().RenameAsync(_alice, record.Id, new BookmarkClipRenameRequest { Name = "Vault", RenameFile = true }, Ct);
+
+        Assert.Equal(renamedPath, _fixture.Store.Get(record.Id)!.Clip!.FilePath);
+        Assert.True(File.Exists(renamedPath));
+        Assert.NotNull(renamed);
+    }
+
     [Fact]
     public async Task ARecordWriteThatFails_WithTheFileNotPutBack_HoldsBothPaths_UntilTheRenameIsFinished()
     {

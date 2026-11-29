@@ -1,5 +1,5 @@
 {
-  "name": "User Ratings 1.0.4.0 next to Jellyfin Enhanced 12.14, in the je sandbox as admin: the details page's section on Tagged Movie beside Jellyfin Enhanced's review section, no style rule of JE's on it, our ids unique; the slider's keys reach it past JE's capture listener and save; in the TV layout the D-pad reaches the slider on Long Test Movie, and on Tagged Movie past JE 12.14's closed Reviews (out of the TV focus order since Bookmarks 1.2.0's kit) it reaches the slider too, and without the section (the probe answering the item's read 404) it leaves the buttons row, none of the Downs prevented by us. The admin's rows are deleted at the end; no setting is changed.",
+  "name": "User Ratings next to Jellyfin Enhanced 12.14, in the je sandbox as admin: the details page's section on Tagged Movie beside Jellyfin Enhanced's review section, no style rule of JE's on it, our ids unique; the slider's keys reach it past JE's capture listener and save; in the TV layout the D-pad reaches the slider on Long Test Movie, and on Tagged Movie past JE 12.14's closed Reviews (out of the TV focus order since Bookmarks 1.2.0's kit) it reaches the slider too, and without the section (the probe answering the item's read 404) it leaves the buttons row when anything focusable lies below it (JE 12.17 leaves nothing there, so it stays on Play), none of the Downs prevented by us. The admin's rows are deleted at the end; no setting is changed.",
   "failOnException": false,
   "timeout": 30000,
   "steps": [
@@ -22,14 +22,14 @@
       "reload": true
     },
     {
-      "name": "the layout applied, User Ratings 1.0.4.0 started",
+      "name": "the layout applied, User Ratings started",
       "waitFor": "document.documentElement.classList.contains('layout-desktop') && !!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)",
       "timeout": 40000
     },
     {
-      "name": "the served script is 1.0.4.0",
-      "assert": "window.__jfkit.jfur.version === '1.0.4.0'",
-      "message": "User Ratings 1.0.4.0 is not the script the page loaded"
+      "name": "the served script is this checkout's build for the sandbox's Jellyfin line",
+      "assert": "window.__jfkit.jfur.version === (parseInt(ApiClient.appVersion(), 10) >= 12 ? '2.1.0.0' : '1.1.0.0')",
+      "message": "the page loaded another build of User Ratings And Reviews than this checkout's"
     },
     {
       "name": "Long Test Movie",
@@ -459,8 +459,14 @@
       "full": true
     },
     {
-      "name": "JE TV: without the section the D-pad leaves the buttons row too, none of the Downs prevented, nothing of ours on its way",
-      "assert": "__vars.jeTvBare.path.length > 0 && !__vars.jeTvBare.onSlider && __vars.jeTvBare.prevented.every(p => p === false) && !__vars.jeTvBare.path.some(p => /jfur-/.test(p))"
+      "name": "JE TV: without the section, the focusable elements below the buttons row",
+      "eval": "(() => { const page = document.querySelector('#itemDetailPage:not(.hide)'); const row = page.querySelector('.mainDetailButtons').getBoundingClientRect(); const drawn = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; }; return Array.from(page.querySelectorAll('input:not([type=range]):not([type=file]),a[href],button,textarea,select,[tabindex]')).filter(e => !e.disabled && e.tabIndex !== -1 && drawn(e) && e.getBoundingClientRect().top >= row.bottom).map(e => e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\\s+/).join('.') : '')); })()",
+      "save": "jeTvBareBelow",
+      "full": true
+    },
+    {
+      "name": "JE TV: without the section the D-pad leaves the buttons row when anything focusable lies below it (else stays on Play), none of the Downs prevented, nothing of ours on its way",
+      "assert": "(__vars.jeTvBare.path.length > 0 || __vars.jeTvBareBelow.length === 0) && !__vars.jeTvBare.onSlider && __vars.jeTvBare.prevented.every(p => p === false) && !__vars.jeTvBare.path.some(p => /jfur-/.test(p)) && !__vars.jeTvBareBelow.some(p => /jfur-/.test(p))"
     },
     {
       "name": "the probe's stub off",

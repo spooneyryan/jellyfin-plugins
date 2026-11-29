@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.LibraryMaintenance.Configuration;
 using Jellyfin.Plugin.LibraryMaintenance.Duplicates.Index;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -194,6 +195,150 @@ public sealed class MovieIndexServiceTests
         Assert.Empty(library.IdQueries);
     }
 
+    [Fact]
+    public async Task ABuild_LogsTheLineTheProbesRead_WithWhatWasLeftOutAfterIt()
+    {
+        var library = new DuplicatesLibrary();
+        library.Add("Heat", 1995);
+        var logger = new RecordingLogger<MovieIndexService>();
+        using var service = new MovieIndexService(library.Builder(), library.Fake.Object, library.ConfigurationProvider, logger);
+
+        await service.Rebuild().WaitAsync(Wait, TestContext.Current.CancellationToken);
+
+        // scripts/librarymaintenance-freshness-probe.mjs parses the line up to its reason; the rest comes after it.
+        var line = Assert.Single(logger.At(LogLevel.Information));
+        Assert.Matches(@"^Library Maintenance indexed (\d+) movies in (\d+) entries \((\d+) with a broken merge\) from (\d+) libraries in (\d+) ms \(([^)]*)\); index 1, 0 without a name, 0 under excluded folders, 0 owned items left out$", line);
+        Assert.Empty(logger.At(LogLevel.Warning));
+    }
+
+    [Fact]
+    public async Task ABuild_WithAChosenLibraryThatIsGone_SaysSoInTheLog()
+    {
+        var library = new DuplicatesLibrary();
+        library.Add("Heat", 1995);
+        library.Configuration = new PluginConfiguration { IncludedLibraryIds = [library.Libraries[0].Id, Guid.NewGuid()] };
+        var logger = new RecordingLogger<MovieIndexService>();
+        using var service = new MovieIndexService(library.Builder(), library.Fake.Object, library.ConfigurationProvider, logger);
+
+        await service.Rebuild().WaitAsync(Wait, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            ["1 of the libraries chosen in Library Maintenance's settings can't be read: they are no longer on this server, or disabled in Jellyfin; the movie index reads 1 libraries"],
+            logger.At(LogLevel.Warning));
+        Assert.Equal(1, service.GetStatus().MissingLibraries);
+    }
+
+    [Fact]
+    public async Task ABuild_WithAChosenLibraryGoneAndAnotherDisabled_CountsBothInTheLogAndTheStatus_WhileAThirdIsRead()
+    {
+        var library = new DuplicatesLibrary();
+        library.Add("Heat", 1995);
+        library.Add("Heat", 1995, DuplicatesLibrary.MoreMovies);
+        library.IsEnabled = l => l.Id != library.Libraries[1].Id;
+        library.Configuration = new PluginConfiguration { IncludedLibraryIds = [library.Libraries[0].Id, library.Libraries[1].Id, Guid.NewGuid()] };
+        var logger = new RecordingLogger<MovieIndexService>();
+        using var service = new MovieIndexService(library.Builder(), library.Fake.Object, library.ConfigurationProvider, logger);
+
+        await service.Rebuild().WaitAsync(Wait, TestContext.Current.CancellationToken);
+
+        Assert.Single(service.GetStatus().Libraries);
+        Assert.Equal(2, service.GetStatus().MissingLibraries);
+        Assert.Equal(
+            ["2 of the libraries chosen in Library Maintenance's settings can't be read: they are no longer on this server, or disabled in Jellyfin; the movie index reads 1 libraries"],
+            logger.At(LogLevel.Warning));
+    }
+
+    [Fact]
+    public async Task ABuild_WhoseCheckForGoneLibrariesFails_StillCountsAsBuilt()
+    {
+        // The libraries are read once by the build and once more by the check for chosen libraries that are gone: the
+        // second read fails, after the new index is in use.
+        var library = new DuplicatesLibrary();
+        library.Add("Heat", 1995);
+        var reads = 0;
+        var builder = new MovieIndexBuilder(
+            library.Fake.Object,
+            library.ConfigurationProvider,
+            () => Interlocked.Increment(ref reads) == 2 ? throw new InvalidOperationException("The library is being changed.") : library.Libraries);
+        var logger = new RecordingLogger<MovieIndexService>();
+        using var service = new MovieIndexService(builder, library.Fake.Object, library.ConfigurationProvider, logger);
+        var published = 0;
+        service.Published += (_, _) => published++;
+
+        await service.Rebuild().WaitAsync(Wait, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, reads);
+        Assert.Equal(1, service.GetStatus().Version);
+        Assert.Null(service.GetStatus().LastError);
+        Assert.Equal(0, service.Describe()["FailedBuilds"]);
+        Assert.Equal(1, published);
+        Assert.Empty(logger.At(LogLevel.Error));
+        Assert.Single(logger.At(LogLevel.Information));
+    }
+
+    [Fact]
+    public async Task AnIndexThatReadsNoLibrary_CountsTheChosenOnesThatAreGoneOrDisabled()
+    {
+        // Chosen: one library that is gone and Movies, which is disabled in Jellyfin. The index reads none.
+        var library = new DuplicatesLibrary();
+        library.Add("Heat", 1995);
+        var disabled = true;
+        library.IsEnabled = l => !disabled || l.Id != library.Libraries[0].Id;
+        library.Configuration = new PluginConfiguration { IncludedLibraryIds = [Guid.NewGuid(), library.Libraries[0].Id] };
+        using var service = Service(library);
+
+        await service.Rebuild().WaitAsync(Wait, TestContext.Current.CancellationToken);
+        Assert.Empty(service.GetStatus().Libraries);
+        Assert.Equal(2, service.GetStatus().MissingLibraries);
+
+        // Movies alone, disabled: it can't be read either.
+        library.Configuration = new PluginConfiguration { IncludedLibraryIds = [library.Libraries[0].Id] };
+        await service.Rebuild().WaitAsync(Wait, TestContext.Current.CancellationToken);
+        Assert.Equal(1, service.GetStatus().MissingLibraries);
+
+        // Movies enabled again: it is read, and nothing is counted.
+        disabled = false;
+        await service.Rebuild().WaitAsync(Wait, TestContext.Current.CancellationToken);
+        Assert.NotEmpty(service.GetStatus().Libraries);
+        Assert.Equal(0, service.GetStatus().MissingLibraries);
+    }
+
+    [Fact]
+    public async Task ASettingsChangeThatFailsToApply_LeavesTheIndexOutOfDate()
+    {
+        var library = new DuplicatesLibrary();
+        library.Add("Heat", 1995);
+        var logger = new ThrowingLogger();
+        using var service = new MovieIndexService(library.Builder(), library.Fake.Object, library.ConfigurationProvider, logger);
+        await service.Rebuild().WaitAsync(Wait, TestContext.Current.CancellationToken);
+        Assert.False(service.GetStatus().Dirty);
+
+        // A change to what the index reads, whose handling fails before it asks for a build.
+        logger.Throws = true;
+        Assert.Throws<InvalidOperationException>(() => library.Configuration = new PluginConfiguration { IncludedLibraryIds = [library.Libraries[0].Id] });
+
+        Assert.True(service.GetStatus().Dirty);
+    }
+
     private static MovieIndexService Service(DuplicatesLibrary library)
         => new(library.Builder(), library.Fake.Object, library.ConfigurationProvider, NullLogger<MovieIndexService>.Instance);
+
+    // A logger whose Information lines throw once Throws is set: a failure inside the settings listener.
+    private sealed class ThrowingLogger : ILogger<MovieIndexService>
+    {
+        public bool Throws { get; set; }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (Throws && logLevel == LogLevel.Information)
+            {
+                throw new InvalidOperationException("The log can't be written.");
+            }
+        }
+    }
 }

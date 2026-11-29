@@ -183,12 +183,17 @@ function arReview(opts) {
                 reasons.push(shown.empty);
             }
 
-            error.textContent = reasons.join(' ');
+            showError(reasons.join(' '));
             save.disabled = !canSave();
         }
 
+        // The dry run's reason, unless the save's failure above already says the same.
+        function showError(text) {
+            error.textContent = text && text === failure.textContent ? '' : text;
+        }
+
         function render(p) {
-            arClear(result);
+            kit.clear(result);
             const rows = p.Users || [];
             result.appendChild(arEl('p', {
                 class: arClass('preview-summary'),
@@ -213,7 +218,7 @@ function arReview(opts) {
         // off for the stale tokens, and the way on is to read it again.
         function stale(e) {
             shown = null;
-            arClear(result);
+            kit.clear(result);
             error.textContent = '';
             staleText.textContent = arChangedText(e) + (reload
                 ? ' Reload to read it again with your changes put back over it, and check the new preview before you save.'
@@ -238,7 +243,7 @@ function arReview(opts) {
 
             arShow(staleBox, false);
             if (opts.alwaysChoose && !choice) {
-                arClear(result);
+                kit.clear(result);
                 arShow(choiceBox, true);
                 result.appendChild(arHint('Choose what their library access becomes; the preview follows.'));
                 return Promise.resolve(null);
@@ -272,8 +277,8 @@ function arReview(opts) {
                     render(e.problem.Preview);
                     update();
                 } else {
-                    arClear(result);
-                    error.textContent = arErrorText(e, 'The preview could not be made.');
+                    kit.clear(result);
+                    showError(arErrorText(e, 'The preview could not be made.'));
                 }
             }).then(function () {
                 if (mine === seq) {
@@ -313,7 +318,7 @@ function arReview(opts) {
                 }
 
                 failure.textContent = arErrorText(e, 'The change could not be saved.');
-                if (e && e.problem && e.problem.Code) {
+                if (e && e.code) {
                     // A refusal the dry run didn't foresee (something changed that no token covers): the dry run again
                     // says what the change does now.
                     return load(false);

@@ -104,7 +104,7 @@ internal sealed class ItemVisibility
         var watch = Stopwatch.StartNew();
         var scope = libraryIds.ToHashSet();
         // The members, and the movies the build left out (no name, an excluded folder), whose counts GET /Index scopes too
-        // (the 1.0 verifier: Diagnostics' "Left out by the excluded folders" counted the server's for this caller).
+        // (Diagnostics' "Left out by the excluded folders" counted the server's for this caller).
         var leftOut = snapshot.Stats.SkippedMovies.Concat(snapshot.Stats.ExcludedMovies).Where(m => m.LibraryIds.Any(scope.Contains)).Select(m => m.Id);
         var ids = snapshot.Entries.SelectMany(e => e.Members).Where(m => m.LibraryIds.Any(scope.Contains)).Select(m => m.Id).Concat(leftOut).Distinct().ToList();
         var visible = _access.EligibleIds(user, _access.ResolveLibraries(libraryIds, user), ids);

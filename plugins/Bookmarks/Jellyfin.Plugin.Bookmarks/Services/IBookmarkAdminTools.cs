@@ -55,7 +55,7 @@ public interface IBookmarkAdminTools
     /// <i>Restore snapshot</i>: <c>bookmarks.json</c> takes a snapshot's data, after a snapshot of its own; the
     /// clip folders and clip files waiting to be deleted that the data knows now are kept, then the users are checked and
     /// the verify sweep runs. While the data is missing or unreadable with no snapshot restored on its own (read-only:
-    /// <c>DataMissing</c>, <c>DataUnreadable</c>), this is the kit's recovery instead (Bookmarks 1.2): what couldn't be read
+    /// <c>DataMissing</c>, <c>DataUnreadable</c>), this is the kit's recovery instead: what couldn't be read
     /// is moved aside, the snapshot is restored with every snapshot kept, the clip jobs it holds are ended, and the data is
     /// writable at once; logged as a Warning with the admin's id.
     /// </summary>
@@ -71,7 +71,7 @@ public interface IBookmarkAdminTools
 
     /// <summary>
     /// Starts the bookmark data empty, as an admin chooses, while it is missing or unreadable with no snapshot restored on its
-    /// own (<c>DataMissing</c>, <c>DataUnreadable</c>; the kit's recovery, Bookmarks 1.2): what couldn't be read is kept as
+    /// own (<c>DataMissing</c>, <c>DataUnreadable</c>; the kit's recovery): what couldn't be read is kept as
     /// <c>bookmarks.json.corrupt-&lt;time&gt;</c>, every snapshot is kept until one is restored, and the data is empty and
     /// writable at once; then the users are checked. Logged as a Warning with the admin's id. The store never does this on
     /// its own.
@@ -85,7 +85,7 @@ public interface IBookmarkAdminTools
 
     /// <summary>
     /// Starts the list of users deleted on this server (<c>kit-users.json</c>) empty, as an admin chooses, while it can't be
-    /// read (Diagnostics' <c>Users.Marks.Recoverable</c>; since Bookmarks 1.2): what couldn't be
+    /// read (Diagnostics' <c>Users.Marks.Recoverable</c>): what couldn't be
     /// read is kept as <c>kit-users.json.corrupt-&lt;time&gt;</c>, the marks made since the server started are kept, and the
     /// users are checked at once, so the list of users this server doesn't know is rebuilt from the server's users. Marks of
     /// users deleted while it couldn't be read may be lost. Logged as a Warning with the admin's id.
@@ -98,11 +98,12 @@ public interface IBookmarkAdminTools
     Task<IDictionary<string, object?>> StartUserMarksEmptyAsync(Guid adminId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Queues the daily "Bookmarks: Maintenance" task to run now (<c>Admin/Maintenance/Run</c>).
+    /// Queues the daily maintenance task (Scheduled Tasks, "Bookmarks") to run now (<c>Admin/Maintenance/Run</c>).
     /// </summary>
+    /// <param name="adminId">The admin who asks, for the log.</param>
     /// <returns><c>{Queued, Task}</c>.</returns>
     /// <exception cref="Kit.Api.PluginException">503 when the server's task manager isn't there.</exception>
-    IDictionary<string, object?> RunMaintenance();
+    IDictionary<string, object?> RunMaintenance(Guid adminId);
 
     /// <summary>
     /// Checks a bookmark shortcut before it is saved: the combination it is in the kit's notation, and
@@ -114,7 +115,7 @@ public interface IBookmarkAdminTools
     IDictionary<string, object?> CheckShortcut(string? combo);
 
     /// <summary>
-    /// Checks a clip folder as the admin types it on the settings page (since Bookmarks 1.2.1): the folder it is (the default
+    /// Checks a clip folder as the admin types it on the settings page: the folder it is (the default
     /// one for an empty field), whether it is a folder path, and a warning (<c>InVideoLibrary</c>) when it lies in a Movies or
     /// TV library, naming the library for an admin who may open it.
     /// </summary>

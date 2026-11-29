@@ -34,7 +34,7 @@ function ssBuildModeSwitch(page) {
             }
         });
     });
-    const labelId = ssNextId('mode');
+    const labelId = kit.nextId('mode');
     page.modeNote = h('span', { class: 'jfss-mode-note', role: 'status' });
     page.modeSwitch = h('div', { class: kit.cls('field') + ' jfss-mode-field' }, [
         h('span', { class: 'jfss-label', id: labelId, text: SS_TEXT.modeLabel }),
@@ -119,7 +119,7 @@ function ssRenderTree(page, focus) {
         return;
     }
 
-    page.advanced.replaceChildren(ssRenderGroup(page, page.tree, 1, 0));
+    kit.clear(page.advanced).append(ssRenderGroup(page, page.tree, 1, 0));
     kit.upgrade(page.advanced);
     if (page.treeErrors) {
         ssShowTreeErrors(page, page.treeErrors, true);
@@ -163,7 +163,7 @@ function ssMatchText(group) {
 }
 
 function ssGroupLabel(group, depth) {
-    return depth === 1 ? SS_TEXT.rulesLabel + ', ' + ssMatchText(group) : ssText('groupLabel', { match: ssMatchText(group) });
+    return depth === 1 ? SS_TEXT.rulesLabel + ', ' + ssMatchText(group) : kit.t('groupLabel', { match: ssMatchText(group) });
 }
 
 function ssRenderGroup(page, group, depth) {
@@ -271,7 +271,7 @@ function ssNeighbourFocus(page, id) {
 }
 
 function ssNodeError(id) {
-    return kit.h('div', { class: kit.cls('error') + ' jfss-node-error', 'data-jfss-node-error': id, role: 'alert' });
+    return kit.errorLine('jfss-node-error', { 'data-jfss-node-error': id });
 }
 
 // The field select: the server's groups as option groups; a field for none of the kinds searched, or not available, is
@@ -287,17 +287,17 @@ function ssFieldSelect(page, rule) {
         }).map(function (f) {
             let text = f.Label;
             if (f.Available === false) {
-                text = ssText('fieldNotAvailable', { field: f.Label });
+                text = kit.t('fieldNotAvailable', { field: f.Label });
             } else if (!ssFieldFits(f, kinds)) {
-                text = ssText('fieldNotForKinds', { field: f.Label });
+                text = kit.t('fieldNotForKinds', { field: f.Label });
             }
 
-            return h('option', { value: f.Id, text: rule.locked && f.Id === rule.field ? ssText('fieldLockedLabel', { field: f.Label }) : text });
+            return h('option', { value: f.Id, text: rule.locked && f.Id === rule.field ? kit.t('fieldLockedLabel', { field: f.Label }) : text });
         });
         select.append(h('optgroup', { label: group }, options));
     });
     if (!known) {
-        select.append(h('option', { value: rule.field, text: ssText('fieldLockedLabel', { field: ssDisplayText(rule.field || '?') }) }));
+        select.append(h('option', { value: rule.field, text: kit.t('fieldLockedLabel', { field: ssDisplayText(rule.field || '?') }) }));
     }
 
     select.value = rule.field;
@@ -325,7 +325,7 @@ function ssOpSelect(page, rule, field) {
 function ssRenderRule(page, rule, n) {
     const h = kit.h;
     const field = rule.locked ? null : ssField(page.catalog, rule.field);
-    const box = h('div', { class: 'jfss-rule' + (rule.locked ? ' jfss-rule-locked' : ''), role: 'group', 'data-jfss-node': rule.id, 'aria-label': ssText('ruleLabel', { n: n }) });
+    const box = h('div', { class: 'jfss-rule' + (rule.locked ? ' jfss-rule-locked' : ''), role: 'group', 'data-jfss-node': rule.id, 'aria-label': kit.t('ruleLabel', { n: n }) });
     const fieldSelect = ssFieldSelect(page, rule);
     const parts = [fieldSelect, ssOpSelect(page, rule, field || ssField(page.catalog, rule.field))];
     if (field) {
@@ -349,7 +349,7 @@ function ssRenderRule(page, rule, n) {
         })
     ]);
     const note = rule.locked ? SS_TEXT.ruleLocked : (field && field.Note ? field.Note : '');
-    const noteNode = note ? h('p', { class: 'jfss-rule-note', id: ssNextId('note'), text: note }) : null;
+    const noteNode = note ? h('p', { class: 'jfss-rule-note', id: kit.nextId('note'), text: note }) : null;
     if (noteNode) {
         fieldSelect.setAttribute('aria-describedby', noteNode.id);
     }
@@ -519,20 +519,20 @@ function ssChoiceToggles(page, rule, field) {
 // kept and counted, never named.
 function ssLibraryToggles(page, rule) {
     const known = page.libraries.map(function (l) {
-        return ssId(l.Id);
+        return kit.id(l.Id);
     });
     const hidden = rule.values.filter(function (v) {
-        return known.indexOf(ssId(v)) < 0;
+        return known.indexOf(kit.id(v)) < 0;
     }).length;
     const group = ssToggleGroup(page, rule, 'values', page.libraries.map(function (l) {
-        return { value: ssId(l.Id), text: l.Name };
+        return { value: kit.id(l.Id), text: l.Name };
     }), function (id) {
         return rule.values.some(function (v) {
-            return ssId(v) === id;
+            return kit.id(v) === id;
         });
     }, function (id) {
         const at = rule.values.findIndex(function (v) {
-            return ssId(v) === id;
+            return kit.id(v) === id;
         });
         if (at >= 0) {
             rule.values.splice(at, 1);
@@ -540,7 +540,7 @@ function ssLibraryToggles(page, rule) {
             rule.values.push(id);
         }
     });
-    return hidden > 0 ? [group, kit.h('span', { class: 'jfss-badge jfss-badge-unavailable', text: ssText('librariesHidden', { count: hidden }) })] : group;
+    return hidden > 0 ? [group, kit.h('span', { class: 'jfss-badge jfss-badge-unavailable', text: kit.t('librariesHidden', { count: hidden }) })] : group;
 }
 
 // The value of a chip as shown and as compared.
@@ -553,7 +553,7 @@ function ssPlainValue(value) {
 }
 
 function ssValueKey(value) {
-    return ssPlainValue(value) ? 'id:' + ssId(value.Id) : 'v:' + String(value).toLowerCase();
+    return ssPlainValue(value) ? 'id:' + kit.id(value.Id) : 'v:' + String(value).toLowerCase();
 }
 
 // Chips with suggestions. The field's kind of value decides the rest: references (shows, people) come from the field's
@@ -585,13 +585,13 @@ function ssPicker(page, rule, field, opts) {
     const suggestions = h('div', { class: 'jfss-suggestions', role: 'group', 'aria-label': SS_TEXT.suggestions });
     kit.setHidden(suggestions, true);
     const renderChips = function () {
-        chips.replaceChildren();
+        kit.clear(chips);
         rule.values.forEach(function (value, i) {
             const text = ssDisplayText(ssValueText(value));
             const chip = h('button', {
                 type: 'button',
                 class: 'jfss-chip',
-                'aria-label': ssText('removeValue', { name: text }),
+                'aria-label': kit.t('removeValue', { name: text }),
                 onclick: function () {
                     rule.values.splice(i, 1);
                     renderChips();
@@ -638,7 +638,7 @@ function ssPicker(page, rule, field, opts) {
         }
 
         if (!suggests || text.length < minChars || !page.context.isShown()) {
-            suggestions.replaceChildren();
+            kit.clear(suggestions);
             kit.setHidden(suggestions, true);
             return;
         }
@@ -650,18 +650,18 @@ function ssPicker(page, rule, field, opts) {
         const request = people
             ? ssApi.people(text, Math.min(SS_LOOKUP_LIMIT_MAX, SS_SUGGEST_LIMIT + rule.values.length), signal).then(function (list) {
                 return (list || []).map(function (p) {
-                    return { value: { Id: ssId(p.Id), Name: p.Name }, text: ssDisplayText(p.Name) };
+                    return { value: { Id: kit.id(p.Id), Name: p.Name }, text: ssDisplayText(p.Name) };
                 });
             })
             : series
             ? ssApi.series(text, SS_SUGGEST_LIMIT, signal).then(function (list) {
                 return (list || []).map(function (s) {
-                    return { value: { Id: ssId(s.Id), Name: s.Name }, text: s.ProductionYear ? ssText('seriesYear', { name: ssDisplayText(s.Name), year: s.ProductionYear }) : ssDisplayText(s.Name) };
+                    return { value: { Id: kit.id(s.Id), Name: s.Name }, text: s.ProductionYear ? kit.t('seriesYear', { name: ssDisplayText(s.Name), year: s.ProductionYear }) : ssDisplayText(s.Name) };
                 });
             })
             : ssApi.values(field.Id, text, lib ? lib.split(',') : [], Math.min(SS_LOOKUP_LIMIT_MAX, SS_SUGGEST_LIMIT + rule.values.length), signal).then(function (list) {
                 return (list || []).map(function (v) {
-                    return { value: v.Value, text: ssText('suggestionCount', { name: ssDisplayText(v.Value), count: v.Count }) };
+                    return { value: v.Value, text: kit.t('suggestionCount', { name: ssDisplayText(v.Value), count: v.Count }) };
                 });
             });
         request.then(function (items) {
@@ -673,7 +673,7 @@ function ssPicker(page, rule, field, opts) {
             const fresh = items.filter(function (item) {
                 return single || chosen.indexOf(ssValueKey(item.value)) < 0;
             }).slice(0, SS_SUGGEST_LIMIT);
-            suggestions.replaceChildren();
+            kit.clear(suggestions);
             fresh.forEach(function (item) {
                 suggestions.append(h('button', {
                     type: 'button',
@@ -770,7 +770,7 @@ function ssRuleOptions(page, rule, field) {
             rule.options.IncludeOriginalTitle = box.checked;
             ssSyncActions(page);
         });
-        out.push(h('label', { class: kit.cls('checkbox') + ' jfss-rule-option' }, [box, h('span', { text: SS_TEXT.includeOriginalTitle })]));
+        out.push(kit.checkLabel(box, SS_TEXT.includeOriginalTitle, 'jfss-rule-option'));
     }
 
     const provider = ssOption(field, 'Provider');

@@ -43,19 +43,19 @@ internal static class KitUsersServiceCollectionExtensions
             var options = provider.GetRequiredService<KitOptions>();
             return new KitUserMarks(
                 Path.Combine(provider.GetRequiredService<KitPaths>().Root, KitUsersDocument.FileName),
-                options.CreateLogger(provider.GetRequiredService<ILoggerFactory>(), "Users"),
+                provider.KitLogger(KitLogComponents.Users),
                 recoveryPage: options.UsersRecoveryPage);
         });
         services.TryAddSingleton(static provider =>
         {
             var options = provider.GetRequiredService<KitOptions>();
             var userManager = provider.GetRequiredService<IUserManager>();
-            var logger = options.CreateLogger(provider.GetRequiredService<ILoggerFactory>(), "Users");
+            var logger = provider.KitLogger(KitLogComponents.Users);
 
             // Each owner created on its own at every use: one that can't be created is left out like a read-only owner,
             // logged once, and tried again next time; the others go on working.
             return new UserReconciler(
-                () => KitUsers.GetAll(userManager).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Username),
+                () => KitUsers.NamesById(userManager),
                 () => KitComponents.CreateAll<IUserDataOwner>(provider, logger),
                 () => KitComponents.Problems<IUserDataOwner>(provider).Select(p => (string)p["Name"]!).ToList(),
                 provider.GetRequiredService<KitUserMarks>(),

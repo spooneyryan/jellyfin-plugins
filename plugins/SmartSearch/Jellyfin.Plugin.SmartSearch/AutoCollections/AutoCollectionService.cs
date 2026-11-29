@@ -18,24 +18,25 @@ using Jellyfin.Plugin.SmartSearch.Services;
 using Jellyfin.Plugin.SmartSearch.Storage;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
-/// <summary>The auto-collection endpoints' work, behind <see cref="ISmartSearchAutoCollections"/>.</summary>
+/// <summary>The dynamic collection endpoints' work, behind <see cref="ISmartSearchAutoCollections"/>.</summary>
 /// <remarks>
 /// Saves happen in the request; collection writes are asked of the queue, which runs one at a time. A create waits for
 /// its collection up to <see cref="CreateBudget"/>, then answers with the state so far (the run goes on). A request the
 /// client drops after the definition was saved leaves the definition and its queued run in place.
 /// </remarks>
-internal sealed class AutoCollectionService : ISmartSearchAutoCollections
+internal sealed partial class AutoCollectionService : ISmartSearchAutoCollections
 {
     /// <summary>The most samples a preview shows of each side.</summary>
     public const int MaxSamples = 20;
 
-    /// <summary>409: the server has the most auto-collections allowed.</summary>
+    /// <summary>409: the server has the most dynamic collections allowed.</summary>
     public const string TooManyAutoCollectionsCode = "TooManyAutoCollections";
 
-    /// <summary>409: the auto-collection changed since the caller read it.</summary>
+    /// <summary>409: the dynamic collection changed since the caller read it.</summary>
     public const string ChangedCode = "AutoCollectionChanged";
 
     /// <summary>400: a list of pins or excludes is too long.</summary>
@@ -65,6 +66,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
     private readonly Func<bool> _scanRunning;
     private readonly ManualEditKeeper? _keeper;
     private readonly Func<int> _maxSavedQueriesPerUser;
+    private readonly ILogger _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AutoCollectionService"/> class.
@@ -94,6 +96,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
         _keeper = parts.Keeper;
         _time = parts.Time;
         _maxSavedQueriesPerUser = parts.MaxSavedQueriesPerUser;
+        _logger = parts.Logger;
     }
 
     /// <inheritdoc />
@@ -191,7 +194,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
         {
             wanted = Enum.TryParse<SmartSearchAutoCollectionStatus>(status, true, out var parsed) && parsed != SmartSearchAutoCollectionStatus.Unknown && !int.TryParse(status, out _)
                 ? parsed
-                : throw AutoCollectionErrors.Invalid("status", QueryErrorCodes.InvalidValue, "status must be one of the statuses an auto-collection can have.");
+                : throw AutoCollectionErrors.Invalid("status", QueryErrorCodes.InvalidValue, "status must be one of the statuses a dynamic collection can have.");
         }
 
         IReadOnlyList<SmartSearchAutoCollectionDto> list = _store.Current.Definitions
@@ -265,6 +268,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
                 return AutoCollectionStore.WithDefinitions(d, [.. d.Definitions, definition]);
             },
             cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation("Dynamic collection {DefinitionId} was saved as new by user {UserId}; its collection is created next", definition.Id, caller.Id);
 
         var run = _queue.RequestAsync(new AutoCollectionRequest(definition.Id, SmartSearchAutoCollectionRunReason.Saved, AutoCollectionRequestKind.CreateNew));
         await WaitForCreateAsync(run, cancellationToken).ConfigureAwait(false);
@@ -329,6 +333,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
                 return AutoCollectionStore.WithDefinitions(d, d.Definitions.Select(x => x.Id.Equals(id) ? definition with { CollectionId = current.CollectionId } : x));
             },
             cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation("Dynamic collection {DefinitionId} was saved by user {UserId} ({Changes})", id, caller.Id, DescribeChanges(saved, definition, sourceChanged));
 
         // The accepted preview (of this definition) lets the next run remove about as many without a review, when that
         // run finds the same members. A save is also a manager's answer to edits that overflowed: the runs go on.
@@ -372,7 +377,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
 
         if (definition.FromNewerVersion() is not null || _store.IsReadOnly)
         {
-            throw new PluginException(PluginErrorKind.Conflict, "This auto-collection was saved by a newer version of Smart Search; it isn't updated here.") { Code = AutoCollectionReasons.NewerDefinition };
+            throw new PluginException(PluginErrorKind.Conflict, "This dynamic collection was saved by a newer version of Smart Search; it isn't updated here.") { Code = AutoCollectionReasons.NewerDefinition };
         }
 
         Observe(_queue.RequestAsync(new AutoCollectionRequest(id, SmartSearchAutoCollectionRunReason.Manual)));
@@ -428,6 +433,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
             },
             cancellationToken).ConfigureAwait(false);
 
+        _logger.LogInformation("User {UserId} asked for the collection of dynamic collection {DefinitionId} to be made again (renamed: {Renamed})", caller.Id, id, renames);
         var run = _queue.RequestAsync(new AutoCollectionRequest(id, SmartSearchAutoCollectionRunReason.Manual, AutoCollectionRequestKind.Create));
         await WaitForCreateAsync(run, cancellationToken).ConfigureAwait(false);
         return ToDto(_store.Find(id) ?? throw AutoCollectionErrors.NotFound, StateOf(id), caller, callerIsAdmin, details: true);
@@ -436,7 +442,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
     /// <inheritdoc />
     public async Task<SmartSearchAutoCollectionDto> ApplyGuardAsync(User caller, bool callerIsAdmin, Guid id, SmartSearchAutoCollectionGuardRequestDto request, CancellationToken cancellationToken)
     {
-        var (definition, _) = RequireHeld(caller, callerIsAdmin, id, request);
+        var (definition, approving) = RequireHeld(caller, callerIsAdmin, id, request);
         var now = _time.GetUtcNow().UtcDateTime;
         AutoCollectionState? changed = null;
         var stale = false;
@@ -460,6 +466,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
             throw stale ? AutoCollectionErrors.HoldChanged : AutoCollectionErrors.GuardNotPending;
         }
 
+        _logger.LogInformation("User {UserId} approved the held removals of dynamic collection {DefinitionId}: {Members} members and {DeadLinks} dead links go with its next run", caller.Id, id, approving.HeldMembers, approving.DeadLinks);
         Observe(_queue.RequestAsync(new AutoCollectionRequest(id, SmartSearchAutoCollectionRunReason.Manual)));
         return ToDto(definition, StateOf(id), caller, callerIsAdmin, details: true);
     }
@@ -470,8 +477,9 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
         var (_, held) = RequireHeld(caller, callerIsAdmin, id, request);
         var now = _time.GetUtcNow().UtcDateTime;
 
-        // The held members become pins (they stay whatever the query says); dead links can't be pinned and go with the
-        // next run. All of them or none: a hold with more than can be pinned stays, with nothing changed.
+        // The held members become pins (they stay whatever the query says). All of them or none: a hold with more than can
+        // be pinned stays, with nothing changed. Dead links can't be pinned: Keep approves them (the panel says so), so the
+        // next run prunes them without holding them again, which a run without a baseline would otherwise do.
         await _store.UpdateDefinitionAsync(
             id,
             d =>
@@ -493,7 +501,8 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
                 };
             },
             cancellationToken).ConfigureAwait(false);
-        await _state.UpdateAsync(id, s => s?.PendingGuard is { } current && current.DetectedUtc == held.DetectedUtc ? s with { PendingGuard = null } : s!, CancellationToken.None).ConfigureAwait(false);
+        await _state.UpdateAsync(id, s => s?.PendingGuard is { } current && current.DetectedUtc == held.DetectedUtc ? s with { PendingGuard = DeadLinksApproved(current, now) } : s!, CancellationToken.None).ConfigureAwait(false);
+        _logger.LogInformation("User {UserId} kept the {Members} held members of dynamic collection {DefinitionId} as pins and approved {DeadLinks} dead links for its next run", caller.Id, held.HeldMembers, id, held.DeadLinks);
         Observe(_queue.RequestAsync(new AutoCollectionRequest(id, SmartSearchAutoCollectionRunReason.Manual)));
     }
 
@@ -605,6 +614,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
                 return DefinitionReferenceGuard.Detached(d, record.Query, caller.Id, now);
             },
             cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation("User {UserId} detached dynamic collection {DefinitionId} from its saved query; it keeps a copy of the query", caller.Id, id);
         return ToDto(_store.Find(id) ?? throw AutoCollectionErrors.NotFound, StateOf(id), caller, callerIsAdmin, details: true);
     }
 
@@ -624,16 +634,18 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
             ?? throw AutoCollectionErrors.Invalid(nameof(request.UserId), SavedQueryErrors.UnknownUserCode, "No user of this server has this id.");
         if (!CurrentUser.IsAdmin(user) && !CurrentUser.HasAny(user, PermissionKind.EnableCollectionManagement))
         {
-            throw AutoCollectionErrors.Invalid(nameof(request.UserId), AutoCollectionErrors.ManagerRequiredCode, "Only an administrator or a user allowed to manage collections can be given an auto-collection.");
+            throw AutoCollectionErrors.Invalid(nameof(request.UserId), AutoCollectionErrors.ManagerRequiredCode, "Only an administrator or a user allowed to manage collections can be given a dynamic collection.");
         }
 
         // The definitions' gate, then the saved queries' lock (the lock order); never a run's gate meanwhile.
         var now = _time.GetUtcNow().UtcDateTime;
         List<Guid> moved;
+        Guid creator;
+        Guid? movedQuery;
         using (var held = await _store.AcquireAsync(cancellationToken).ConfigureAwait(false))
         {
             var definition = _store.Find(id) ?? throw AutoCollectionErrors.NotFound;
-            var creator = definition.CreatedByUserId;
+            creator = definition.CreatedByUserId;
             if (_context.FindUser(creator) is not null)
             {
                 throw AutoCollectionErrors.CreatorNotMissing;
@@ -643,6 +655,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
             // its creator's), so none of them is left following someone else's query.
             var queryId = definition.Source.Mode.Value == SmartSearchAutoCollectionSourceMode.Reference ? definition.Source.SavedQueryId : null;
             var record = queryId is { } qid && _savedQueries.Find(qid) is { } found && found.OwnerUserId.Equals(creator) ? found : null;
+            movedQuery = record?.Id;
             moved = _store.Current.Definitions
                 .Where(d => d.Id.Equals(id) || (record is not null && d.CreatedByUserId.Equals(creator) && d.Source.Mode.Value == SmartSearchAutoCollectionSourceMode.Reference && Nullable.Equals(d.Source.SavedQueryId, queryId)))
                 .Select(d => d.Id)
@@ -705,6 +718,15 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
                 cancellationToken).ConfigureAwait(false);
         }
 
+        _logger.LogInformation(
+            "User {UserId} gave dynamic collection {DefinitionId} to user {NewCreatorId} (was {OldCreatorId}): {Moved} definitions moved, with saved query {QueryId}",
+            caller.Id,
+            id,
+            user.Id,
+            creator,
+            moved.Count,
+            movedQuery?.ToString() ?? "none");
+
         if (_context.Settings.Enabled)
         {
             foreach (var definitionId in moved)
@@ -723,7 +745,14 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
     public async Task<bool> DeleteAsync(User caller, bool callerIsAdmin, Guid id, bool deleteCollection, CancellationToken cancellationToken)
     {
         RequireManager(caller, callerIsAdmin);
-        return await _runner.DeleteAsync(id, deleteCollection ? caller : null, cancellationToken).ConfigureAwait(false);
+        var done = await _runner.DeleteAsync(id, deleteCollection ? caller : null, cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation(
+            "User {UserId} deleted dynamic collection {DefinitionId} (its collection too: {DeleteCollection}); its collection {Outcome}",
+            caller.Id,
+            id,
+            deleteCollection,
+            deleteCollection ? "was deleted" : done ? "stays as an ordinary one" : "wasn't there to detach");
+        return done;
     }
 
     /// <summary>Refuses a caller who doesn't manage collections: neither an administrator nor allowed to manage collections.</summary>
@@ -739,251 +768,13 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
         }
     }
 
-    /// <summary>Maps a name check to its DTO; a name that isn't one is refused.</summary>
-    /// <param name="check">The check.</param>
-    /// <returns>The DTO.</returns>
-    /// <exception cref="PluginException">400 <c>InvalidRequest</c>.</exception>
-    internal static SmartSearchAutoCollectionNameCheckDto ToDto(CollectionNameCheck check)
-    {
-        if (check.Error is not null)
-        {
-            throw AutoCollectionErrors.Invalid(nameof(SmartSearchAutoCollectionCheckNameRequestDto.Name), QueryErrorCodes.InvalidValue, check.Error);
-        }
-
-        return new SmartSearchAutoCollectionNameCheckDto
-        {
-            Name = check.Name,
-            Available = check.Available,
-            Conflicts = check.Conflicts.Select(c => new SmartSearchAutoCollectionNameConflictDto
-            {
-                Kind = c.Kind.ToString(),
-                CollectionId = c.Kind == CollectionNameConflictKind.AutoCollection ? null : c.Id,
-                DefinitionId = c.Kind == CollectionNameConflictKind.AutoCollection ? c.Id : null,
-                Name = c.Name
-            }).ToList(),
-            Warnings = check.Warnings,
-            Suggestions = check.Suggestions
-        };
-    }
-
-    /// <summary>Maps a definition and its state to the DTO.</summary>
-    /// <param name="definition">The definition.</param>
-    /// <param name="state">Its run state, or <c>null</c> before its first run.</param>
-    /// <param name="caller">The caller, or <c>null</c> for an API key (no query, no names).</param>
-    /// <param name="callerIsAdmin">Whether the caller is an administrator.</param>
-    /// <param name="details">Whether to add the manual edits.</param>
-    /// <returns>The DTO.</returns>
-    internal SmartSearchAutoCollectionDto ToDto(AutoCollectionDefinition definition, AutoCollectionState? state, User? caller, bool callerIsAdmin, bool details)
-    {
-        ArgumentNullException.ThrowIfNull(definition);
-        state ??= new AutoCollectionState();
-        var presentation = definition.Presentation ?? new AutoCollectionPresentation();
-        var edits = definition.ManualEdits ?? new AutoCollectionManualEdits();
-        var safety = definition.Safety ?? new AutoCollectionSafety();
-        SmartSearchAutoCollectionManualEditsDto? editsDto = null;
-        if (details)
-        {
-            editsDto = new SmartSearchAutoCollectionManualEditsDto
-            {
-                Mode = edits.Mode.ToString(),
-                Pinned = Items(edits.Pinned, caller),
-                Excluded = Items(edits.Excluded, caller)
-            };
-        }
-
-        return new SmartSearchAutoCollectionDto
-        {
-            Id = definition.Id,
-            Name = definition.Name,
-            CollectionId = definition.CollectionId,
-            Enabled = definition.Enabled,
-            Source = SourceDto(definition, caller, callerIsAdmin),
-            EvaluationUserId = definition.EvaluationUserId,
-            EvaluationUserName = caller is not null && definition.EvaluationUserId is { } evaluationId ? _context.FindUser(evaluationId)?.Username : null,
-            Presentation = new SmartSearchAutoCollectionPresentationDto
-            {
-                SortMode = presentation.SortMode.ToString(),
-                Lock = presentation.Lock,
-                OverviewMode = presentation.OverviewMode.ToString(),
-                Overview = presentation.Overview
-            },
-            ManualEdits = editsDto,
-            Safety = new SmartSearchAutoCollectionSafetyDto { AllowEmpty = safety.AllowEmpty, MaxRemovalPercent = safety.MaxRemovalPercent },
-            CreatedByUserId = definition.CreatedByUserId,
-            CreatedByName = caller is null ? null : _context.FindUser(definition.CreatedByUserId)?.Username,
-            CreatedUtc = definition.CreatedUtc,
-            UpdatedByUserId = definition.UpdatedByUserId,
-            UpdatedUtc = definition.UpdatedUtc,
-            State = new SmartSearchAutoCollectionStateDto
-            {
-                Status = state.Status.ToString(),
-                Reason = state.Reason,
-                LastRunUtc = state.LastRunUtc,
-                LastSuccessUtc = state.LastSuccessUtc,
-                LastReason = state.LastReason?.ToString(),
-                LastMemberCount = state.LastMemberCount,
-                LastCandidateCount = state.LastCandidateCount,
-                LastAdded = state.LastAdded,
-                LastRemoved = state.LastRemoved,
-                LastDeadLinks = state.LastDeadLinks,
-                UnprunableDeadLinks = state.UnprunableDeadLinks,
-                LastDurationMs = state.LastDurationMs,
-                PendingGuard = state.PendingGuard is { } guard ? GuardDto(guard, caller, callerIsAdmin) : null,
-                MixedAudience = state.MixedAudience,
-                LastError = callerIsAdmin && caller is not null ? state.LastErrorDetail ?? state.LastError : state.LastError
-            }
-        };
-    }
-
-    private static AutoCollectionDefinition NewDefinition(string name, User caller, DateTime now) => new()
-    {
-        Id = Guid.NewGuid(),
-        Name = name,
-        CreatedByUserId = caller.Id,
-        CreatedUtc = now,
-        UpdatedByUserId = caller.Id,
-        UpdatedUtc = now
-    };
-
     // The caller sends back the UpdatedUtc it read (to the tick, as it was given); anything else means someone changed it since.
     private static void RequireUnchanged(AutoCollectionDefinition current, DateTime? ifUpdatedAt)
     {
         if (ifUpdatedAt is not { } expected || current.UpdatedUtc.Ticks != expected.Ticks)
         {
-            throw new PluginException(PluginErrorKind.Conflict, "The auto-collection changed since it was read. Read it again, then make the change.") { Code = ChangedCode };
+            throw new PluginException(PluginErrorKind.Conflict, "The dynamic collection changed since it was read. Read it again, then make the change.") { Code = ChangedCode };
         }
-    }
-
-    // The changes a request makes, with who may make them: the creator or an administrator changes the name, the source,
-    // the evaluation user and whether it is on (an administrator changing someone else's source only to a copy); any
-    // manager changes the look, the safeguards and the manual edits. Parts left out keep their values, and so does a
-    // source sent back the same (sourceChanged false): it keeps its copy and when it was taken.
-    private static AutoCollectionDefinition Apply(AutoCollectionDefinition definition, SmartSearchAutoCollectionDefinitionDto changes, AutoCollectionDefinition? saved, User caller, bool callerIsAdmin, DateTime now, bool sourceChanged, Func<Guid, IdentitySnapshot?> capture)
-    {
-        var isCreator = saved is null || saved.CreatedByUserId.Equals(caller.Id);
-        var result = definition;
-        if (changes.Name is { } name)
-        {
-            result = result with { Name = name.Trim() };
-        }
-
-        if (changes.Enabled is { } enabled)
-        {
-            result = result with { Enabled = enabled };
-        }
-
-        if (changes.HasEvaluationUserId)
-        {
-            result = result with { EvaluationUserId = changes.EvaluationUserId };
-        }
-
-        if (changes.Source is { } source && sourceChanged)
-        {
-            result = result with { Source = Source(source, now) };
-        }
-
-        if (saved is not null && !isCreator)
-        {
-            if (changes.Source is not null && sourceChanged)
-            {
-                if (!callerIsAdmin)
-                {
-                    throw AutoCollectionErrors.NotCreator;
-                }
-
-                if (result.Source.Mode.Value != SmartSearchAutoCollectionSourceMode.Snapshot)
-                {
-                    throw AutoCollectionErrors.SnapshotOnly;
-                }
-            }
-
-            var creatorOnly = !string.Equals(result.Name, saved.Name, StringComparison.Ordinal)
-                || result.Enabled != saved.Enabled
-                || !Nullable.Equals(result.EvaluationUserId, saved.EvaluationUserId);
-            if (creatorOnly && !callerIsAdmin)
-            {
-                throw AutoCollectionErrors.CreatorOnly;
-            }
-        }
-
-        if (changes.Presentation is { } presentation)
-        {
-            var current = result.Presentation;
-            result = result with
-            {
-                Presentation = current with
-                {
-                    SortMode = presentation.SortMode is { } sort ? Enum.Parse<SmartSearchSortMode>(sort, true) : current.SortMode,
-                    Lock = presentation.Lock ?? current.Lock,
-                    OverviewMode = presentation.OverviewMode is { } mode ? Enum.Parse<SmartSearchOverviewMode>(mode, true) : current.OverviewMode,
-                    Overview = presentation.Overview ?? current.Overview
-                }
-            };
-        }
-
-        if (changes.ManualEdits is { } edits)
-        {
-            var current = result.ManualEdits;
-            result = result with
-            {
-                ManualEdits = current with
-                {
-                    Mode = edits.Mode is { } mode ? Enum.Parse<SmartSearchManualEditsMode>(mode, true) : current.Mode,
-                    Pinned = edits.PinnedItemIds is { } pinned ? Entries(pinned, current.Pinned, now, "Definition.ManualEdits.PinnedItemIds", capture) : current.Pinned,
-                    Excluded = edits.ExcludedItemIds is { } excluded ? Entries(excluded, current.Excluded, now, "Definition.ManualEdits.ExcludedItemIds", capture) : current.Excluded
-                }
-            };
-        }
-
-        if (changes.Safety is { } safety)
-        {
-            var current = result.Safety;
-            result = result with
-            {
-                Safety = current with
-                {
-                    AllowEmpty = safety.AllowEmpty ?? current.AllowEmpty,
-                    MaxRemovalPercent = safety.HasMaxRemovalPercent ? safety.MaxRemovalPercent : current.MaxRemovalPercent
-                }
-            };
-        }
-
-        return result;
-    }
-
-    private static AutoCollectionSource Source(SmartSearchAutoCollectionSourceDto source, DateTime now)
-    {
-        if (string.Equals(source.Mode, nameof(SmartSearchAutoCollectionSourceMode.Reference), StringComparison.OrdinalIgnoreCase))
-        {
-            return new AutoCollectionSource { Mode = SmartSearchAutoCollectionSourceMode.Reference, SavedQueryId = source.SavedQueryId };
-        }
-
-        var read = source.Read ?? throw AutoCollectionErrors.Invalid("Definition.Source.Query", QueryErrorCodes.Required, "A Snapshot source needs a query.");
-        if (read.Definition is null)
-        {
-            throw SmartSearchService.QueryErrors(read.Errors);
-        }
-
-        using var document = JsonDocument.Parse(QueryJson.Write(read.Definition));
-        return new AutoCollectionSource { Mode = SmartSearchAutoCollectionSourceMode.Snapshot, Snapshot = document.RootElement.Clone(), SnapshotTakenUtc = now };
-    }
-
-    // An entry already there keeps when it was added; a new one records what its item is, to find it again after a move.
-    private static List<AutoCollectionItemEntry> Entries(IEnumerable<Guid> ids, IReadOnlyList<AutoCollectionItemEntry>? kept, DateTime now, string path, Func<Guid, IdentitySnapshot?> capture)
-    {
-        var distinct = ids.Distinct().ToList();
-        if (distinct.Count > AutoCollectionManualEdits.MaxEntries)
-        {
-            var message = "At most " + AutoCollectionManualEdits.MaxEntries + " items can be pinned, and as many excluded.";
-            throw new PluginException(PluginErrorKind.Invalid, message)
-            {
-                Code = TooManyEntriesCode,
-                Extensions = new Dictionary<string, object?> { ["errors"] = new List<ProblemError> { new(path, TooManyEntriesCode, message) } }
-            };
-        }
-
-        var old = (kept ?? []).Where(e => e is not null).GroupBy(e => e.ItemId).ToDictionary(g => g.Key, g => g.First());
-        return distinct.Select(i => old.TryGetValue(i, out var entry) ? entry : new AutoCollectionItemEntry { ItemId = i, Identity = capture(i), AddedUtc = now }).ToList();
     }
 
     private static void Observe(Task task)
@@ -1010,11 +801,25 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
         var max = _context.Settings.MaxAutoCollections;
         if (count >= max)
         {
-            throw new PluginException(PluginErrorKind.Conflict, "This server has the most auto-collections allowed (" + max + "). Delete one first.") { Code = TooManyAutoCollectionsCode };
+            throw new PluginException(PluginErrorKind.Conflict, "This server has the most dynamic collections allowed (" + max + "). Delete one first.") { Code = TooManyAutoCollectionsCode };
         }
     }
 
-    // An auto-collection whose removals are held, as the caller read them (the same DetectedUtc).
+    // What is left of a hold after Keep pinned its members: nothing, or its dead links approved. The approval holds no
+    // member and never covers emptying the collection, so a run that would remove a member, or leave the collection empty
+    // (a hold of dead links alone), is held again as a new review.
+    private static AutoCollectionPendingGuard? DeadLinksApproved(AutoCollectionPendingGuard held, DateTime now)
+        => held.DeadLinks <= 0 ? null : held with
+        {
+            WouldRemove = [],
+            HeldMembers = 0,
+            WouldRemoveCount = held.DeadLinks,
+            Reasons = (held.Reasons ?? []).Where(r => !string.Equals(r, GuardReasons.Empty, StringComparison.Ordinal)).ToList(),
+            Hash = AutoCollectionPendingGuard.HashOf([], held.DeadLinks, empty: false),
+            ApprovedUtc = now
+        };
+
+    // A dynamic collection whose removals are held, as the caller read them (the same DetectedUtc).
     private (AutoCollectionDefinition Definition, AutoCollectionPendingGuard Held) RequireHeld(User caller, bool callerIsAdmin, Guid id, SmartSearchAutoCollectionGuardRequestDto request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -1024,7 +829,7 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
         var definition = _store.Find(id) ?? throw AutoCollectionErrors.NotFound;
         if (definition.FromNewerVersion() is not null)
         {
-            throw new PluginException(PluginErrorKind.Conflict, "This auto-collection was saved by a newer version of Smart Search; it isn't updated here.") { Code = AutoCollectionReasons.NewerDefinition };
+            throw new PluginException(PluginErrorKind.Conflict, "This dynamic collection was saved by a newer version of Smart Search; it isn't updated here.") { Code = AutoCollectionReasons.NewerDefinition };
         }
 
         if (_state.Find(id)?.PendingGuard is not { } held)
@@ -1090,80 +895,6 @@ internal sealed class AutoCollectionService : ISmartSearchAutoCollections
         }
 
         return definition with { Source = new AutoCollectionSource { Mode = SmartSearchAutoCollectionSourceMode.Snapshot, Snapshot = record.Query.Clone(), SnapshotTakenUtc = now } };
-    }
-
-    private SmartSearchAutoCollectionSourceDto SourceDto(AutoCollectionDefinition definition, User? caller, bool callerIsAdmin)
-    {
-        var source = definition.Source ?? new AutoCollectionSource();
-        var dto = new SmartSearchAutoCollectionSourceDto
-        {
-            Mode = source.Mode.ToString(),
-            SavedQueryId = source.SavedQueryId,
-            SnapshotTakenUtc = source.SnapshotTakenUtc,
-            QueryVisibleToCaller = false
-        };
-
-        // A copy of a query is the creator's: other managers see that it is one, not what it holds (it may be a copy of
-        // a private query of the creator's).
-        JsonElement? json = caller is not null && (callerIsAdmin || definition.CreatedByUserId.Equals(caller.Id)) ? source.Snapshot : null;
-        if (source.Mode.Value == SmartSearchAutoCollectionSourceMode.Reference)
-        {
-            var record = source.SavedQueryId is { } id ? _savedQueries.Find(id) : null;
-            var visible = record is not null && caller is not null && (callerIsAdmin || record.Shared || record.OwnerUserId.Equals(caller.Id));
-            dto.QueryName = visible ? record!.Name : null;
-            json = visible ? record!.Query : null;
-        }
-
-        if (json is { ValueKind: JsonValueKind.Object } query && QueryJson.Read(System.Text.Encoding.UTF8.GetBytes(query.GetRawText())).Definition is { } read)
-        {
-            dto.Query = read;
-            dto.QueryVisibleToCaller = true;
-        }
-
-        return dto;
-    }
-
-    // Pins and excludes: names only for items the caller can open.
-    private List<SmartSearchAutoCollectionItemDto> Items(IReadOnlyList<AutoCollectionItemEntry>? entries, User? caller)
-        => (entries ?? []).Where(e => e is not null).Select(e => new SmartSearchAutoCollectionItemDto
-        {
-            ItemId = e.ItemId,
-            Name = caller is null ? null : _access.GetItem<BaseItem>(e.ItemId, caller)?.Name,
-            AddedUtc = e.AddedUtc,
-            DetachedUtc = e.DetachedUtc
-        }).ToList();
-
-    // Held removals: ids only of items the caller can open, the rest counted; library locations for administrators only.
-    private SmartSearchAutoCollectionPendingGuardDto GuardDto(AutoCollectionPendingGuard guard, User? caller, bool callerIsAdmin)
-    {
-        var ids = guard.WouldRemove ?? [];
-        var visible = caller is null ? [] : ids.Where(i => _access.GetItem<BaseItem>(i, caller) is not null).ToList();
-        return new SmartSearchAutoCollectionPendingGuardDto
-        {
-            DetectedUtc = guard.DetectedUtc,
-            WouldRemoveCount = guard.WouldRemoveCount,
-            WouldRemove = visible,
-            HiddenCount = guard.WouldRemoveCount - visible.Count,
-            Reasons = guard.Reasons ?? [],
-            Locations = callerIsAdmin && caller is not null ? guard.Locations : null,
-            Approved = guard.ApprovedUtc is not null
-        };
-    }
-
-    // Whether a run now would hold the removals for a review: the guard's rules with what is known now (a scan running, the
-    // libraries' folders, the last run's candidates), as for a refresh. Saving a change from this preview relaxes the
-    // large-removal rule for its first run; emptying is held anyway.
-    private SmartSearchAutoCollectionGuardPreviewDto PreviewGuard(AutoCollectionDefinition? saved, AutoCollectionDefinition definition, int current, int removed, DesiredMembership desired, string? queryHash)
-    {
-        if (saved is null)
-        {
-            return new SmartSearchAutoCollectionGuardPreviewDto();
-        }
-
-        var previous = _state.Find(saved.Id) is { } state ? state with { PendingGuard = null, AcceptedRemovals = null } : null;
-        var conditions = new AutoCollectionRunConditions(ScanRunning: _scanRunning());
-        var verdict = _guard.Check(definition, previous, current, removed, _guard.WithScopeCount(desired), queryHash, _context.Settings, conditions, SmartSearchAutoCollectionRunReason.Manual);
-        return new SmartSearchAutoCollectionGuardPreviewDto { WouldTrip = verdict.Tripped, Reasons = verdict.Reasons };
     }
 
     private void RequireWritable()

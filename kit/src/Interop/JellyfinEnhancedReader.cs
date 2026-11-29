@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -27,6 +28,9 @@ namespace Jellyfin.Plugin.Kit.Interop;
 /// <para><see cref="Read"/> is memoised for <see cref="SnapshotLifetime"/>, so the requests one settings page makes at
 /// once (Capabilities, Diagnostics) share one read; a change in JE's settings shows at the next request after that
 /// (re-read per request).</para>
+/// <para>Each problem (a file that can't be read, a settings file that isn't well-formed, a data folder that can't be
+/// listed, a plugin manager that throws) is a Warning the first time and Debug while it lasts; once it is gone, an
+/// Information line says so and the next occurrence is a Warning again.</para>
 /// </remarks>
 internal sealed class JellyfinEnhancedReader
 {
@@ -47,6 +51,7 @@ internal sealed class JellyfinEnhancedReader
     private readonly ILogger _logger;
     private readonly TimeProvider _clock;
     private readonly object _gate = new();
+    private readonly ConcurrentDictionary<string, byte> _warned = new(StringComparer.Ordinal);
     private JellyfinEnhancedSnapshot? _last;
     private DateTimeOffset _lastAt;
 
@@ -194,7 +199,7 @@ internal sealed class JellyfinEnhancedReader
         var users = new List<JeUserShortcuts>();
         foreach (var (userId, file) in UserFiles(JellyfinEnhancedFiles.ShortcutsFile, out problem))
         {
-            if (!TryReadFile(file, out var bytes, out var fileProblem, _logger))
+            if (!TryRead(file, out var bytes, out var fileProblem))
             {
                 users.Add(new JeUserShortcuts(userId, [], fileProblem));
                 continue;
@@ -245,7 +250,7 @@ internal sealed class JellyfinEnhancedReader
             return new JeReviewsFile(JeDataFormat.Missing, [], [], null);
         }
 
-        return TryReadFile(file, out var bytes, out var problem, _logger)
+        return TryRead(file, out var bytes, out var problem)
             ? JeDataParser.ParseReviews(bytes)
             : new JeReviewsFile(JeDataFormat.Unreadable, [], [], problem);
     }
@@ -264,7 +269,7 @@ internal sealed class JellyfinEnhancedReader
             return new JeBookmarkFile(userId, JeDataFormat.Missing, [], [], null);
         }
 
-        return TryReadFile(file, out var bytes, out var problem, _logger)
+        return TryRead(file, out var bytes, out var problem)
             ? JeDataParser.ParseBookmarks(bytes, userId)
             : new JeBookmarkFile(userId, JeDataFormat.Unreadable, [], [], problem);
     }
@@ -295,8 +300,38 @@ internal sealed class JellyfinEnhancedReader
     /// <returns>Whether it was read.</returns>
     public static bool TryReadFile(string path, out ReadOnlyMemory<byte> bytes, out string? problem, ILogger? logger = null)
     {
+        if (TryReadFile(path, out bytes, out problem, out Exception? error))
+        {
+            return true;
+        }
+
+        if (error is not null)
+        {
+            logger?.LogWarning(error, "Jellyfin Enhanced's file {File} couldn't be read", path);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Gets a plain reason for a file system error, without the system's message (which can hold the full path).
+    /// </summary>
+    /// <param name="ex">The error.</param>
+    /// <returns>The reason.</returns>
+    internal static string PlainReason(Exception ex) => ex switch
+    {
+        UnauthorizedAccessException => "access to it was denied (the server log has the details).",
+        FileNotFoundException or DirectoryNotFoundException => "it isn't there any more (the server log has the details).",
+        NotSupportedException => "its path isn't supported (the server log has the details).",
+        _ => "it's in use or couldn't be opened (the server log has the details)."
+    };
+
+    // The read itself; error is the file system's exception when there was one (not for a file over the limit).
+    private static bool TryReadFile(string path, out ReadOnlyMemory<byte> bytes, out string? problem, out Exception? error)
+    {
         bytes = ReadOnlyMemory<byte>.Empty;
         problem = null;
+        error = null;
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
@@ -314,23 +349,47 @@ internal sealed class JellyfinEnhancedReader
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             problem = $"{Path.GetFileName(path)} couldn't be read: {PlainReason(ex)}";
-            logger?.LogWarning(ex, "Jellyfin Enhanced's file {File} couldn't be read", path);
+            error = ex;
             return false;
         }
     }
 
-    /// <summary>
-    /// Gets a plain reason for a file system error, without the system's message (which can hold the full path).
-    /// </summary>
-    /// <param name="ex">The error.</param>
-    /// <returns>The reason.</returns>
-    internal static string PlainReason(Exception ex) => ex switch
+    // True the first time a problem is seen since it was last gone: the caller logs a Warning then, Debug otherwise.
+    private bool FirstTime(string problemKey) => _warned.TryAdd(problemKey, 0);
+
+    // The problem is gone: says so once, if it had been logged. A file is named by its full path, like its Warning, since
+    // every user's files have the same names.
+    private void Cleared(string problemKey, string what)
     {
-        UnauthorizedAccessException => "access to it was denied (the server log has the details).",
-        FileNotFoundException or DirectoryNotFoundException => "it isn't there any more (the server log has the details).",
-        NotSupportedException => "its path isn't supported (the server log has the details).",
-        _ => "it's in use or couldn't be opened (the server log has the details)."
-    };
+        if (_warned.TryRemove(problemKey, out _))
+        {
+            _logger.LogInformation("Jellyfin Enhanced's {What} can be read again", what);
+        }
+    }
+
+    private bool TryRead(string path, out ReadOnlyMemory<byte> bytes, out string? problem)
+    {
+        var key = "read:" + path;
+        if (TryReadFile(path, out bytes, out problem, out Exception? error))
+        {
+            Cleared(key, path);
+            return true;
+        }
+
+        if (error is not null)
+        {
+            if (FirstTime(key))
+            {
+                _logger.LogWarning(error, "Jellyfin Enhanced's file {File} couldn't be read", path);
+            }
+            else
+            {
+                _logger.LogDebug(error, "Jellyfin Enhanced's file {File} still can't be read", path);
+            }
+        }
+
+        return false;
+    }
 
     private JePluginState ReadPluginState(Guid pluginId, string settingsFile)
     {
@@ -355,11 +414,22 @@ internal sealed class JellyfinEnhancedReader
 
             var plugin = candidates[0];
             var active = plugin.Instance is not null && plugin.Manifest.Status == PluginStatus.Active;
+            Cleared("plugins:" + pluginId.ToString("N", CultureInfo.InvariantCulture), "plugin list");
             return new JePluginState(true, active, plugin.Version?.ToString(), plugin.Manifest.Status.ToString());
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or NullReferenceException)
         {
-            _logger.LogWarning(ex, "The plugin manager couldn't list plugin {PluginId}; its settings file decides", pluginId);
+            // NullReferenceException too: this walks another component's list while it may be changing it (a plugin being
+            // installed or removed), and a half-filled entry must not fail the page that asked.
+            if (FirstTime("plugins:" + pluginId.ToString("N", CultureInfo.InvariantCulture)))
+            {
+                _logger.LogWarning(ex, "The plugin manager couldn't list plugin {PluginId}; its settings file decides", pluginId);
+            }
+            else
+            {
+                _logger.LogDebug(ex, "The plugin manager still can't list plugin {PluginId}", pluginId);
+            }
+
             var present = File.Exists(settingsFile);
             return present ? new JePluginState(true, true, null, "Unknown") : JePluginState.NotInstalled;
         }
@@ -403,10 +473,19 @@ internal sealed class JellyfinEnhancedReader
             }
 
             folders = Directory.EnumerateDirectories(DataFolder).Take(JellyfinEnhancedFiles.MaxUserFolders).ToList();
+            Cleared("folder", "data folder");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _logger.LogWarning(ex, "Jellyfin Enhanced's data folder {Folder} couldn't be listed", DataFolder);
+            if (FirstTime("folder"))
+            {
+                _logger.LogWarning(ex, "Jellyfin Enhanced's data folder {Folder} couldn't be listed", DataFolder);
+            }
+            else
+            {
+                _logger.LogDebug(ex, "Jellyfin Enhanced's data folder {Folder} still can't be listed", DataFolder);
+            }
+
             problem = $"Jellyfin Enhanced's data folder couldn't be listed: {PlainReason(ex)}";
             return [];
         }
@@ -433,7 +512,7 @@ internal sealed class JellyfinEnhancedReader
             return false;
         }
 
-        if (!TryReadFile(path, out var bytes, out problem, _logger))
+        if (!TryRead(path, out var bytes, out problem))
         {
             return false;
         }
@@ -449,13 +528,22 @@ internal sealed class JellyfinEnhancedReader
                 return false;
             }
 
+            Cleared("xml:" + path, path);
             return true;
         }
         catch (XmlException ex)
         {
             // Where, never the system's message; the detail goes to the server log.
             problem = string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(path)} isn't well-formed XML at line {ex.LineNumber}, position {ex.LinePosition} (the file may be being written; try again).");
-            _logger.LogWarning(ex, "Jellyfin Enhanced's settings file {File} isn't well-formed XML", path);
+            if (FirstTime("xml:" + path))
+            {
+                _logger.LogWarning(ex, "Jellyfin Enhanced's settings file {File} isn't well-formed XML", path);
+            }
+            else
+            {
+                _logger.LogDebug(ex, "Jellyfin Enhanced's settings file {File} still isn't well-formed XML", path);
+            }
+
             return false;
         }
     }

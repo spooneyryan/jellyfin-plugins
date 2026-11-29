@@ -4,12 +4,12 @@ using Jellyfin.Plugin.SmartSearch.Query;
 
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
-/// <summary>What an auto-collection's members follow.</summary>
+/// <summary>What a dynamic collection's members follow.</summary>
 public sealed class SmartSearchAutoCollectionSourceDto
 {
     /// <summary>
     /// Gets or sets the mode: <c>Reference</c> (a saved query of the creator's, followed as it changes) or
-    /// <c>Snapshot</c> (a copy kept with the auto-collection). In a request it may be left out: <c>SavedQueryId</c> means
+    /// <c>Snapshot</c> (a copy kept with the dynamic collection). In a request it may be left out: <c>SavedQueryId</c> means
     /// <c>Reference</c>, <c>Query</c> means <c>Snapshot</c>.
     /// </summary>
     public string? Mode { get; set; }

@@ -270,7 +270,7 @@ public sealed class ReleaseInstallReviewTests
     {
         // The tag's build was once published into the checkout-wide artifacts\deploy\<Plugin>\Release
         // and installed from there after the checks, so any other Release build of the plugin landing there in between
-        // (Deploy-Plugin.ps1's default, dev-server.ps1 -Configuration Release, a rehearsal, another session) went onto the server
+        // (Deploy-Plugin.ps1's default, dev-server.ps1 -Configuration Release, a rehearsal, another build started from this checkout) went onto the server
         // while RESTORE.txt said the tag was installed. Here the working tree's build (the same version) lands there exactly
         // then: a breakpoint on the reference check, which Deploy runs after the build and before the copy. The same breakpoint
         // reads the worktree's lock while Deploy runs.

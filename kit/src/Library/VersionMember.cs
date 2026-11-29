@@ -8,7 +8,7 @@ namespace Jellyfin.Plugin.Kit.Library;
 
 /// <summary>
 /// What <see cref="VersionSets"/> needs of a video: its id, the <c>PrimaryVersionId</c> it
-/// points at and the linked alternate versions it lists, as Jellyfin 10.11.5 stores them (<c>Video.cs:43-49</c>). A
+/// points at and the linked alternate versions it lists (<c>Video.PrimaryVersionId</c>, text on 10.11 and a <c>Guid?</c> on 12, and <c>Video.LinkedAlternateVersions</c>). A
 /// projection, so an index can drop its <c>BaseItem</c>s.
 /// </summary>
 internal sealed record VersionMember
@@ -20,7 +20,7 @@ internal sealed record VersionMember
 
     /// <summary>
     /// Gets the stored <c>PrimaryVersionId</c> text: empty or null for a primary or a standalone video, otherwise the id of
-    /// the primary it is a version of (Jellyfin writes it in the "N" format, <c>VideosController.cs:220</c>). Text that
+    /// the primary it is a version of, in the "N" format (10.11 stores that text, 12 a GUID that <c>KitItemQueries.PrimaryVersionText</c> formats so). Text that
     /// isn't a GUID names no item, like a primary that was deleted.
     /// </summary>
     public string? PrimaryVersionId { get; init; }

@@ -1,6 +1,7 @@
 using System;
 using Jellyfin.Plugin.Bookmarks.Clips;
 using Jellyfin.Plugin.Kit.Library;
+using Jellyfin.Plugin.Kit.Storage;
 
 namespace Jellyfin.Plugin.Bookmarks.Model;
 
@@ -82,10 +83,7 @@ internal static class BookmarkRecordRules
             return true;
         }
 
-        var given = ToUtc(token).Ticks;
-        var stored = ToUtc(bookmark.UpdatedAt).Ticks;
-        return given == stored
-            || (given % TimeSpan.TicksPerMillisecond == 0 && given == stored - (stored % TimeSpan.TicksPerMillisecond));
+        return KitTime.MatchesToken(bookmark.UpdatedAt, token);
     }
 
     /// <summary>
@@ -96,13 +94,7 @@ internal static class BookmarkRecordRules
     /// <param name="previous">The record's current <see cref="Bookmark.UpdatedAt"/>.</param>
     /// <param name="now">The time of the edit (UTC).</param>
     /// <returns>The new value (UTC).</returns>
-    public static DateTime NextUpdatedAt(DateTime previous, DateTime now)
-    {
-        var before = ToUtc(previous).Ticks;
-        var after = ToUtc(now).Ticks;
-        var earliest = before - (before % TimeSpan.TicksPerMillisecond) + TimeSpan.TicksPerMillisecond;
-        return new DateTime(Math.Max(after, earliest), DateTimeKind.Utc);
-    }
+    public static DateTime NextUpdatedAt(DateTime previous, DateTime now) => KitTime.NextToken(previous, now);
 
     /// <summary>
     /// A clip's rename on the My Clips page (<c>POST /Bookmarks/Clips/{id}/Name</c>): the record's name (a live
@@ -208,14 +200,6 @@ internal static class BookmarkRecordRules
         var clip = bookmark.Clip!;
         return IsTombstone(bookmark)
             ? bookmark with { Clip = FileOnly(clip) }
-            : bookmark with { Clip = clip with { Status = BookmarkClipStatus.Failed, Error = error, CompletedAt = ToUtc(endedUtc) } };
+            : bookmark with { Clip = clip with { Status = BookmarkClipStatus.Failed, Error = error, CompletedAt = KitTime.ToUtc(endedUtc) } };
     }
-
-    // Stored and API times are UTC; a time with an offset (read as local) is converted, one without a zone taken as UTC.
-    private static DateTime ToUtc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Local => value.ToUniversalTime(),
-        DateTimeKind.Unspecified => DateTime.SpecifyKind(value, DateTimeKind.Utc),
-        _ => value
-    };
 }

@@ -8,7 +8,7 @@ using Jellyfin.Plugin.Kit.Library;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// One auto-collection of <c>auto-collections.json</c>: a Jellyfin collection whose members the plugin keeps equal to a
+/// One dynamic collection of <c>auto-collections.json</c>: a Jellyfin collection whose members the plugin keeps equal to a
 /// saved query's result.
 /// </summary>
 /// <remarks>

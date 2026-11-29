@@ -1,4 +1,4 @@
-// Playlist exports (since 1.5.0 / 2.3.0): on a playlist's page an "Export to clips folder" button (before the "more"
+// Playlist exports: on a playlist's page an "Export to clips folder" button (before the "more"
 // button, as Add bookmark is on a video's) opens a dialog with what the export would make: how many videos are joined,
 // the entries left out and why, the running time, the picture size and frame rate, the estimated size and time, the file
 // name, and a warning for a very large one (GET /Bookmarks/Playlists/{id}/Export). Export starts it
@@ -109,12 +109,12 @@ function openPlaylistExport(playlist, returnFocus) {
     const dialog = kit.dialog({ title: 'Export to clips folder', modal: true, scopedKeys: true, returnFocus: returnFocus });
     dialog.panel.classList.add('jfbm-export-dialog');
     const status = h('p', { class: kit.cls('hint') + ' jfbm-export-loading', role: 'status', text: 'Working out the export…' });
-    const error = h('div', { class: kit.cls('error') + ' jfbm-clip-dialog-error', role: 'alert' });
+    const error = kit.errorLine('jfbm-clip-dialog-error');
     const content = h('div', { class: 'jfbm-export-content' }, status);
     const cancel = kit.button('Cancel', { className: 'jfbm-export-cancel', onClick: dialog.close });
     const start = kit.button('Export', { variant: 'primary', className: 'jfbm-export-start' });
     start.disabled = true;
-    const actions = h('div', { class: kit.cls('actions') }, [cancel, start]);
+    const actions = kit.actions([cancel, start]);
     kit.append(dialog.body, content, error, actions);
     let closed = false;
     dialog.onClose(function () {
@@ -155,7 +155,7 @@ function openPlaylistExport(playlist, returnFocus) {
             return;
         }
 
-        content.replaceChildren.apply(content, exportEstimateNodes(estimate));
+        kit.clear(content).append(...exportEstimateNodes(estimate));
         start.disabled = !estimate.CanExport;
         (estimate.CanExport ? start : cancel).focus();
     })();
@@ -173,10 +173,10 @@ function showExportProgress(dialog, content, actions, job) {
             cancelExport(job.Id, stop);
         }
     });
-    content.replaceChildren(
+    kit.clear(content).append(
         h('p', { class: 'jfbm-clip-dialog-text', text: 'Exporting "' + job.PlaylistName + '". You can close this dialog: the export goes on, and its progress shows on the My Clips page.' }),
         view.element);
-    actions.replaceChildren(stop, close);
+    kit.clear(actions).append(stop, close);
     close.focus();
     const listener = function (current) {
         view.update(current);
@@ -267,12 +267,31 @@ function watchExport(job) {
 
     const watcher = { timer: null, listeners: new Set() };
     exportWatchers.set(job.Id, watcher);
+    let failures = 0;
     const poll = async function () {
         let current;
         try {
             current = await api('GET', 'Bookmarks/Exports/' + job.Id);
+            failures = 0;
         } catch (e) {
-            exportWatchers.delete(job.Id);
+            // A network or server failure is tried again; an answer that won't change (the export gone, since the server
+            // restarted and exports are kept in memory; the user signed out or no longer allowed) or too many failures
+            // end the watch.
+            failures += 1;
+            if (!pollMayRetry(e, failures)) {
+                exportWatchers.delete(job.Id);
+                if (!(e && e.status === 404)) {
+                    report(e);
+                }
+
+                return;
+            }
+
+            if (failures === 1) {
+                report(e);
+            }
+
+            watcher.timer = setTimeout(poll, pollRetryDelay(failures, EXPORT_POLL_MS));
             return;
         }
 
@@ -310,9 +329,10 @@ function buildClipsExportsPanel() {
     ]);
     kit.setHidden(panel, true);
     let timer = null;
+    let failures = 0;
     const render = function (jobs) {
         kit.setHidden(panel, jobs.length === 0);
-        list.replaceChildren.apply(list, jobs.map(function (job) {
+        kit.clear(list).append(...jobs.map(function (job) {
             const view = exportProgressView(job);
             const active = job.State === 'Queued' || job.State === 'Running';
             const row = h('div', { class: 'jfbm-export-row', 'data-jfbm-export': job.Id }, [
@@ -345,8 +365,19 @@ function buildClipsExportsPanel() {
         let jobs;
         try {
             jobs = await api('GET', 'Bookmarks/Exports');
+            failures = 0;
         } catch (e) {
-            report(e);
+            // Tried again while the panel is shown, so it doesn't freeze at its last percentage, unless the answer won't
+            // change (signed out, no longer allowed) or it failed too many times.
+            failures += 1;
+            if (failures === 1 || !pollMayRetry(e, failures)) {
+                report(e);
+            }
+
+            if (panel.isConnected && pollMayRetry(e, failures)) {
+                timer = setTimeout(refresh, pollRetryDelay(failures, EXPORT_POLL_MS));
+            }
+
             return;
         }
 

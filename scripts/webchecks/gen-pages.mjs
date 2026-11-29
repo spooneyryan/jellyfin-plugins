@@ -1,5 +1,4 @@
-// Generates the page-hosting webchecks from an earlier prototype's
-// checks, with the Bookmarks prefix and its developer page demo (EnablePageDemo, #/jfbm-demo-a and
+// Generates the page-hosting webchecks, with the Bookmarks prefix and its developer page demo (EnablePageDemo, #/jfbm-demo-a and
 // #/jfbm-demo-b). Run from the repository root: node scripts/webchecks/gen-pages.mjs [--out <folder>]
 // The step files share their page expressions; scripts/README.md says which sandbox and mode each one needs.
 import fs from 'node:fs';
@@ -406,7 +405,7 @@ write('pages-relogin.json', {
 const turnedOffShown = (title) => `(() => { const t = ${headerTitle}; const notes = [...document.querySelectorAll('.jfbm-page-note, .jfbm-shell-note')].filter(n => n.getClientRects().length > 0 && getComputedStyle(n).display !== 'none'); `
     + `const n = notes.find(x => x.textContent === ${JSON.stringify(title + ' is turned off by your server admin.')}); return !!n && t === ${JSON.stringify(title)} && { note: n.textContent, className: n.className, headerTitle: t, hash: location.hash, host: (n.closest('[data-role="page"]') || {}).id }; })()`;
 const webUiOffShown = "(() => { const notes = [...document.querySelectorAll('.userPreferencesPage:not(.hide) .jfbm-shell-note')].filter(n => n.getClientRects().length > 0); "
-    + "const n = notes.find(x => x.textContent === 'This page needs the Bookmarks web UI, which is turned off or failed to load.'); "
+    + "const n = notes.find(x => x.textContent === 'This page needs the Bookmarks And Clips web UI, which is turned off or failed to load.'); "
     + `return !!n && { note: n.textContent, headerTitle: ${headerTitle}, bookmarksTags: document.querySelectorAll('script[data-jfbm-plugin]').length, kit: !!(window.__jfkit && window.__jfkit.jfbm) }; })()`;
 write('pages-off.json', {
     name: 'A user page turned off while its link is still there shows "Demo page B is turned off by your server admin." (in the fallback host after the kit asks the shell, and in Plugin Pages\' host from the 200 shell), and with EnableWebUi off a page link shows the shell\'s plain-text note. Needs Plugin Pages (default or baseurl sandbox). Changes EnablePageDemo, EnableDemoPageB and EnableWebUi through the API and restores EnableDemoPageB and EnableWebUi at the end (sandbox data only).',
@@ -460,7 +459,7 @@ write('pages-off.json', {
 // "Broken Plugin Pages route"). With EnableWebUi off there is no host that fetches a shell: after the reload no link of
 // ours is left, a deep link shows jellyfin-web's own "Page not found", and the shell itself still answers its note.
 const shellNote = "(async () => { const r = await fetch(ApiClient.getUrl('Bookmarks/Pages/demo-a'), { headers: { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' } }); const t = await r.text(); "
-    + "return { status: r.status, type: r.headers.get('content-type'), note: t.includes('<p class=\"jfbm-shell-note\">This page needs the Bookmarks web UI, which is turned off or failed to load.</p>'), script: /<script/i.test(t) }; })()";
+    + "return { status: r.status, type: r.headers.get('content-type'), note: t.includes('<p class=\"jfbm-shell-note\">This page needs the Bookmarks And Clips web UI, which is turned off or failed to load.</p>'), script: /<script/i.test(t) }; })()";
 const webUiOffBare = `(() => { const nf = ${notFoundVisible}; if (!nf) return false; return { notFoundVisible: nf, headerTitle: ${headerTitle}, bookmarksTags: document.querySelectorAll('script[data-jfbm-plugin]').length, `
     + "headFragment: document.querySelectorAll('[data-jfbm-head]').length, kit: !!(window.__jfkit && window.__jfkit.jfbm), routeClass: document.documentElement.classList.contains('jfbm-route') }; })()";
 write('pages-off-bare.json', {

@@ -40,22 +40,22 @@ internal static class SavedQueryErrors
     /// <summary>409: a newer Smart Search wrote the query; it can't be run or changed here.</summary>
     public const string NeedsNewerVersionCode = "NeedsNewerVersion";
 
-    /// <summary>403: auto-collections use the query, and only a collection manager may change it.</summary>
+    /// <summary>403: dynamic collections use the query, and only a collection manager may change it.</summary>
     public const string ManagerRequiredCode = "ManagerRequired";
 
-    /// <summary>409: the change would break auto-collections that use the query.</summary>
+    /// <summary>409: the change would break dynamic collections that use the query.</summary>
     public const string BreaksAutoCollectionsCode = "BreaksAutoCollections";
 
     /// <summary>409: the change needs a confirmation (<c>AcknowledgeAutoCollectionWarnings</c>).</summary>
     public const string NeedsAttentionCode = "AutoCollectionsNeedAttention";
 
-    /// <summary>409: auto-collections use the query (delete with <c>detachAutoCollections=true</c>).</summary>
+    /// <summary>409: dynamic collections use the query (delete with <c>detachAutoCollections=true</c>).</summary>
     public const string ReferencedCode = "Referenced";
 
     /// <summary>400: no user of this server has the id.</summary>
     public const string UnknownUserCode = "UnknownUser";
 
-    /// <summary>409: the auto-collections couldn't be loaded, so a change that could break one of them is refused.</summary>
+    /// <summary>409: the dynamic collections couldn't be loaded, so a change that could break one of them is refused.</summary>
     public const string StoreReadOnlyCode = "StoreReadOnly";
 
     /// <summary>Gets the 404 of a query the caller can't open.</summary>
@@ -73,7 +73,7 @@ internal static class SavedQueryErrors
     /// </summary>
     public static PluginException ReferencesUnknown => new(
         PluginErrorKind.Conflict,
-        "The auto-collections couldn't be loaded, so it isn't known which of them use the saved queries. Until they load, a saved query can't be deleted, given to another user or have its query changed; its name, description and sharing can still be changed.")
+        "The dynamic collections couldn't be loaded, so it isn't known which of them use the saved queries. Until they load, a saved query can't be deleted, given to another user or have its query changed; its name, description and sharing can still be changed.")
     {
         Code = StoreReadOnlyCode
     };
@@ -86,7 +86,7 @@ internal static class SavedQueryErrors
     /// <returns>The exception.</returns>
     /// <param name="message">The sentence; the bulk change's by default.</param>
     public static PluginException BreaksReferences(IReadOnlyList<SmartSearchAutoCollectionRefDto> references, string? message = null)
-        => new(PluginErrorKind.Conflict, message ?? "This would remove or change saved queries that auto-collections use. Check the dry run; force=true does it anyway, and the auto-collections then show what is missing or changed.")
+        => new(PluginErrorKind.Conflict, message ?? "This would remove or change saved queries that dynamic collections use. Check the dry run; force=true does it anyway, and the dynamic collections then show what is missing or changed.")
         {
             Code = BreaksAutoCollectionsCode,
             Extensions = new Dictionary<string, object?> { ["autoCollections"] = Problems(references) }
@@ -128,10 +128,10 @@ internal static class SavedQueryErrors
         var (kind, code, message) = outcome.Status switch
         {
             SavedQueryGuardStatus.Done => (PluginErrorKind.Invalid, string.Empty, string.Empty),
-            SavedQueryGuardStatus.ManagerRequired => (PluginErrorKind.Forbidden, ManagerRequiredCode, "Auto-collections use this query: only a collection manager can change it. Save a copy instead."),
-            SavedQueryGuardStatus.BreaksReferences => (PluginErrorKind.Conflict, BreaksAutoCollectionsCode, "This change would break auto-collections that use the query."),
-            SavedQueryGuardStatus.NeedsAttention => (PluginErrorKind.Conflict, NeedsAttentionCode, "This change affects auto-collections that use the query; confirm it to save."),
-            _ => (PluginErrorKind.Conflict, ReferencedCode, "Auto-collections use this query. Detach them (they keep a copy of it), then delete it.")
+            SavedQueryGuardStatus.ManagerRequired => (PluginErrorKind.Forbidden, ManagerRequiredCode, "Dynamic collections use this query: only a collection manager can change it. Save a copy instead."),
+            SavedQueryGuardStatus.BreaksReferences => (PluginErrorKind.Conflict, BreaksAutoCollectionsCode, "This change would break dynamic collections that use the query."),
+            SavedQueryGuardStatus.NeedsAttention => (PluginErrorKind.Conflict, NeedsAttentionCode, "This change affects dynamic collections that use the query; confirm it to save."),
+            _ => (PluginErrorKind.Conflict, ReferencedCode, "Dynamic collections use this query. Detach them (they keep a copy of it), then delete it.")
         };
         return outcome.Status == SavedQueryGuardStatus.Done
             ? null
@@ -145,7 +145,7 @@ internal static class SavedQueryErrors
     private static List<AutoCollectionProblem> Problems(IReadOnlyList<SmartSearchAutoCollectionRefDto> references)
         => references.Select(r => new AutoCollectionProblem(Kit.Users.KnownUsers.FormatId(r.Id), r.Name, r.Messages)).ToList();
 
-    /// <summary>One auto-collection in a problem's <c>autoCollections</c>.</summary>
+    /// <summary>One dynamic collection in a problem's <c>autoCollections</c>.</summary>
     /// <param name="Id">Its id.</param>
     /// <param name="Name">Its name.</param>
     /// <param name="Messages">The reasons or warnings.</param>

@@ -109,7 +109,7 @@ public sealed class ClipFactsTests : IDisposable
     [InlineData("Heat (1995) - bank job [00.01.00-00.01.30].mp4", "Bank job", true)]          // a change of case
     public async Task IsNameOutdated_TakesAFileNamedInTheOrderBefore17_AsNamedAfterItsRecord(string fileName, string? name, bool outdated)
     {
-        // Since 1.7.0 / 2.5.0 a clip is named "<name> - <video> [range]"; files made before are "<video> - <name> [range]" and
+        // A clip is named "<name> - <video> [range]"; files made before are "<video> - <name> [range]" and
         // keep that name: they show no "Name changed" until the bookmark's name really changes, and nothing renames them.
         var record = await _fixture.AddAsync(Alice, new ClipSpec { Name = name, FileName = fileName }, Ct);
 
@@ -119,7 +119,7 @@ public sealed class ClipFactsTests : IDisposable
     [Fact]
     public async Task IsNameOutdated_ComparesWithTheNameAlone_SoANoteInAnOlderFileNameIsOutdated_AndIgnoresANameBookmarksDoesntGive()
     {
-        // Since 1.2.0 a clip file takes its bookmark's name, never its note. A file a bookmark without a
+        // A clip file takes its bookmark's name, never its note. A file a bookmark without a
         // name got from its note before 1.2.0 is "Name changed" (Rename file gives it the video's name alone); one named after
         // the video alone isn't, note or not.
         var byNote = await _fixture.AddAsync(Alice, new ClipSpec { Note = "Watch the window", FileName = "Heat (1995) - Watch the window [00.01.00-00.01.30].mp4" }, Ct);

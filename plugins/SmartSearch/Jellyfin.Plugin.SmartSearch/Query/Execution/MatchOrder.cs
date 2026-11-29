@@ -19,7 +19,7 @@ namespace Jellyfin.Plugin.SmartSearch.Query.Execution;
 /// for <c>OfficialRating</c>, and the user's row for <c>PlayCount</c> and <c>DatePlayed</c> (no row is less than a play count
 /// of 0). Core's in-memory comparers (<c>ILibraryManager.Sort</c>) differ for the sort name (they ignore case), a missing
 /// year and the rating, and are not used. The plugin keys have no SQL order: a missing value first. Ties, which SQL leaves
-/// undefined, break on <c>SortName</c> then the id, so a result is the same on every run (the auto-collections depend on
+/// undefined, break on <c>SortName</c> then the id, so a result is the same on every run (the dynamic collections depend on
 /// this).
 /// </summary>
 internal sealed class MatchOrder : IComparer<MatchRow>

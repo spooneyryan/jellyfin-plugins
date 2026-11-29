@@ -6,7 +6,7 @@
 // warnings as banners above the tabs; the free-space line under the Clip folder field; the per-user counts); the Data
 // tab's Jellyfin Enhanced import (the dry run, the import, the report as text, the switch-off checklist and "Use B"
 // only after an applied import), and the export, import, snapshots, maintenance run and the users this server doesn't
-// know. Since Bookmarks 1.2 the way out of missing or unreadable data: Restore of a listed snapshot and Start empty,
+// know. The way out of missing or unreadable data: Restore of a listed snapshot and Start empty,
 // each confirmed in the kit's dialog (the real kit/web/kit.js, as the Bookmarks web client registers it beside the
 // page) with the focus on Cancel.
 // DiagnosticsTests runs it:
@@ -14,7 +14,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createPage, loadKit } from '../../../../../kit/web/tests/fake-dom.mjs';
+import { buildFromHtml, createPage, loadKit } from '../../../../../kit/web/tests/fake-dom.mjs';
 
 const html = fs.readFileSync(new URL('../../../Jellyfin.Plugin.Bookmarks/Configuration/configPage.html', import.meta.url), 'utf8');
 const script = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html)[1];
@@ -23,44 +23,9 @@ const fieldIds = Array.from(formHtml.matchAll(/<(?:input|select)[^>]* id="([A-Za
 
 // ------------------------------------------------------------------ the page's markup in the fake DOM
 
-const VOID = new Set(['input', 'br', 'img', 'meta', 'link', 'hr']);
-
-function decode(text) {
-    return text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0' })[e]);
-}
-
-// Builds the page element (#BookmarksConfigPage) from the markup: elements, attributes and text, without the style and
-// script elements (the script runs separately) and comments.
+// The page element (#BookmarksConfigPage) from the real markup, as fake DOM (the kit's buildFromHtml).
 function build(page) {
-    const start = html.indexOf('<div id="BookmarksConfigPage"');
-    const markup = html.substring(start, html.lastIndexOf('</body>'));
-    const root = page.element('div');
-    const stack = [root];
-    const tag = /<!--[\s\S]*?-->|<(style|script)\b[^>]*>[\s\S]*?<\/\1>|<\/([a-zA-Z0-9]+)\s*>|<([a-zA-Z0-9]+)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
-    let m;
-    while ((m = tag.exec(markup)) !== null) {
-        const parent = stack[stack.length - 1];
-        if (m[2]) {
-            if (stack.length > 1) {
-                stack.pop();
-            }
-        } else if (m[3]) {
-            const name = m[3].toLowerCase();
-            const node = page.document.createElement(name);
-            for (const a of (m[4] || '').matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
-                node.setAttribute(a[1], decode(a[2] ?? a[3] ?? a[4] ?? ''));
-            }
-
-            parent.appendChild(node);
-            if (!VOID.has(name) && !m[5]) {
-                stack.push(node);
-            }
-        } else if (m[6] && m[6].trim()) {
-            parent.appendChild(page.document.createTextNode(decode(m[6].replace(/\s+/g, ' '))));
-        }
-    }
-
-    return root.firstElementChild;
+    return buildFromHtml(page, html, 'BookmarksConfigPage');
 }
 
 // ------------------------------------------------------------------ server answers
@@ -113,7 +78,7 @@ function queryOf(url) {
 }
 
 async function open(body, config = {}, options = {}) {
-    const page = createPage();
+    const page = createPage({ noReplaceChildren: options.noReplaceChildren });
     const root = build(page);
     page.document.body.append(root);
     const confirms = [];
@@ -137,6 +102,9 @@ async function open(body, config = {}, options = {}) {
     let diagnosticsReads = 0;
     const saved = [];
     let stored = Object.assign({}, config);
+    // What the settings' reads and writes are rejected with, as jellyfin-web's ApiClient rejects: the Response of a
+    // refusal, or an Error when the server can't be reached. null: they succeed.
+    const failures = { load: options.loadFails || null, save: null };
     page.context.ApiClient = {
         ajax: (request) => {
             ajaxCalls.push(request);
@@ -154,8 +122,12 @@ async function open(body, config = {}, options = {}) {
             const answer = json[pathOf(url)];
             return answer ? Promise.resolve().then(() => answer(url)) : Promise.reject(new Error(url));
         },
-        getPluginConfiguration: () => Promise.resolve(JSON.parse(JSON.stringify(stored))),
+        getPluginConfiguration: () => (failures.load ? Promise.reject(failures.load) : Promise.resolve(JSON.parse(JSON.stringify(stored)))),
         updatePluginConfiguration: (id, updated) => {
+            if (failures.save) {
+                return Promise.reject(failures.save);
+            }
+
             saved.push(JSON.parse(JSON.stringify(updated)));
             stored = JSON.parse(JSON.stringify(updated));
             return Promise.resolve({});
@@ -164,6 +136,13 @@ async function open(body, config = {}, options = {}) {
     if (options.kit) {
         // The Bookmarks web client's kit, as its ClientScript registers it on every page (window.__jfkit.jfbm.instance).
         const kit = loadKit(page).createKit({ plugin: 'Bookmarks', prefix: 'jfbm', route: 'Bookmarks', version: '1.2.0.0', kit: '1.0.0', mvid: '0123abcd' }, '');
+        if (options.kit === 'older') {
+            // A kit from an earlier version, still in memory after an update without reloading the web client: its
+            // confirm knows only title, message and the labels.
+            const confirm = kit.confirm;
+            kit.confirm = (opts) => confirm({ title: opts.title, message: opts.message, confirmLabel: opts.confirmLabel, cancelLabel: opts.cancelLabel });
+        }
+
         page.context.__jfkit = { jfbm: { plugin: 'Bookmarks', instance: kit } };
     }
 
@@ -239,6 +218,7 @@ async function open(body, config = {}, options = {}) {
                 await page.flush();
             }
         },
+        failures,
         ajaxCalls,
         getCalls,
         confirms,
@@ -328,6 +308,138 @@ test('every setting on the page loads into its field and is saved back unchanged
     assert.deepEqual(view.errors, []);
 });
 
+test('settings that could not be loaded: the form says why, Save is off and writes nothing; Try again reads them, and Save works', async () => {
+    const config = Object.assign({}, everySetting, developerOnly, { EnableWebUi: true, EnableClips: true });
+    const refused = { status: 503, json: () => Promise.resolve({ title: 'Service Unavailable', detail: 'The server is <starting> up.' }) };
+    const view = await open(diagnostics([], { Accepted: 0 }), config, { loadFails: refused });
+    const form = view.q('#BookmarksConfigForm');
+    const save = form.querySelector('button[type="submit"]');
+    const problem = () => view.q('#BookmarksSettingsProblem');
+
+    assert.equal(problem().getAttribute('role'), 'alert');
+    assert.match(problem().textContent, /^The settings couldn't be loaded, so they can't be saved yet\. The server is <starting> up\. /);
+    assert.equal(problem().querySelectorAll('starting').length, 0, 'the server\'s sentence is text');
+    assert.equal(form.firstElementChild, problem(), 'at the top of the form');
+    assert.equal(save.disabled, true);
+    assert.equal(save.hasAttribute('disabled'), true);
+    assert.ok(!view.field('EnableWebUi').checked, 'the form was never filled');
+
+    // A submit all the same (Enter in a field): nothing is read or written, so the blank form never reaches the server.
+    assert.deepEqual(await view.submit(), []);
+    assert.deepEqual(view.stored(), config);
+
+    // The server can't be reached at all.
+    view.failures.load = new TypeError('Failed to fetch');
+    await view.click(problem().querySelector('button'));
+    assert.match(problem().textContent, /^The settings couldn't be loaded, so they can't be saved yet\. The server could not be reached\. /);
+    assert.equal(save.disabled, true);
+
+    // A refusal without a sentence of its own names its status.
+    view.failures.load = { status: 500 };
+    await view.click(problem().querySelector('button'));
+    assert.match(problem().textContent, /The server returned an error \(500\)\. /);
+
+    view.failures.load = null;
+    assert.equal(problem().querySelector('button').textContent, 'Try again');
+    await view.click(problem().querySelector('button'));
+    assert.equal(problem(), null);
+    assert.equal(save.disabled, false);
+    assert.equal(save.hasAttribute('disabled'), false);
+    assert.equal(view.field('EnableWebUi').checked, true);
+    const [saved] = await view.submit();
+    assert.deepEqual(saved, config, 'once loaded, Save writes the settings as they are');
+    assert.deepEqual(view.errors, []);
+});
+
+test('settings shown again that can no longer be loaded: Save goes off until they are read', async () => {
+    const config = Object.assign({}, everySetting, developerOnly);
+    const view = await open(diagnostics([], { Accepted: 0 }), config);
+    const save = view.q('#BookmarksConfigForm').querySelector('button[type="submit"]');
+    assert.equal(save.disabled, false);
+
+    view.failures.load = { status: 401, json: () => Promise.resolve({ title: 'Unauthorized' }) };
+    await view.rerender();
+    assert.equal(save.disabled, true);
+    assert.match(view.q('#BookmarksSettingsProblem').textContent, /can't be saved yet\. Unauthorized /);
+    assert.deepEqual(await view.submit(), []);
+});
+
+test('a problem in the page itself, after the server answered, is told as the page\'s, not as the server out of reach', async () => {
+    const config = Object.assign({}, everySetting, developerOnly);
+    const view = await open(diagnostics([], { Accepted: 0 }), config);
+    const save = view.q('#BookmarksConfigForm').querySelector('button[type="submit"]');
+
+    // Settings the form can't take: the load says so, and Save stays off.
+    const real = view.api.getPluginConfiguration;
+    view.api.getPluginConfiguration = () => Promise.resolve(new Proxy({}, { get(target, key) { if (key === 'then') { return undefined; } throw new TypeError('x is not a function'); } }));
+    await view.rerender();
+    assert.equal(view.q('#BookmarksSettingsProblem').textContent.replace(/ Try again$/, ''), 'The settings couldn\'t be loaded, so they can\'t be saved yet. Something went wrong on this page (x is not a function).');
+    assert.equal(save.disabled, true);
+
+    // A save that reached the server and then failed in the page says that it was saved.
+    view.api.getPluginConfiguration = real;
+    await view.click(view.q('#BookmarksSettingsProblem').querySelector('button'));
+    view.page.context.Dashboard.processPluginConfigurationUpdateResult = () => {
+        throw new Error('boom');
+    };
+    const [saved] = await view.submit();
+    assert.ok(saved, 'the settings were written');
+    assert.equal(view.q('#BookmarksSettingsProblem').textContent, 'The settings were saved. Something went wrong on this page (boom).');
+});
+
+test('of two loads close together, only the latest one\'s answer counts', async () => {
+    const config = Object.assign({}, everySetting, developerOnly);
+    const view = await open(diagnostics([], { Accepted: 0 }), config);
+    const save = view.q('#BookmarksConfigForm').querySelector('button[type="submit"]');
+    const pending = [];
+    view.api.getPluginConfiguration = () => new Promise((resolve, reject) => pending.push({ resolve, reject }));
+
+    // Back, then Forward: the first load is still out when the second succeeds, and fails after it.
+    view.page.dispatch(view.root, 'pageshow');
+    view.page.dispatch(view.root, 'pageshow');
+    await view.page.flush();
+    assert.equal(pending.length, 2);
+    pending[1].resolve(JSON.parse(JSON.stringify(config)));
+    await view.page.flush();
+    assert.equal(save.disabled, false);
+    pending[0].reject({ status: 503 });
+    for (let i = 0; i < 4; i++) {
+        await view.page.flush();
+    }
+
+    assert.equal(view.q('#BookmarksSettingsProblem'), null);
+    assert.equal(save.disabled, false);
+});
+
+test('a save that fails says why above Save, and keeps what was typed; the next save takes the line away', async () => {
+    const config = Object.assign({}, everySetting, developerOnly);
+    const view = await open(diagnostics([], { Accepted: 0 }), config);
+    const save = view.q('#BookmarksConfigForm').querySelector('button[type="submit"]');
+    view.field('SnapshotsToKeep').value = '21';
+
+    view.failures.save = { status: 400, json: () => Promise.resolve({ title: 'Bad Request', detail: 'The clip folder can\'t be inside a library.' }) };
+    assert.deepEqual(await view.submit(), []);
+    const problem = view.q('#BookmarksSettingsProblem');
+    assert.equal(problem.getAttribute('role'), 'alert');
+    assert.equal(problem.textContent, 'Nothing was saved. The clip folder can\'t be inside a library.');
+    assert.equal(problem.querySelector('button'), null);
+    assert.equal(problem.nextElementSibling, save, 'right above Save');
+    assert.equal(view.field('SnapshotsToKeep').value, '21');
+    assert.equal(save.disabled, false);
+
+    // The settings themselves can't be read for the save (the server went away).
+    view.failures.save = null;
+    view.failures.load = new TypeError('Failed to fetch');
+    assert.deepEqual(await view.submit(), []);
+    assert.equal(view.q('#BookmarksSettingsProblem').textContent, 'Nothing was saved. The server could not be reached.');
+
+    view.failures.load = null;
+    const [saved] = await view.submit();
+    assert.equal(saved.SnapshotsToKeep, 21);
+    assert.equal(view.q('#BookmarksSettingsProblem'), null);
+    assert.deepEqual(view.errors, []);
+});
+
 test('each setting changed on the page is saved with its new value and type', async () => {
     const view = await open(diagnostics([], { Accepted: 0 }), Object.assign({}, everySetting, developerOnly));
     const changed = {
@@ -370,7 +482,7 @@ test('the page sections and their order: Web client, Pages, Player, Jellyfin Enh
     }
 
     assert.match(html, /<input id="MinFreeSpaceMegabytes" name="MinFreeSpaceMegabytes" type="number" is="emby-input" min="0" step="1" \/>/);
-    assert.match(html, /<input id="DetachedRetentionDays" name="DetachedRetentionDays" type="number" is="emby-input" min="0" step="1" \/>/);
+    assert.match(html, /<input id="DetachedRetentionDays" name="DetachedRetentionDays" type="number" is="emby-input" min="0" max="36500" step="1" \/>/);
 
     // The missing-clip sweep's retention, in the Clips section after the unfinished files' clean-up; at most 36500 days
     // (the server counts a larger value as that), and the help says which folders are judged.
@@ -914,6 +1026,99 @@ test('the daily maintenance\'s look at the clip files is a line on the Diagnosti
     assert.match(line.textContent, /^Clip files checked .+: 11 there, 2 gone from their clip folder \(1 newly\), 1 back again, 1 being made \(left as they are\)\. Gone for 30 days or more: 1 deleted bookmarks' clips moved to the archive, 0 bookmarks' clips forgotten \(the bookmarks stay\)\. Marked missing now: 2\.$/);
     assert.equal(view.summaryNode.querySelectorAll('.bookmarksClipSweepFolder').length, 0, 'no folder offline, no amber line');
     assert.equal(view.banners.childNodes.length, 0, 'nothing at the top of the page');
+    assert.deepEqual(view.errors, []);
+});
+
+test('the server\'s ffmpeg is a line on the Diagnostics tab: its version and the encoders, and in amber what it can\'t do', async () => {
+    const ok = diagnostics([], { Accepted: 0 });
+    ok.Ffmpeg = { Configured: true, Version: '7.1.1', Encoders: { libx264: true, aac: true }, Problems: [] };
+    const good = await open(ok);
+    assert.equal(good.summaryNode.querySelector('.bookmarksFfmpegLine').textContent, 'ffmpeg: version 7.1.1; the libx264 and aac encoders are there.');
+    assert.equal(good.summaryNode.querySelectorAll('.bookmarksFfmpegProblem').length, 0);
+
+    const older = diagnostics([], { Accepted: 0 });
+    older.Ffmpeg = {
+        Configured: true, Version: '6.1', Encoders: { libx264: false, aac: true },
+        Problems: ['This server\'s ffmpeg can\'t make Accurate clips (it has no libx264 encoder). Make a Fast clip instead, or ask your server admin to use Jellyfin\'s own ffmpeg.']
+    };
+    const view = await open(older);
+    assert.equal(view.summaryNode.querySelector('.bookmarksFfmpegLine').textContent, 'ffmpeg: version 6.1; without the libx264 encoder.');
+    const problems = view.summaryNode.querySelectorAll('.bookmarksFfmpegProblem');
+    assert.deepEqual(problems.map((p) => p.textContent), older.Ffmpeg.Problems);
+    assert.ok(problems[0].classList.contains('bookmarksFieldWarning'), 'amber');
+
+    const unknown = diagnostics([], { Accepted: 0 });
+    unknown.Ffmpeg = { Configured: true, Version: null, Encoders: null, Problems: [] };
+    const plain = await open(unknown);
+    assert.equal(plain.summaryNode.querySelector('.bookmarksFfmpegLine').textContent, 'ffmpeg: version not known; its encoders couldn\'t be listed.');
+
+    const none = diagnostics([], { Accepted: 0 });
+    none.Ffmpeg = { Configured: false, Version: null, Encoders: null, Problems: ['ffmpeg isn\'t configured on this server, so no clip can be made.'] };
+    const missing = await open(none);
+    assert.equal(missing.summaryNode.querySelectorAll('.bookmarksFfmpegLine').length, 0);
+    assert.deepEqual(missing.summaryNode.querySelectorAll('.bookmarksFfmpegProblem').map((p) => p.textContent), none.Ffmpeg.Problems);
+
+    const withoutEntry = await open(diagnostics([], { Accepted: 0 }));
+    assert.equal(withoutEntry.summaryNode.querySelectorAll('.bookmarksFfmpegLine').length + withoutEntry.summaryNode.querySelectorAll('.bookmarksFfmpegProblem').length, 0,
+        'an older server without the entry: nothing');
+    assert.deepEqual(good.errors.concat(view.errors, plain.errors, missing.errors, withoutEntry.errors), []);
+});
+
+test('a Diagnostics part the server couldn\'t read ({FailedEntry, Error}) is an amber line naming it, never "undefined"', async () => {
+    const failed = (error) => ({ FailedEntry: true, Error: error });
+    const body = diagnostics([], { Accepted: 0 });
+    body.Store = failed('The store is locked.');
+    body.ClipStorage = failed('Access to the path is denied.');
+    body.ClipSweep = failed('Boom');
+    body.ClipRenames = failed('Boom');
+    body.Users = failed('kit-users.json is busy');
+    body.BookmarkCounts = failed('Boom');
+    body.JellyfinEnhanced = failed('Boom');
+    body.JeImport = failed('Boom');
+    body.Ffmpeg = failed('The encoder isn\'t ready.');
+    const view = await open(body);
+
+    const failedLines = view.summaryNode.querySelectorAll('.bookmarksDiagnosticsFailed');
+    assert.deepEqual(failedLines.map((n) => n.textContent), [
+        'The bookmark file\'s state couldn\'t be read: The store is locked. The server log has the details.',
+        'The clip folder\'s state couldn\'t be read: Access to the path is denied. The server log has the details.',
+        'The server\'s ffmpeg couldn\'t be read: The encoder isn\'t ready. The server log has the details.',
+        'The last look at the clip files couldn\'t be read: Boom. The server log has the details.',
+        'The clip file renames not finished couldn\'t be read: Boom. The server log has the details.',
+        'The users\' state (users this server doesn\'t know, the deleted-user policy) couldn\'t be read: kit-users.json is busy. The server log has the details.',
+        'Jellyfin Enhanced\'s state couldn\'t be read: Boom. The server log has the details.',
+        'The Jellyfin Enhanced import\'s state couldn\'t be read: Boom. The server log has the details.'
+    ]);
+    failedLines.forEach((n) => assert.ok(n.classList.contains('bookmarksFieldWarning'), 'amber'));
+    assert.equal(view.counts.textContent, 'The counts couldn\'t be read: Boom');
+    const all = view.summary + view.counts.textContent + view.storage.textContent + view.banners.textContent;
+    assert.doesNotMatch(all, /undefined|null|\[object/);
+    assert.equal(view.storage.childNodes.length, 0, 'nothing under the Clip folder field');
+    assert.ok(view.je.classList.contains('hide'));
+    assert.ok(view.jeImport.classList.contains('hide'));
+    assert.deepEqual(view.errors, []);
+});
+
+test('on a browser without replaceChildren (Chrome before 86, as on many TVs) the page renders and renders again, emptied first', async () => {
+    const body = diagnostics([entry('detailButtons', 1)], { Accepted: 1 });
+    body.Users = { DeletedUserPolicy: 'KeepAsOrphan', Message: null, Banner: 'Stored users don\'t match this server.', OrphanUsers: [{ UserId: 'u1', LastKnownName: 'Gone', Records: 2 }] };
+    body.BookmarkCounts = { Total: { Bookmarks: 2, Users: 1, Clips: 0, ClipBytes: 0 }, FileBytes: 1024, Users: [{ UserName: 'Gone', Bookmarks: 2 }] };
+    const view = await open(body, {}, { noReplaceChildren: true });
+    assert.equal(view.banners.replaceChildren, undefined, 'the fake browser has none');
+    const drawn = () => [view.banners.childNodes.length, view.list.querySelectorAll('table').length, view.counts.querySelectorAll('table').length,
+        view.q('#BookmarksUnknownUsersList').querySelectorAll('table').length];
+    assert.deepEqual(drawn(), [1, 1, 1, 1]);
+    const first = view.summary;
+
+    await view.rerender();
+    assert.equal(view.summary, first, 'drawn again, not added to');
+    assert.deepEqual(drawn(), [1, 1, 1, 1]);
+
+    view.handle('POST Bookmarks/Admin/Maintenance/Run', () => Promise.resolve({ Queued: true, Task: null }));
+    await view.click(view.q('#BookmarksRunMaintenance'));
+    await view.click(view.q('#BookmarksRunMaintenance'));
+    assert.equal(view.q('#BookmarksMaintenanceStatus').childNodes.length, 1);
+    assert.doesNotMatch(view.q('#BookmarksMaintenanceStatus').textContent, /null|undefined/);
     assert.deepEqual(view.errors, []);
 });
 
@@ -1508,7 +1713,7 @@ test('an export file is dry-run first with the chosen options, the report is tex
     const report = view.q('#BookmarksImportReport');
     assert.match(report.querySelector('.bookmarksImportSummary').textContent, /^Dry run, nothing was changed\. The file is an export of Bookmarks 1\.1\.0\.0 \(schema 2\) from .+, with 7 bookmarks\. The import would add 3, update 1, leave 1 unchanged, keep 0 newer here, remove 0, and skip 2 \(2 of users not found here\)\.$/);
     const users = report.querySelectorAll('table.bookmarksImportUsers tr').slice(1).map((tr) => tr.children.map((c) => c.textContent));
-    assert.deepEqual(users, [['alex', 'Found', '5'], ['<i>gone</i>', 'Not found: NotOnThisServer', '2']]);
+    assert.deepEqual(users, [['alex', 'Found', '5'], ['<i>gone</i>', 'Not found: no user here has this id', '2']]);
     assert.equal(report.querySelectorAll('.bookmarksImportNote').length, 1);
     assert.equal(report.querySelectorAll('i').length, 0, 'server text is text');
     assert.equal(view.q('#BookmarksImportApply').disabled, false);
@@ -1642,6 +1847,18 @@ test('Restore is off while clips are being made or the data is read-only, with t
     assert.deepEqual(view.errors, []);
 });
 
+test('a confirmation in an older kit still in memory shows its sentence', async () => {
+    const view = await open(diagnostics([], { Accepted: 0 }), {}, { kit: 'older' });
+    view.answer('Bookmarks/Admin/Snapshots', () => snapshots({ StoreReadOnly: true, StoreReadOnlyReason: 'DataMissing', Recoverable: true }));
+    await view.click(view.q('#BookmarksTabData'));
+
+    await view.click(view.q('#BookmarksSnapshots').querySelectorAll('button.bookmarksRestore')[1]);
+    const dialog = view.q('[role="dialog"]');
+    assert.ok(dialog, 'the kit\'s dialog');
+    assert.match(dialog.querySelector('p').textContent, /^Restore the snapshot of .+\? The bookmark data becomes the snapshot's/);
+    view.page.key(view.page.document.activeElement, 'Escape');
+});
+
 test('Bookmarks 1.2: missing data offers the way out, Restore of a listed snapshot in the kit\'s dialog with the focus on Cancel; Cancel and Escape restore nothing', async () => {
     const view = await open(diagnostics([], { Accepted: 0 }), {}, { kit: true });
     view.answer('Bookmarks/Admin/Snapshots', () => snapshots({ StoreReadOnly: true, StoreReadOnlyReason: 'DataMissing', Recoverable: true }));
@@ -1663,7 +1880,7 @@ test('Bookmarks 1.2: missing data offers the way out, Restore of a listed snapsh
     const dialog = view.q('[role="dialog"]');
     assert.ok(dialog, 'the kit\'s dialog');
     assert.equal(view.confirms.length, 0);
-    assert.match(dialog.querySelector('.bookmarksDialogText').textContent, /^Restore the snapshot of .+\? The bookmark data becomes the snapshot's, and can be changed again at once; what was added or changed after it is missing\. Every snapshot is kept, this one too\.$/);
+    assert.match(dialog.querySelector('p').textContent, /^Restore the snapshot of .+\? The bookmark data becomes the snapshot's, and can be changed again at once; what was added or changed after it is missing\. Every snapshot is kept, this one too\.$/);
     const cancel = dialog.querySelector('.bookmarksDialogCancel');
     assert.ok(view.page.document.activeElement === cancel, 'the focus starts on Cancel');
     await view.click(cancel);
@@ -1702,7 +1919,7 @@ test('Bookmarks 1.2: unreadable data says so, and Start empty is confirmed in th
     await view.click(startEmpty);
     const dialog = view.q('[role="dialog"]');
     assert.equal(dialog.querySelector('h3').textContent, 'Start empty?');
-    assert.equal(dialog.querySelector('.bookmarksDialogText').textContent, 'Start the bookmark data empty? Every user\'s bookmarks are gone from Bookmarks until a snapshot that holds them is restored. Every snapshot is kept, and so is the file that couldn\'t be read, as bookmarks.json.corrupt-<time>. Only do this when none of the snapshots holds the bookmarks you want.');
+    assert.equal(dialog.querySelector('p').textContent, 'Start the bookmark data empty? Every user\'s bookmarks are gone from Bookmarks until a snapshot that holds them is restored. Every snapshot is kept, and so is the file that couldn\'t be read, as bookmarks.json.corrupt-<time>. Only do this when none of the snapshots holds the bookmarks you want.');
     assert.ok(view.page.document.activeElement === dialog.querySelector('.bookmarksDialogCancel'), 'the focus starts on Cancel');
     await view.click(dialog.querySelector('.bookmarksStartEmptyConfirm'));
     assert.equal(posts.length, 1);
@@ -1801,7 +2018,7 @@ test('the list of deleted users (kit-users.json) that can\'t be read: a banner, 
     await view.click(view.q('#BookmarksMarksStartEmpty'));
     let dialog = view.q('[role="dialog"]');
     assert.equal(dialog.querySelector('h3').textContent, 'Start the list of deleted users empty?');
-    assert.match(dialog.querySelector('.bookmarksDialogText').textContent, /^Start the list of users deleted on this server empty\? What couldn't be read is kept as kit-users\.json\.corrupt-<time>, and the list of users this server doesn't know is rebuilt from the server's users\. Users deleted while the list couldn't be read may be lost from it/);
+    assert.match(dialog.querySelector('p').textContent, /^Start the list of users deleted on this server empty\? What couldn't be read is kept as kit-users\.json\.corrupt-<time>, and the list of users this server doesn't know is rebuilt from the server's users\. Users deleted while the list couldn't be read may be lost from it/);
     assert.ok(view.page.document.activeElement === dialog.querySelector('.bookmarksDialogCancel'), 'the focus starts on Cancel');
     await view.click(dialog.querySelector('.bookmarksDialogCancel'));
     assert.equal(posts.length, 0, 'Cancel sends nothing');
@@ -1864,17 +2081,18 @@ test('users this server doesn\'t know are listed on the Data tab with Remap by n
     view.handle('POST Bookmarks/Admin/Users/Remap', (request) => {
         remaps.push(request.url);
         const dry = queryOf(request.url).get('dryRun') === 'true';
-        return Promise.resolve({ DryRun: dry, Mapped: [{ OldId: 'c3', NewId: 'a1', Name: 'alice', Records: 5 }], Unmatched: [{ OldId: 'd4', Name: null, Records: 2, Reason: 'NoKnownName' }], MovedRecords: dry ? 0 : 5, SafetySnapshots: [] });
+        return Promise.resolve({ DryRun: dry, Mapped: [{ OldId: 'c3', NewId: 'a1', Name: 'alice', Records: 5 }], Unmatched: [{ OldId: 'd4', Name: null, Records: 2, Reason: 'NoKnownName' }], MovedRecords: dry ? 0 : 5, SafetySnapshots: [], PlanToken: 'plan+1' });
     });
     assert.equal(view.q('#BookmarksRemapApply').disabled, true);
     await view.click(view.q('#BookmarksRemapDryRun'));
     assert.deepEqual(remaps, ['http://127.0.0.1:8097/Bookmarks/Admin/Users/Remap?by=Name&dryRun=true']);
     assert.equal(view.q('#BookmarksUsersReport .bookmarksRemapSummary').textContent, 'Dry run, nothing was changed: 1 user would be remapped by name.');
     const report = view.q('#BookmarksUsersReport').querySelectorAll('tr').slice(1).map((tr) => tr.children.map((c) => c.textContent));
-    assert.deepEqual(report, [['alice', 'c3', '5', 'Would go to alice (a1)'], ['(no name known)', 'd4', '2', 'Left alone: NoKnownName']]);
+    assert.deepEqual(report, [['alice', 'c3', '5', 'Would go to alice (a1)'], ['(no name known)', 'd4', '2', 'Left alone: no name is known for this user']]);
     assert.equal(view.q('#BookmarksRemapApply').disabled, false);
     await view.click(view.q('#BookmarksRemapApply'));
-    assert.equal(remaps[1], 'http://127.0.0.1:8097/Bookmarks/Admin/Users/Remap?by=Name&dryRun=false');
+    // The remap that writes names the dry run's plan (ifPlan), so it writes only what the admin saw.
+    assert.equal(remaps[1], 'http://127.0.0.1:8097/Bookmarks/Admin/Users/Remap?by=Name&dryRun=false&ifPlan=plan%2B1');
     assert.equal(view.q('#BookmarksUsersReport .bookmarksRemapSummary').textContent, 'Remapped 1 user by name, 5 records moved.');
 
     const policies = [];

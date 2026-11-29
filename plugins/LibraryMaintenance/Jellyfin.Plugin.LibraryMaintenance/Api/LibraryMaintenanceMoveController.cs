@@ -95,7 +95,7 @@ public class LibraryMaintenanceMoveController : ControllerBase
     /// <summary>
     /// Gets the libraries an item can move to: those of its type the caller can open (only its own with
     /// <c>AllowCrossLibraryMoves</c> off), each folder with its drive's label and free space and whether it can be chosen
-    /// (in this version only folders on the item's own volume can).
+    /// (only folders on the item's own volume can).
     /// </summary>
     /// <param name="itemId">The item id.</param>
     /// <response code="200">The libraries, the item's own first.</response>

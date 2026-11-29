@@ -79,29 +79,6 @@ internal readonly record struct StarValue
         return new StarValue(stars2);
     }
 
-    /// <summary>
-    /// Reads Jellyfin's native <c>UserData.Rating</c> (0 to 10): <c>clamp(round(r), 1, 10)</c> half stars, rounding
-    /// halves away from zero; 0 (and anything that rounds to it, or no value) is no rating.
-    /// </summary>
-    /// <param name="rating">The native rating.</param>
-    /// <returns>The value, or <c>null</c>.</returns>
-    public static StarValue? FromUserDataRating(double? rating)
-    {
-        if (rating is not { } r || !double.IsFinite(r))
-        {
-            return null;
-        }
-
-        var rounded = Math.Round(r, MidpointRounding.AwayFromZero);
-        return rounded <= 0 ? null : new StarValue((int)Math.Min(rounded, 10));
-    }
-
-    /// <summary>
-    /// Gets the value written into <c>UserData.Rating</c> by the mirror (1.1): the half-star units as a number of 10.
-    /// </summary>
-    /// <returns>1 to 10.</returns>
-    public double ToUserDataRating() => Stars2;
-
     /// <inheritdoc />
     public override string ToString() => Stars.ToString("0.0", CultureInfo.InvariantCulture);
 }

@@ -1,7 +1,7 @@
 // Every user-visible string of User Ratings' web client (00-strings.js): the kit's t() table, read with
 // kit.t(key, { name: value }), which fills each {name} (a {name} it has no value for stays, so the page can put an
 // isolated node there: a library's name). It holds the star widget's (30-stars.js), the details page's section's
-// (40-details.js, with the read-only states' notes, spoilers, the 409's Reload and Overwrite, drafts), and the chip's and
+// (40- to 46-details*.js, with the read-only states' notes, spoilers, the 409's Reload and Overwrite, drafts), and the chip's and
 // the Rate button's (50-chip.js). The texts that explain why a member can't rate (Can.Reason) are the details page's:
 // the widget shows the note it is given and decides nothing.
 

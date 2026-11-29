@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Bookmarks.Import;
 
 /// <summary>
-/// The Jellyfin Enhanced bookmark import (since 1.1.0) over the kit's
+/// The Jellyfin Enhanced bookmark import over the kit's
 /// <see cref="JellyfinEnhancedReader"/>: every user's <c>bookmark.json</c> (JE 12.8 to 12.12, <c>je-bookmark/1</c>),
 /// read-only, matched to the Jellyfin user its folder names, and each bookmark to a video of that user's libraries.
 /// </summary>
@@ -54,7 +54,6 @@ internal sealed class JellyfinEnhancedBookmarkImporter : IBookmarkJeImport, IDis
     private readonly IUserManager _users;
     private readonly IdentityResolver _resolver;
     private readonly MoveJournalReader _moves;
-    private readonly string _snapshotDirectory;
     private readonly ILogger _logger;
     private readonly TimeProvider _clock;
     private readonly SemaphoreSlim _applying = new(1, 1);
@@ -68,7 +67,6 @@ internal sealed class JellyfinEnhancedBookmarkImporter : IBookmarkJeImport, IDis
     /// <param name="users">The user manager.</param>
     /// <param name="resolver">The kit's identity resolver.</param>
     /// <param name="moves">The kit's reader of Library Maintenance's move journal, read once per import.</param>
-    /// <param name="snapshotDirectory">The snapshots folder, for the pre-operation snapshot.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="clock">The clock; the system clock when <c>null</c>.</param>
     public JellyfinEnhancedBookmarkImporter(
@@ -78,7 +76,6 @@ internal sealed class JellyfinEnhancedBookmarkImporter : IBookmarkJeImport, IDis
         IUserManager users,
         IdentityResolver resolver,
         MoveJournalReader moves,
-        string snapshotDirectory,
         ILogger logger,
         TimeProvider? clock = null)
     {
@@ -88,7 +85,6 @@ internal sealed class JellyfinEnhancedBookmarkImporter : IBookmarkJeImport, IDis
         ArgumentNullException.ThrowIfNull(users);
         ArgumentNullException.ThrowIfNull(resolver);
         ArgumentNullException.ThrowIfNull(moves);
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         ArgumentNullException.ThrowIfNull(logger);
         _store = store;
         _reader = reader;
@@ -96,7 +92,6 @@ internal sealed class JellyfinEnhancedBookmarkImporter : IBookmarkJeImport, IDis
         _users = users;
         _resolver = resolver;
         _moves = moves;
-        _snapshotDirectory = snapshotDirectory;
         _logger = logger;
         _clock = clock ?? TimeProvider.System;
     }
@@ -243,7 +238,7 @@ internal sealed class JellyfinEnhancedBookmarkImporter : IBookmarkJeImport, IDis
         string? snapshot = null;
         if (JeImportPlanner.Plan(before, sources, key => resolutions.GetValueOrDefault(key), now, appliedBy).Writes)
         {
-            snapshot = await _store.Documents.PreOpSnapshotAsync(_snapshotDirectory, SnapshotOperations.Import, cancellationToken).ConfigureAwait(false) is { } path
+            snapshot = await _store.Documents.PreOpSnapshotAsync(SnapshotOperations.Import, cancellationToken).ConfigureAwait(false) is { } path
                 ? System.IO.Path.GetFileName(path)
                 : null;
         }
@@ -261,14 +256,15 @@ internal sealed class JellyfinEnhancedBookmarkImporter : IBookmarkJeImport, IDis
 
         var report = Report(plan!, dryRun: false, appliedUtc: now, snapshot: plan!.Writes ? snapshot : null);
         _logger.LogInformation(
-            "Jellyfin Enhanced bookmark import applied for {Users} user(s): {Imported} added ({Detached} not in the library), {Updated} updated, {Duplicates} duplicates, {Already} already imported, {Skipped} skipped",
+            "Jellyfin Enhanced bookmark import applied for {Users} user(s): {Imported} added ({Detached} not in the library), {Updated} updated, {Duplicates} duplicates, {Already} already imported, {Skipped} skipped, by an admin ({UserId})",
             report.Users.Count,
             report.Users.Sum(u => u.Import),
             report.Users.Sum(u => u.Detached),
             report.Users.Sum(u => u.Updated),
             report.Users.Sum(u => u.Duplicates),
             report.Users.Sum(u => u.AlreadyImported),
-            report.Users.Sum(u => u.Skipped));
+            report.Users.Sum(u => u.Skipped),
+            appliedBy ?? Guid.Empty);
         return report;
     }
 

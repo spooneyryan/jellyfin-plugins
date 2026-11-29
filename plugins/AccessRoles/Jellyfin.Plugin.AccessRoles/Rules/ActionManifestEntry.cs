@@ -32,7 +32,7 @@ internal sealed record ActionManifestEntry
     /// </summary>
     /// <remarks>
     /// The scope parameters (the generic backstop's) are <see cref="ApiActionShape.ScopeParameters"/> of
-    /// <see cref="ToShape"/>. No property of this record carries them, so a file of the first format (0.9.1), with its
+    /// <see cref="ToShape"/>. No property of this record carries them, so a file of the first format, with its
     /// <c>ScopeParameters</c> field, fails the load instead of reading as actions without parameters.
     /// </remarks>
     public IReadOnlyList<string> Parameters { get; init; } = [];

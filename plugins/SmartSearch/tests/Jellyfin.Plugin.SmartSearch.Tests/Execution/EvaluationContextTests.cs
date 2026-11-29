@@ -13,7 +13,7 @@ using Xunit;
 namespace Jellyfin.Plugin.SmartSearch.Tests.Execution;
 
 /// <summary>
-/// The server context of a whole evaluation (the auto-collections): the libraries it may read, the evaluation user's
+/// The server context of a whole evaluation (the dynamic collections): the libraries it may read, the evaluation user's
 /// access, the ratings viewer the facts sources are asked with, the pass's time, and one result per version set.
 /// </summary>
 public sealed class EvaluationContextTests

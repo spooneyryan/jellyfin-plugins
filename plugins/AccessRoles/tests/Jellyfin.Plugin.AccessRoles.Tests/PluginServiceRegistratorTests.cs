@@ -17,6 +17,7 @@ using Jellyfin.Plugin.AccessRoles.Rules;
 using Jellyfin.Plugin.AccessRoles.Services;
 using Jellyfin.Plugin.AccessRoles.Storage;
 using Jellyfin.Plugin.AccessRoles.Sync;
+using Jellyfin.Plugin.AccessRoles.Tests.TestSupport;
 using Jellyfin.Plugin.Kit.Diagnostics;
 using Jellyfin.Plugin.Kit.Hosting;
 using Jellyfin.Plugin.Kit.TestSupport;
@@ -238,6 +239,22 @@ public sealed class PluginServiceRegistratorTests : IDisposable
     }
 
     [Fact]
+    public void APluginClassTheRegistratorBuilds_LogsUnderItsOwnTypeName_AndOnlyTheStoreUnderTheKits()
+    {
+        var categories = new List<string>();
+        var loggers = new Mock<ILoggerFactory>();
+        loggers.Setup(f => f.CreateLogger(It.IsAny<string>())).Callback<string>(categories.Add).Returns(NullLogger.Instance);
+        using var provider = Build(loggers.Object);
+
+        provider.GetRequiredService<AccessRolesAuditLog>();
+        provider.GetRequiredService<AccessRolesStore>();
+
+        Assert.Equal(
+            ["Jellyfin.Plugin.AccessRoles.Audit.AccessRolesAuditLog", "Jellyfin.Plugin.AccessRoles.Kit.Storage"],
+            categories.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task TheStartup_CreatesTheDataFolderAndFile_AfterTheStartupGate()
     {
         var logger = new ListLogger();
@@ -273,13 +290,15 @@ public sealed class PluginServiceRegistratorTests : IDisposable
 
         await startup.StartAsync(TestContext.Current.CancellationToken);
         await WaitForAsync(() => store.Current.PreferenceMirror.ContainsKey(kid));
+        await WaitForAsync(() => logger.At(LogLevel.Information).Any(e => e.Message.Contains(" started: data file ", StringComparison.Ordinal)));
         await startup.StopAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(Jellyfin.Plugin.Kit.Storage.StoreStatus.RecoveredFromBackup, store.Status);
         Assert.Null(store.Degraded.Current);
         Assert.Empty(store.Degraded.MirrorEvidence);
         Assert.False(File.Exists(store.Degraded.MarkerPath));
-        Assert.Contains(logger.At(LogLevel.Warning), e => e.Message.Contains("took back the records of 1 users", StringComparison.Ordinal));
+        Assert.Contains(logger.At(LogLevel.Information), e => e.Message.Contains("took back the records of 1 users", StringComparison.Ordinal));
+        Assert.Contains(logger.At(LogLevel.Information), e => e.Message.Contains("data file RecoveredFromBackup", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -338,11 +357,25 @@ public sealed class PluginServiceRegistratorTests : IDisposable
         using var provider = Build(NullLoggerFactory.Instance);
         await provider.GetRequiredService<AccessRolesStore>().CreateFileIfMissingAsync(TestContext.Current.CancellationToken);
 
-        var result = await PluginServiceRegistrator.SnapshotAsync(provider, TestContext.Current.CancellationToken);
+        var result = await SnapshotStep(provider).RunAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(7, result!["Keep"]);
         Assert.Null(result["Skipped"]);
         Assert.Single(Directory.GetFiles(Path.Combine(_directory.Path, "accessroles", "snapshots"), "accessroles-*.json"));
+    }
+
+    [Fact]
+    public async Task TheSnapshotStep_HoldsASettingSavedPastTheSettingsTab_ToTheTabsMaximum()
+    {
+        // POST /Plugins/{id}/Configuration checks nothing: the step keeps at most what the Settings tab allows.
+        using var provider = Build(NullLoggerFactory.Instance, services => services.AddSingleton<IPluginConfigurationProvider>(new FakeConfigurationProvider(() => new PluginConfiguration { SnapshotsToKeep = 5000 })));
+        await provider.GetRequiredService<AccessRolesStore>().CreateFileIfMissingAsync(TestContext.Current.CancellationToken);
+
+        var result = await SnapshotStep(provider).RunAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal((AccessRolesSettingsService.MaxSnapshotsToKeep, 5000), (result!["Keep"], result["Configured"]));
+        Assert.Equal(365, AccessRolesSettingsService.MaxSnapshotsToKeep);
+        Assert.Null(result["Skipped"]);
     }
 
     [Fact]
@@ -418,6 +451,9 @@ public sealed class PluginServiceRegistratorTests : IDisposable
             await Task.Delay(20, timeout.Token);
         }
     }
+
+    private static IKitMaintenanceStep SnapshotStep(IServiceProvider provider)
+        => provider.GetRequiredService<KitMaintenance>().Steps.Single(s => s.Name == PluginServiceRegistrator.SnapshotsStep);
 
     private ServiceProvider Build(ILoggerFactory loggers, Action<IServiceCollection>? configure = null)
     {

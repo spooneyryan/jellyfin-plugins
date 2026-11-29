@@ -115,8 +115,16 @@ public sealed class DiagnosticsTests : IDisposable
         Assert.Equal("Ok", clipStorage.GetProperty("FreeSpace").GetString());
         Assert.True(clipStorage.GetProperty("FreeBytes").GetInt64() > 0);
         Assert.Equal(2048L * 1024 * 1024, clipStorage.GetProperty("MinFreeBytes").GetInt64());
-        // The My Bookmarks page first, My Clips, then the developer demo's two.
-        Assert.Equal(["bookmarks", "clips", "demo-a", "demo-b"], diagnostics.GetProperty("Pages").EnumerateArray().Select(p => p.GetProperty("Key").GetString()));
+        // The My Bookmarks page first, My Clips, then (in a build with the developer demos) the demo's two.
+        Assert.Equal(
+            new[]
+            {
+                "bookmarks", "clips",
+#if KIT_DEMOS
+                "demo-a", "demo-b",
+#endif
+            },
+            diagnostics.GetProperty("Pages").EnumerateArray().Select(p => p.GetProperty("Key").GetString()));
         Assert.Contains("detailButtons", diagnostics.GetProperty("WebAnchors").GetProperty("Declared").EnumerateArray().Select(e => e.GetString()));
     }
 
@@ -235,7 +243,7 @@ public sealed class DiagnosticsTests : IDisposable
     public void TheSettingsPage_PutsItsWarningBannersAboveTheSettings_StyledInsideThePageElement()
     {
         // The banner area is the first thing in the page's content, before the settings; its
-        // style is inside the data-role="page" element, the only part of the file jellyfin-web keeps. Since 1.1.0 the tabs
+        // style is inside the data-role="page" element, the only part of the file jellyfin-web keeps. The tabs
         // (Settings | Data | Diagnostics) come between the banners and the settings, so the banners show on
         // every tab.
         var page = ReadResource("Jellyfin.Plugin.Bookmarks.Configuration.configPage.html");
@@ -266,7 +274,7 @@ public sealed class DiagnosticsTests : IDisposable
         // with "Clip folder unavailable" in amber, the Pages section with the My Clips page's setting, the setting's
         // maximum and why each folder was left out, an unproven folder, the remedies, the button
         // that confirms a folder (its dry run, dialog and outcome; cancelled; refused), the field's warning of a folder there
-        // but refused, with the button, and a number above its field's max loaded as the max; and since Bookmarks 1.2 the way
+        // but refused, with the button, and a number above its field's max loaded as the max; and the way
         // out of missing or unreadable data (Restore of a listed snapshot, Start empty) in the kit's dialog, the focus on
         // Cancel, and jellyfin-web's confirmation without the web client; and since the JSON store hardening the
         // kept snapshots' label by how the data was found, Restore off for a snapshot that can't be read, and the list of
@@ -279,7 +287,7 @@ public sealed class DiagnosticsTests : IDisposable
 
         Assert.True(run.ExitCode == 0, run.Output);
         Assert.Contains("# fail 0", run.StandardOutput, StringComparison.Ordinal);
-        Assert.Contains("# pass 56", run.StandardOutput, StringComparison.Ordinal);
+        Assert.Contains("# pass 65", run.StandardOutput, StringComparison.Ordinal);
     }
 
     private static IServiceProvider Services(PluginConfiguration configuration)

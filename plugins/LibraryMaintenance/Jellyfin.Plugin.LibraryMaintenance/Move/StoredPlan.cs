@@ -4,7 +4,8 @@ using Jellyfin.Plugin.LibraryMaintenance.Move.Planning;
 namespace Jellyfin.Plugin.LibraryMaintenance.Move;
 
 /// <summary>
-/// A plan kept for its 15 minutes, for <c>POST /Move/Jobs</c> to take by id and hash.
+/// A plan kept for its 15 minutes, for the move job to take by id and hash. Not reached yet: the job isn't built, so
+/// nothing reads a stored plan back (<see cref="UserId"/> included) outside the tests.
 /// </summary>
 /// <param name="PlanId">The plan id.</param>
 /// <param name="PlanHash">Its hash.</param>

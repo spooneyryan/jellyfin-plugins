@@ -29,7 +29,7 @@ namespace Jellyfin.Plugin.UserRatings.Tests.Web;
 public sealed partial class WebTests
 {
     // The number of tests in details.test.mjs, so a test dropped by mistake (or skipped) fails here.
-    private const int DetailsTestCount = 85;
+    private const int DetailsTestCount = 86;
 
     // The number of tests in moderation.test.mjs.
     private const int ModerationTestCount = 13;
@@ -37,8 +37,8 @@ public sealed partial class WebTests
     // The number of tests in settings.test.mjs.
     private const int SettingsTestCount = 19;
 
-    // The number of tests in data.test.mjs (two more since 0.3.19).
-    private const int DataTestCount = 30;
+    // The number of tests in data.test.mjs.
+    private const int DataTestCount = 32;
 
     private static readonly string StarsScriptTests = Path.Combine(
         PluginIdentityChecks.FindRepositoryRoot(), "plugins", "UserRatings", "tests", "Jellyfin.Plugin.UserRatings.Tests", "Web", "stars.test.mjs");
@@ -82,7 +82,7 @@ public sealed partial class WebTests
         var html = PageHtml();
 
         Assert.Contains("id=\"UserRatingsConfigPage\" data-role=\"page\"", html, StringComparison.Ordinal);
-        Assert.Contains("role=\"tablist\" aria-label=\"User Ratings\"", html, StringComparison.Ordinal);
+        Assert.Contains("role=\"tablist\" aria-label=\"User Ratings And Reviews\"", html, StringComparison.Ordinal);
         var tabs = Tab().Matches(html).Select(m => (m.Groups["name"].Value, m.Groups["panel"].Value)).ToList();
         Assert.Equal(
             [("Settings", "UserRatingsSettings"), ("Moderation", "UserRatingsModeration"), ("Data", "UserRatingsData"), ("Diagnostics", "UserRatingsDiagnostics")],
@@ -119,11 +119,11 @@ public sealed partial class WebTests
         var assembly = typeof(Plugin).Assembly;
 
         Assert.Equal(
-            ["Web.js.00-strings.js", "Web.js.10-selectors.js", "Web.js.20-api.js", "Web.js.30-stars.js", "Web.js.40-details.js", "Web.js.50-chip.js", "Web.js.90-main.js"],
+            ["Web.js.00-strings.js", "Web.js.10-selectors.js", "Web.js.20-api.js", "Web.js.30-stars.js", "Web.js.40-details.js", "Web.js.41-details-dom.js", "Web.js.42-details-moderate.js", "Web.js.43-details-render.js", "Web.js.44-details-answers.js", "Web.js.45-details-form.js", "Web.js.46-details-list.js", "Web.js.50-chip.js", "Web.js.90-main.js"],
             EmbeddedScript.ResourceNames(assembly, EmbeddedScript.ScriptFolder, ".js"));
         Assert.Equal(["Web.css.userratings.css"], EmbeddedScript.ResourceNames(assembly, EmbeddedScript.CssFolder, ".css"));
         Assert.Equal(
-            ["Web.admin.js.10-moderation.js", "Web.admin.js.20-settings.js", "Web.admin.js.30-data.js", "Web.admin.js.90-mount.js"],
+            ["Web.admin.js.10-moderation.js", "Web.admin.js.20-settings.js", "Web.admin.js.30-data.js", "Web.admin.js.31-data-helpers.js", "Web.admin.js.32-data-tab.js", "Web.admin.js.33-data-detached.js", "Web.admin.js.90-mount.js"],
             EmbeddedScript.ResourceNames(assembly, EmbeddedScript.AdminScriptFolder, ".js"));
         Assert.Equal(["Web.admin.css.data.css", "Web.admin.css.moderation.css", "Web.admin.css.settings.css"], EmbeddedScript.ResourceNames(assembly, EmbeddedScript.AdminCssFolder, ".css"));
         Assert.Contains(WebCouplingChecks.AnchorsResource, assembly.GetManifestResourceNames());
@@ -144,7 +144,7 @@ public sealed partial class WebTests
         Assert.Contains("// ---- Web/js/30-stars.js\n", script, StringComparison.Ordinal);
         Assert.Contains("// ---- Web/js/90-main.js\n", script, StringComparison.Ordinal);
         // The name order is the load order: the strings and the anchors first, the start last.
-        var order = new[] { "00-strings.js", "10-selectors.js", "20-api.js", "30-stars.js", "40-details.js", "50-chip.js", "90-main.js" }
+        var order = new[] { "00-strings.js", "10-selectors.js", "20-api.js", "30-stars.js", "40-details.js", "41-details-dom.js", "42-details-moderate.js", "43-details-render.js", "44-details-answers.js", "45-details-form.js", "46-details-list.js", "50-chip.js", "90-main.js" }
             .Select(f => script.IndexOf("// ---- Web/js/" + f + "\n", StringComparison.Ordinal))
             .ToList();
         Assert.DoesNotContain(-1, order);
@@ -173,7 +173,7 @@ public sealed partial class WebTests
         Assert.Contains("function mountDetached(view) {", script, StringComparison.Ordinal);
         Assert.Contains("    return tab === 'Settings' ? mountSettings(view, params)\n        : tab === 'Data' ? mountData(view, params)\n        : tab === 'Detached' ? mountDetached(view, params)\n        : mountModeration(view, params);", script.ReplaceLineEndings("\n"), StringComparison.Ordinal);
         Assert.Contains(".jfur-data-snapshot,.jfur-data-user,.jfur-det-candidate{display:flex;flex-wrap:wrap", script, StringComparison.Ordinal);
-        var order = new[] { "10-moderation.js", "20-settings.js", "30-data.js", "90-mount.js" }
+        var order = new[] { "10-moderation.js", "20-settings.js", "30-data.js", "31-data-helpers.js", "32-data-tab.js", "33-data-detached.js", "90-mount.js" }
             .Select(f => script!.IndexOf("// ---- Web/admin/js/" + f + "\n", StringComparison.Ordinal))
             .ToList();
         Assert.DoesNotContain(-1, order);
@@ -197,12 +197,12 @@ public sealed partial class WebTests
     public void TheModerationLog_OffersAndNamesEveryActionTheServerLogs()
     {
         // The log's filter lists MOD_ACTIONS, and each row's action is shown in words: a server action missing from either
-        // would be unfilterable, or shown as a string key.
+        // would be unfilterable, or shown as a string key. The reserved actions, which nothing writes, aren't offered.
         var script = Scripts.Value.AdminScriptText!.ReplaceLineEndings("\n");
         var list = Regex.Match(script, @"^const MOD_ACTIONS = \[(?<items>[^\]]*)\];$", RegexOptions.Multiline);
         Assert.True(list.Success, "MOD_ACTIONS not found");
         var offered = Regex.Matches(list.Groups["items"].Value, "'(?<a>[A-Za-z]+)'").Select(m => m.Groups["a"].Value).ToList();
-        Assert.Equal(RatingValues.ModerationAction.All.Order(StringComparer.Ordinal), offered.Order(StringComparer.Ordinal));
+        Assert.Equal(RatingValues.ModerationAction.All.Except(RatingValues.ModerationAction.Reserved).Order(StringComparer.Ordinal), offered.Order(StringComparer.Ordinal));
         Assert.Equal(offered.Count, offered.Distinct(StringComparer.Ordinal).Count());
         Assert.All(offered, a => Assert.Contains("    'mod.action." + a + "': '", script, StringComparison.Ordinal));
     }
@@ -211,19 +211,19 @@ public sealed partial class WebTests
     public void TheSettingsTab_HasEverySettingAsTheServerChecksIt()
     {
         // The tab's SET_FIELDS and its labels against Configuration/RatingsSettingsFields.cs: every setting the server
-        // takes, its kind, a number's range and a name's values, and one label for each, which the server's 409 and the
+        // takes but the reserved ones, its kind, a number's range and a name's values, and one label for each, which the server's 409 and the
         // tab's dialog both show; and every kind the server offers has a name in the tab.
         var script = Scripts.Value.AdminScriptText!.ReplaceLineEndings("\n");
         var block = Regex.Match(script, @"^const SET_FIELDS = \{\n(?<body>.*?)\n\};$", RegexOptions.Multiline | RegexOptions.Singleline);
         Assert.True(block.Success, "SET_FIELDS not found");
         var entries = Regex.Matches(block.Groups["body"].Value, @"^    (?<name>[A-Za-z]+): \{ type: '(?<type>[a-z]+)'(?<rest>[^}]*)\},?$", RegexOptions.Multiline)
             .ToDictionary(m => m.Groups["name"].Value, m => (Kind: m.Groups["type"].Value, Tail: m.Groups["rest"].Value), StringComparer.Ordinal);
-        Assert.Equal(RatingsSettingsFields.Fields.Select(f => f.Name), entries.Keys);
+        Assert.Equal(RatingsSettingsFields.Shown.Select(f => f.Name), entries.Keys);
         var groups = Regex.Matches(script, @"^    \{ key: '[a-z]+', fields: \[(?<fields>[^\]]*)\]", RegexOptions.Multiline)
             .SelectMany(m => Regex.Matches(m.Groups["fields"].Value, "'(?<f>[A-Za-z]+)'").Select(f => f.Groups["f"].Value))
             .ToList();
-        Assert.Equal(RatingsSettingsFields.Fields.Select(f => f.Name), groups);
-        foreach (var field in RatingsSettingsFields.Fields)
+        Assert.Equal(RatingsSettingsFields.Shown.Select(f => f.Name), groups);
+        foreach (var field in RatingsSettingsFields.Shown)
         {
             var (type, rest) = entries[field.Name];
             var expected = RatingsSettingsFields.TypeOf(field.Name) switch
@@ -250,7 +250,15 @@ public sealed partial class WebTests
 
         Assert.Equal(RatingsSettingsFields.OfferedItemTypes, RatingsSettingsFields.KindNames.Keys);
         Assert.All(RatingsSettingsFields.OfferedItemTypes, kind => Assert.Matches("\n    'set\\.kind\\." + kind + "': '" + Regex.Escape(RatingsSettingsFields.KindNames[kind]) + "',?\n", script));
-        Assert.Contains("    MirrorToUserData: { type: 'bool', locked: true }", script, StringComparison.Ordinal);
+
+        // The reserved settings aren't on the tab: no control, no label, no help.
+        Assert.All(RatingsSettingsFields.Fields.Where(f => f.Reserved), field =>
+        {
+            Assert.DoesNotContain(field.Name + ": {", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("'set.f." + field.Name + "'", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("'" + field.Name + "'", script, StringComparison.Ordinal);
+        });
+        Assert.DoesNotContain("Coming later", script, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -289,7 +297,7 @@ public sealed partial class WebTests
     /// data.test.mjs: the Data tab and its detached list as the AdminScript
     /// ships them, imported into the kit's fake page and mounted with <c>{ tab: 'Data' }</c> and <c>{ tab: 'Detached' }</c>:
     /// nothing sent on import and mount; the snapshots, the integrity banner (damaged, the last recovery, quarantines) and
-    /// the unknown users as text; a restricted admin's 403; Export as a job polled every second, its file fetched with the
+    /// the unknown users as text; a restricted admin's 403, and the detached list's words for them; Export as a job polled every second, its file fetched with the
     /// session's header and saved; Import's dry run with the file as it is, its report, Import with the plan after a
     /// question, another option or file needing another dry run, Replace's words, the plan's 409 Changed, a file over
     /// 100 MB; Stop, and Stop refused while writing; a job running when the tab opens; Restore with its question, the TV
@@ -312,8 +320,8 @@ public sealed partial class WebTests
     /// <summary>
     /// settings.test.mjs: the Settings tab as the AdminScript ships it, imported into the kit's fake
     /// page and mounted with <c>{ tab: 'Settings' }</c> against a scripted GET and POST <c>Admin/Settings</c> that checks the
-    /// version as the server does: nothing sent on import and mount; all 32 settings in their groups and order, each with
-    /// its label, help and default, the restart settings marked, 1.1's note, Mirror locked; every value as text, user names
+    /// version as the server does: nothing sent on import and mount; the 24 settings it shows in their groups and order
+    /// (the reserved ones left out, and never sent), each with its label, help and default; every value as text, user names
     /// isolated, a gone user named by id, the server's problems; a switch, a choice and a number changed, only what changed
     /// sent, a dry run with the version then the save, read again; Undo; nothing changed; a number's message as it is typed,
     /// aria-invalid, the focus on the first setting to fix; the users picker for "Only the users chosen below" and nobody
@@ -331,6 +339,26 @@ public sealed partial class WebTests
         Assert.True(run!.ExitCode == 0, run.Output);
         Assert.Contains("# fail 0", run.StandardOutput, StringComparison.Ordinal);
         Assert.Contains("# pass " + SettingsTestCount + "\n", run.StandardOutput.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheWebFiles_EmptyElementsThroughTheKit_NeverWithReplaceChildren()
+    {
+        // The details section shows in the TV layout, and many smart TVs' browsers (Chrome before 86) have no
+        // replaceChildren: kit.clear removes the children one at a time there, so our own files call it, then append.
+        var assembly = typeof(Plugin).Assembly;
+        var names = EmbeddedScript.ResourceNames(assembly, EmbeddedScript.ScriptFolder, ".js")
+            .Concat(EmbeddedScript.ResourceNames(assembly, EmbeddedScript.AdminScriptFolder, ".js"))
+            .ToList();
+        Assert.NotEmpty(names);
+        foreach (var name in names)
+        {
+            using var stream = assembly.GetManifestResourceStream(name)!;
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            Assert.False(reader.ReadToEnd().Contains("replaceChildren", StringComparison.Ordinal), name + " calls replaceChildren; use kit.clear (then append).");
+        }
+
+        Assert.DoesNotContain("replaceChildren", PageHtml(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -404,7 +432,7 @@ public sealed partial class WebTests
 
     /// <summary>
     /// details.test.mjs (its pure functions and the section in the DOM): the section of
-    /// <c>40-details.js</c> as the ClientScript ships it, in the kit's fake page: its state from the API's answers, the
+    /// <c>40-details.js</c> to <c>46-details-list.js</c> as the ClientScript ships them, in the kit's fake page: its state from the API's answers, the
     /// summary, the histogram and the copies' hint, paging and the orders, every answer's meaning (403, 404,
     /// 409, 400, 503, no answer, <c>IsPartial</c>, Load more's 403), the writes in order through one queue, Clear and
     /// Delete with their questions, the review form, item to item, a restored view, the slider's hand-off on leave, the TV
@@ -442,7 +470,7 @@ public sealed partial class WebTests
     /// a list of more than 1,000 kept items in parts of 1,000, one after another, their answers added up.
     /// The Moderation tab imports the AdminScript module the first time it is opened, and says so when it can't;
     /// the Settings tab too, when the page is shown, one import for both, each tab read again when opened again.
-    /// The Diagnostics tab counts the detached Jellyfin Enhanced reviews still under a 0.3.21 season or episode key.
+    /// An admin without every library is told who sees the kept ratings, with no Detach now.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -455,7 +483,7 @@ public sealed partial class WebTests
 
         Assert.True(run.ExitCode == 0, run.Output);
         Assert.Contains("# fail 0", run.StandardOutput, StringComparison.Ordinal);
-        Assert.Contains("# pass 20\n", run.StandardOutput.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("# pass 21\n", run.StandardOutput.ReplaceLineEndings("\n"), StringComparison.Ordinal);
     }
 
     private static string PageHtml()

@@ -30,7 +30,7 @@ public sealed class UserDataOwnerTests : IDisposable
     {
         _store = AccessRolesStore.Create(_directory.Combine("accessroles.json"), NullLogger.Instance);
         _audit = new AccessRolesAuditLog(_directory.Combine("audit"), () => 12, NullLogger.Instance);
-        _owner = new AccessRolesUserDataOwner(_store, _audit, _directory.Combine("snapshots"), NullLogger.Instance);
+        _owner = new AccessRolesUserDataOwner(_store, _audit, NullLogger.Instance);
     }
 
     [Fact]
@@ -48,6 +48,22 @@ public sealed class UserDataOwnerTests : IDisposable
         Assert.Null(_store.Current.KnownUsers.NameOf(_kid));
         var line = Assert.Single(_audit.Read(0, 10, null, null, null).Items);
         Assert.Equal(("UserDeleted", AuditActor.SystemKind, _kid, "kid"), (line.Action, line.Actor.Kind, line.TargetUserId, line.TargetName));
+    }
+
+    [Fact]
+    public async Task ADeletedUsersRecords_AreGoneFromTheStoresBackupFileToo()
+    {
+        // The write that removes them keeps the document from before as accessroles.json.bak; a second write replaces it.
+        await SeedAsync();
+        var file = _directory.Combine("accessroles.json");
+
+        await _owner.HandleUserDeletedAsync(_kid, DeletedUserPolicy.Delete, TestContext.Current.CancellationToken);
+
+        var backup = await System.IO.File.ReadAllTextAsync(file + ".bak", TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(_kid.ToString("N"), backup, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(_kid.ToString("D"), backup, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"kid\"", backup, StringComparison.Ordinal);
+        Assert.Equal(await System.IO.File.ReadAllTextAsync(file, TestContext.Current.CancellationToken), backup);
     }
 
     [Fact]

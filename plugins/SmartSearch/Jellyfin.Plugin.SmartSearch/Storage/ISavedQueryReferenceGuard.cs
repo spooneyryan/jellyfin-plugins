@@ -7,7 +7,7 @@ using Jellyfin.Plugin.SmartSearch.Api.Models;
 namespace Jellyfin.Plugin.SmartSearch.Storage;
 
 /// <summary>
-/// The hook through which whatever references saved queries (the auto-collections) takes part in their changes. Every
+/// The hook through which whatever references saved queries (the dynamic collections) takes part in their changes. Every
 /// change of a saved query that could break a reference goes through it: an edit (<see cref="UpdateAsync"/>), a delete
 /// (<see cref="DeleteAsync"/>), and the bulk changes, an import, a snapshot restore, a remap of owners and an owner change
 /// (<see cref="BulkChangeAsync{T}"/> with <see cref="FindBrokenReferences"/>). The deleted-user policy and the lists ask
@@ -15,7 +15,7 @@ namespace Jellyfin.Plugin.SmartSearch.Storage;
 /// </summary>
 /// <remarks>
 /// <para><b>Lock order.</b> Three locks take part, always in this order: the kit's user reconciler, then the store of
-/// what references saved queries (the auto-collections' definitions, whose lock is this guard's), then the saved-query
+/// what references saved queries (the dynamic collections' definitions, whose lock is this guard's), then the saved-query
 /// store. A lock may be taken while holding one before it, never one before it while holding one after it.</para>
 /// <list type="bullet">
 /// <item><see cref="UpdateAsync"/>, <see cref="DeleteAsync"/> and <see cref="BulkChangeAsync{T}"/> are given the

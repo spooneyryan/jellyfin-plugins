@@ -137,10 +137,16 @@ public sealed partial class RatingsLibraryConsumerTests : IDisposable
         Assert.Empty(_entries);
 
         // Every automatic change is logged with ids; names and paths never reach Information.
+        // Each rating's line at Debug, one summary per pass and one per batch at Information.
         var information = _logger.At(LogLevel.Information).Select(e => e.Message).ToList();
-        Assert.Contains(information, m => m.Contains("detached", StringComparison.Ordinal) && m.Contains(old.Id.ToString(), StringComparison.Ordinal) && m.Contains(rating.Id.ToString(), StringComparison.Ordinal));
-        Assert.Contains(information, m => m.Contains($"Rating {rating.Id} moved from item {old.Id} to item {renamed.Id}", StringComparison.Ordinal));
-        Assert.DoesNotContain(information, m => m.Contains("Heat", StringComparison.Ordinal) || m.Contains(_movies, StringComparison.OrdinalIgnoreCase));
+        var debug = _logger.At(LogLevel.Debug).Select(e => e.Message).ToList();
+        Assert.Contains(debug, m => m.Contains("detached", StringComparison.Ordinal) && m.Contains(old.Id.ToString(), StringComparison.Ordinal) && m.Contains(rating.Id.ToString(), StringComparison.Ordinal));
+        Assert.Contains(debug, m => m.Contains($"Rating {rating.Id} moved from item {old.Id} to item {renamed.Id}", StringComparison.Ordinal));
+        Assert.Contains(information, m => m.Contains("1 ratings on 1 items detached", StringComparison.Ordinal) && m.Contains(rating.Id.ToString(), StringComparison.Ordinal));
+        Assert.Contains(information, m => m.Contains(": 1 ratings moved to another item, 0 reattached to their own", StringComparison.Ordinal) && m.Contains(rating.Id.ToString(), StringComparison.Ordinal));
+        Assert.Contains(information, m => m.StartsWith("Library change batch: ", StringComparison.Ordinal));
+        Assert.DoesNotContain(information, m => m.StartsWith("Rating ", StringComparison.Ordinal));
+        Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains("Heat", StringComparison.Ordinal) || e.Message.Contains(_movies, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -370,7 +376,7 @@ public sealed partial class RatingsLibraryConsumerTests : IDisposable
         Assert.Equal((again.Id, true, Now), (row.ItemId, row.IsAttached, row.AttachedUtc));
         AssertMemberFieldsKept(rating, row);
         Assert.Empty(Held());
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"Rating {rating.Id} moved from item {movie.Id} to item {again.Id} (Path: Exact, Path)", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains($"Rating {rating.Id} moved from item {movie.Id} to item {again.Id} (Path: Exact, Path)", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -506,7 +512,7 @@ public sealed partial class RatingsLibraryConsumerTests : IDisposable
         var ambiguous = Lifecycle("Ambiguous");
         Assert.Equal((2, true, RatingsLibraryConsumer.AmbiguousBanner(2)), ((int)ambiguous["Count"]!, (bool)ambiguous["Banner"]!, (string?)ambiguous["Message"]));
         Assert.Equal("2 ratings could not be relinked automatically because several copies match or another title is at their place. Review them in Data → Detached & ambiguous.", ambiguous["Message"]);
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"Rating {onAlice.Id} (item {old.Id}) needs a manual relink: SeveralStrongCandidates", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains($"Rating {onAlice.Id} (item {old.Id}) needs a manual relink: SeveralStrongCandidates", StringComparison.Ordinal));
 
         // The admin opens Data → Detached & ambiguous: the banner ends. Seen again in a later batch, nothing is new.
         _fx.Clock.Advance(TimeSpan.FromMinutes(1));
@@ -542,6 +548,34 @@ public sealed partial class RatingsLibraryConsumerTests : IDisposable
         Assert.Equal(RatingValues.DetachReason.Ambiguous, _fx.Store.Get(onAlice.Id)!.DetachReason);
         Assert.Equal(RatingsLibraryConsumer.AmbiguousActivityName(2), Assert.Single(_entries).Name);
         Assert.Equal(2, (int)Lifecycle("LastBatch")["Ambiguous"]!);
+    }
+
+    [Fact]
+    public async Task MergedVersionsAcrossSeveralChunksOfABatch_GetOneInformationSummary()
+    {
+        // More updated items than one write takes (BatchSize), each a version merged into its own primary.
+        var count = RatingsLibraryConsumer.BatchSize + 5;
+        var versions = new List<Movie>();
+        for (var i = 0; i < count; i++)
+        {
+            var tmdb = (1000 + i).ToString(CultureInfo.InvariantCulture);
+            var primary = AddMovie("Movie " + tmdb, _movies, tmdb);
+            var version = AddMovie("Movie " + tmdb + " - 4K", _movies, tmdb);
+            await RateAsync(version, _alice, 7);
+            version.PrimaryVersionId = JellyfinLine.VersionId(primary.Id);
+            versions.Add(version);
+        }
+
+        var monitor = Monitor();
+        foreach (var version in versions)
+        {
+            _library.RaiseUpdated(version, ItemUpdateType.MetadataEdit);
+        }
+
+        await monitor.FlushAsync(fullPass: true, duringPostScan: true, null, Ct);
+
+        var summary = Assert.Single(_logger.At(LogLevel.Information), e => e.Message.StartsWith("Merged version:", StringComparison.Ordinal));
+        Assert.StartsWith("Merged version: " + count.ToString(CultureInfo.InvariantCulture) + " ratings moved to another item", summary.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -584,7 +618,8 @@ public sealed partial class RatingsLibraryConsumerTests : IDisposable
         Assert.Equal(RatingValues.DetachReason.Ambiguous, _fx.Store.Get(loser.Id)!.DetachReason);
         AssertMemberFieldsKept(winner, _fx.Store.Get(winner.Id)!);
         Assert.Equal(RatingsLibraryConsumer.AmbiguousActivityName(1), Assert.Single(_entries).Name);
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"Rating {loser.Id} was detached as Ambiguous: its member's newer rating {winner.Id} is on item {copy.Id}", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains($"Rating {loser.Id} was detached as Ambiguous: its member's newer rating {winner.Id} is on item {copy.Id}", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains("1 detached as Ambiguous (their member's newer rating is on the item)", StringComparison.Ordinal) && e.Message.Contains(loser.Id.ToString(), StringComparison.Ordinal));
     }
 
     // ------------------------------------------------------------------------------------------- updated items

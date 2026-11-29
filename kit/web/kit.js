@@ -11,9 +11,10 @@
 
 // <kit-native-classes>
 // Native styling classes. The kit writes them on its own nodes so they look native; plugins get them only through the
-// kit's markup helpers (kit.card, kit.listItem, kit.list, kit.grid, kit.button, kit.input, kit.textarea, kit.dialog,
-// kit.osdButton, kit.detailButton, kit.headerButton, kit.section, kit.cardRow, kit.rowCard, kit.setHidden). Theme colours come from these classes (theme.css), never
-// from --jf-palette-* surface or text variables.
+// kit's markup helpers (kit.card, kit.listItem, kit.list, kit.grid, kit.button, kit.input, kit.textarea, kit.select,
+// kit.dialog, kit.nativeDialog, kit.osdButton, kit.detailButton, kit.headerButton, kit.section, kit.cardRow,
+// kit.rowCard, kit.setHidden). Theme colours come from these classes (theme.css), never from --jf-palette-* surface or
+// text variables.
 const KIT_NATIVE_CLASSES = Object.freeze({
     icon: 'material-icons',
     hide: 'hide',
@@ -93,8 +94,8 @@ const KIT_NATIVE_CLASSES = Object.freeze({
     dialogContentInner: 'dialogContentInner',
     dialogContentCentered: 'dialog-content-centered',
     btnCancel: 'btnCancel',
-    // kit.cardRow and kit.rowCard: a details page's horizontally scrolling row of cards, shaped like jellyfin-web 10.11's and
-    // 12's own (Scenes, Special Features, Cast & Crew: a verticalSection with an emby-scroller over a scrollSlider, and
+    // kit.cardRow and kit.rowCard: a details page's horizontally scrolling row of cards, shaped like jellyfin-web's own
+    // on Jellyfin 10.11 and 12 (Scenes, Special Features, Cast & Crew: a verticalSection with an emby-scroller over a scrollSlider, and
     // overflowBackdrop cards with the hover overlay on the desktop layout, show-focus cards on the TV layout, the "more"
     // button alone in the image's corner on the mobile layout).
     verticalSectionExtraBottom: 'verticalSection-extrabottompadding',
@@ -128,7 +129,7 @@ const KIT_NATIVE_CLASSES = Object.freeze({
 // through kit.anchors from its Web/js/10-selectors.js.
 const KIT_ANCHORS = Object.freeze({
     apiClient: Object.freeze({ global: 'ApiClient', method: 'getUrl', note: 'absent when ClientScript runs; polled every 25 ms' }),
-    playbackReports: Object.freeze({ methods: Object.freeze(['reportPlaybackStart', 'reportPlaybackProgress', 'reportPlaybackStopped']), note: 'ApiClient prototype; the position observer wraps them (bm:bookmarks.js 1.0)' }),
+    playbackReports: Object.freeze({ methods: Object.freeze(['reportPlaybackStart', 'reportPlaybackProgress', 'reportPlaybackStopped']), note: 'ApiClient prototype; the position observer wraps them' }),
     viewShow: Object.freeze({ event: 'viewshow', note: 'fired on the view after every navigation' }),
     pageShow: Object.freeze({ event: 'pageshow', note: 'fired after viewshow, also for restored views' }),
     layoutTv: Object.freeze({ htmlClass: 'layout-tv', note: 'html class' }),
@@ -186,7 +187,7 @@ const KIT_ANCHORS = Object.freeze({
         selectionItem: 'itemSelectionPanel',
         selectionCheckbox: 'chkItemSelect',
         health: Object.freeze({ itemMenu: 'kit.itemMenuButton', detailsMore: 'kit.detailsMoreButton', detailsVersion: 'kit.detailsVersion', selectionMenu: 'kit.selectionMenuButton', selectionCheckbox: 'kit.selectionCheckbox', selectionClose: 'kit.selectionClose' }),
-        note: 'What opens a menu, recorded in the capture phase since shortcuts.js stops the click at the items container: a click in .itemAction whose data-action (its own, else that of the nearest ancestor) is menu, for the closest [data-id] (a card or a list row, with data-type, data-isfolder and data-serverid); the command CustomEvent with detail.command menu (a right-click on a card, the menu key of a remote), for the closest [data-id] of its target; .btnMoreCommands on a details page, for the version chosen in the .selectSource of that page (a MediaSource id is the item id of its version) or the hash id; .btnSelectionPanelOptions, for the cards of the checked .chkItemSelect boxes. The selection ends with .btnCloseSelectionPanel. Their entries in anchors.json are presence probes for Test-WebAnchors.ps1, never health-checked'
+        note: 'What opens a menu, recorded in the capture phase since shortcuts.js stops the click at the items container: a click in .itemAction whose data-action (its own, else that of the nearest ancestor) is menu, for the closest [data-id] (a card or a list row, with data-type, data-isfolder and data-serverid); the command CustomEvent with detail.command menu (a right-click on a card, the menu key of a remote), for the closest [data-id] of its target; .btnMoreCommands on a details page, for the version chosen in the .selectSource of that page (a MediaSource id is the item id of its version) or the hash id; .btnSelectionPanelOptions, for the cards of the checked .chkItemSelect boxes. The selection ends with .btnCloseSelectionPanel. Their entries in anchors.json are presence probes for Test-WebAnchors.ps1: the kit never health-checks them itself, a plugin whose entry needs one may (kit.health.expect)'
     }),
     dialogHelper: Object.freeze({ global: 'Dashboard.dialogHelper', size: 'small', closeEvent: 'close', note: 'window.Dashboard, kept defined for plugins (src/utils/dashboard.js): createDialog({ size, removeOnClose, scrollY }), open(dialog) and close(dialog); a dialog it opens is history-enabled (Back closes it, never the page) and fires close (not bubbling) after the history pop. kit.nativeDialog falls back to kit.dialog without it' })
 });
@@ -236,8 +237,13 @@ function createKit(build, css, options) {
     const CLIENT_POLL_MS = 25;
     const CLIENT_WARN_MS = 30000;
     const USER_POLL_LIMIT_MS = 60000;
+    const CLIENT_SLOW_POLL_MS = 1000;
     const API_TIMEOUT_MS = 30000;
     const SESSION_TTL_MS = 60 * 1000;
+    const TOAST_MS = 4000;
+    const SCAN_THROTTLE_MS = 150;
+    const PLAY_ATTEMPTS = 2;
+    const PLAY_START_MS = 8000;
 
     const now = function () {
         return Math.round(performance.now() * 10) / 10;
@@ -261,6 +267,10 @@ function createKit(build, css, options) {
         window[idCounter] = n;
         return cls(name + '-' + n);
     }
+
+    // kit.nextId(name): a new element id, '<prefix>-<name>-<n>', never handed out twice in this document. For a label's
+    // `for`, aria-labelledby, aria-describedby and aria-controls of nodes the plugin builds.
+    kit.nextId = nextId;
 
     // ------------------------------------------------------------------ environment
 
@@ -286,8 +296,90 @@ function createKit(build, css, options) {
         }
     };
 
-    function report(error) {
-        console.warn('[' + build.plugin + ']', error);
+    // Everything the kit writes to the console starts with the plugin's name in brackets, so one filter in the browser's
+    // console finds all of a plugin's lines.
+    const LOG_PREFIX = '[' + build.plugin + ']';
+
+    function log(level, parts) {
+        const sink = typeof console !== 'undefined' && console ? console : null;
+        if (sink && typeof sink[level] === 'function') {
+            sink[level].apply(sink, [LOG_PREFIX].concat(parts));
+        }
+    }
+
+    // The kit's own record of what went wrong on this page load, newest last, at most PROBLEM_NOTES_MAX entries:
+    // { t, kind, detail }. kit.health.notes is this list; the ClientScript publishes kit.health on its registry entry, so
+    // whoever is asked for a diagnosis can read the notes in the browser's console.
+    const PROBLEM_NOTES_MAX = 50;
+    const problemNotes = [];
+
+    function noteProblem(kind, detail) {
+        problemNotes.push({ t: now(), kind: kind, detail: detail });
+        if (problemNotes.length > PROBLEM_NOTES_MAX) {
+            problemNotes.shift();
+        }
+    }
+
+    // kit.report(error, where): a problem that was caught, so the page goes on, but that someone should be able to find:
+    // a console warning under the plugin's name (with the error itself, so its stack) and a note in kit.health.notes
+    // ('where: message'). `where` says what was running ('scanner', 'view listener'); plugin code may leave it out.
+    // One problem is the same place and the same error name and message; without a place, also the same stack, so the
+    // same words thrown from two places in the code are two problems. A problem is written in full at most once a minute.
+    // When it comes back within that minute it is only counted, and the count goes to the console and to
+    // kit.health.notes as one line ('where: message (came back N more times within a minute)') when the minute is over,
+    // or earlier when another problem is written. So a request that fails on every scan while the server is down doesn't
+    // fill the console, and no repeat goes unrecorded.
+    const REPORT_REPEAT_MS = 60 * 1000;
+    const REPORT_KEYS_MAX = 200;
+    let reported = {};
+    let reportedCount = 0;
+
+    function reportRepeats(entry) {
+        if (entry.timer !== null) {
+            clearTimeout(entry.timer);
+            entry.timer = null;
+        }
+
+        if (entry.repeats > 0) {
+            const line = entry.label + ' (came back ' + entry.repeats + ' more ' + (entry.repeats === 1 ? 'time' : 'times') + ' within a minute)';
+            entry.repeats = 0;
+            noteProblem('report', line);
+            log('warn', [line]);
+        }
+    }
+
+    function report(error, where) {
+        const text = error && error.message ? String(error.message) : String(error);
+        const name = error && typeof error.name === 'string' ? error.name : '';
+        const stack = !where && error && typeof error.stack === 'string' ? error.stack : '';
+        const key = (where || '') + '|' + name + '|' + text + '|' + stack;
+        const at = Date.now();
+        const known = Object.prototype.hasOwnProperty.call(reported, key) ? reported[key] : null;
+        if (known && at - known.at < REPORT_REPEAT_MS) {
+            known.repeats++;
+            if (known.timer === null) {
+                known.timer = setTimeout(function () {
+                    known.timer = null;
+                    reportRepeats(known);
+                }, known.at + REPORT_REPEAT_MS - at);
+            }
+
+            return;
+        }
+
+        // The counts of the problems written before go first, so the notes stay in order.
+        Object.keys(reported).forEach(function (k) {
+            reportRepeats(reported[k]);
+        });
+        if (!known && ++reportedCount > REPORT_KEYS_MAX) {
+            reported = {};
+            reportedCount = 1;
+        }
+
+        const label = (where ? where + ': ' : '') + text;
+        reported[key] = { at: at, repeats: 0, timer: null, label: label };
+        noteProblem('report', label);
+        log('warn', [].concat(where ? [where + ':'] : [], [error]));
     }
 
     kit.report = report;
@@ -403,15 +495,31 @@ function createKit(build, css, options) {
     const HEALTH_BATCH_MS = 2000;
     const HEALTH_INTERVAL_MS = 10 * 60 * 1000;
     const HEALTH_MAX_MISSING = 32;
-    const health = { notes: [], seen: {}, missing: {}, order: [], unsent: {}, pending: {}, lastMiss: {}, warned: {}, timer: null, waitingUser: false, lastReport: 0, sent: 0 };
+    const HEALTH_COUNT_MAX = 1000;
+    const health = { notes: problemNotes, seen: {}, missing: {}, order: [], unsent: {}, pending: {}, lastMiss: {}, warned: {}, timer: null, waitingUser: false, lastReport: 0, sent: 0 };
 
     // WebVersion is null inside a native app wrapper, where ApiClient.appVersion() is the app's version.
+    // The client's name as people read it: Jellyfin 12's web client keeps it URL-encoded ("Jellyfin%20Web"), for its
+    // Authorization header.
+    function clientName(c) {
+        if (!c || typeof c.appName !== 'function') {
+            return null;
+        }
+
+        const name = String(c.appName());
+        try {
+            return decodeURIComponent(name);
+        } catch (e) {
+            return name;
+        }
+    }
+
     function webInfo() {
         const c = client();
         const version = c && typeof c.appVersion === 'function' ? String(c.appVersion()) : null;
         return {
             webVersion: kit.env.has(A.nativeShell.global) ? null : version,
-            client: c && typeof c.appName === 'function' ? String(c.appName()) : null,
+            client: clientName(c),
             clientVersion: version
         };
     }
@@ -469,10 +577,10 @@ function createKit(build, css, options) {
             Client: info.client,
             ClientVersion: info.clientVersion,
             Layout: kit.layout.isTv() ? 'Tv' : (kit.layout.isMobile() ? 'Mobile' : 'Desktop'),
-            Experimental: kit.layout.isExperimental(),
+            Experimental: kit.layout.isModern(),
             PluginVersion: build.version,
             Missing: keys.map(function (key) {
-                return { Anchor: health.missing[key].anchor, View: health.missing[key].view, Count: Math.min(1000, health.unsent[key]) };
+                return { Anchor: health.missing[key].anchor, View: health.missing[key].view, Count: Math.min(HEALTH_COUNT_MAX, health.unsent[key]) };
             })
         };
         health.lastReport = Date.now();
@@ -497,7 +605,7 @@ function createKit(build, css, options) {
         health.unsent[key] = (health.unsent[key] || 0) + 1;
         if (!health.warned[key]) {
             health.warned[key] = true;
-            console.warn('[' + pfx + '] web anchor "' + name + '" missing on ' + view + ' (' + webText(webInfo()) + ')');
+            log('warn', ['web anchor "' + name + '" missing on ' + view + ' (' + webText(webInfo()) + ')']);
         }
 
         scheduleHealthReport(HEALTH_BATCH_MS);
@@ -564,15 +672,13 @@ function createKit(build, css, options) {
 
     kit.health = {
         notes: health.notes,
+        // A problem of the kit's own, noted every time and written to the console once per kind and detail.
         note: function (kind, detail) {
-            health.notes.push({ t: now(), kind: kind, detail: detail });
-            if (health.notes.length > 50) {
-                health.notes.shift();
-            }
-
-            if (!health.seen[kind]) {
-                health.seen[kind] = true;
-                console.warn('[' + pfx + '] ' + detail);
+            noteProblem(kind, detail);
+            const key = kind + '|' + detail;
+            if (!health.seen[key]) {
+                health.seen[key] = true;
+                log('warn', [detail]);
             }
         },
         // Checks the anchors a feature needs on a view (a name each, or { name, within }); resolves true when all are
@@ -619,6 +725,56 @@ function createKit(build, css, options) {
         });
     };
 
+    // kit.tNodes(key, vars, nodes): a sentence of the strings table as a list of nodes, for a sentence that holds an
+    // element (a name in its own <bdi>, a link). A {placeholder} named in `nodes` becomes that node; the others are
+    // filled from `vars` as kit.t fills them; the words between are text nodes. Append the list to an element.
+    kit.tNodes = function (key, vars, nodes) {
+        const template = String(Object.prototype.hasOwnProperty.call(strings, key) ? strings[key] : key);
+        const pattern = /\{(\w+)\}/g;
+        const parts = [];
+        let text = '';
+        let last = 0;
+        let match = pattern.exec(template);
+        while (match !== null) {
+            text += template.substring(last, match.index);
+            last = match.index + match[0].length;
+            if (nodes && Object.prototype.hasOwnProperty.call(nodes, match[1]) && nodes[match[1]]) {
+                if (text) {
+                    parts.push(document.createTextNode(text));
+                    text = '';
+                }
+
+                parts.push(nodes[match[1]]);
+            } else {
+                text += vars && Object.prototype.hasOwnProperty.call(vars, match[1]) ? String(vars[match[1]]) : match[0];
+            }
+
+            match = pattern.exec(template);
+        }
+
+        text += template.substring(last);
+        if (text) {
+            parts.push(document.createTextNode(text));
+        }
+
+        return parts;
+    };
+
+    // Text that someone else wrote (a user's name, a title, a file name), made safe to show beside our own words. It
+    // always goes in as text, never as markup; these two keep it from changing how the words around it read.
+    kit.text = {
+        // The text with its control characters (C0 and C1: they show as nothing, or move the caret) as U+FFFD.
+        clean: function (value) {
+            return String(value === undefined || value === null ? '' : value).replace(/[\u0000-\u001f\u007f-\u009f]/g, '\ufffd');
+        },
+        // The cleaned text between first-strong isolate marks (U+2068, U+2069), the plain-text form of <bdi>: for a
+        // name inside a sentence that is one string (a toast, a confirmation, an aria-label), so a right-to-left name
+        // or a direction override inside it never reorders the sentence.
+        isolate: function (value) {
+            return '\u2068' + kit.text.clean(value) + '\u2069';
+        }
+    };
+
     // --------------------------------------------------------------------------- DOM
 
     // Small DOM builder. Text is always inserted as text nodes, never as HTML.
@@ -655,6 +811,33 @@ function createKit(build, css, options) {
     }
 
     kit.h = h;
+
+    // kit.classes(...names): the names joined into one class attribute, skipping the empty ones (null, undefined,
+    // false, ''), so an optional class can be written inline.
+    kit.classes = classes;
+
+    // kit.clear(node): removes every child of the node and returns it; null and undefined are let through. Where the
+    // browser has no replaceChildren (Chrome before 86, the browser of many smart TVs), one child at a time.
+    function clearNode(node) {
+        if (node && typeof node.replaceChildren === 'function') {
+            node.replaceChildren();
+        } else if (node) {
+            while (node.firstChild) {
+                node.removeChild(node.firstChild);
+            }
+        }
+
+        return node;
+    }
+
+    kit.clear = clearNode;
+
+    // kit.bdi(text, className): text that someone else wrote in its own <bdi> (dir="auto"), cleaned as kit.text.clean
+    // does, so a right-to-left name can't reorder what stands beside it. For a name shown as an element; inside a
+    // plain string use kit.text.isolate.
+    kit.bdi = function (text, className) {
+        return h('bdi', { class: className || null, dir: 'auto', text: kit.text.clean(text) });
+    };
 
     // parent.append() for optional children: null, undefined and false are skipped (append() would add "null" text).
     kit.append = function (parent) {
@@ -703,7 +886,7 @@ function createKit(build, css, options) {
     };
 
     // A multi-line text field (a bookmark's note). The native emby-textarea class gives it the theme's field colours, which
-    // every 10.11 theme styles together with emby-input's.
+    // jellyfin-web's themes style together with emby-input's.
     kit.textarea = function (props) {
         const attrs = Object.assign({}, props || {});
         attrs.class = classes(cls('textarea'), N.textarea, attrs.class);
@@ -725,6 +908,37 @@ function createKit(build, css, options) {
             h('label', { for: id, text: label }),
             h('div', { class: cls('field-row') }, [input].concat(extras || []))
         ]);
+    };
+
+    // The small parts of a form or a dialog that kit.css styles. Each takes the caller's own class name too, which the
+    // plugin's tests and styles find the node by.
+
+    // kit.actions(children, className): the row of buttons under a form or a dialog's body.
+    kit.actions = function (children, className) {
+        return h('div', { class: classes(cls('actions'), className) }, children || []);
+    };
+
+    // kit.errorLine(className, attrs): the place for a form's or a dialog's error, empty until its textContent is set.
+    // role="alert", so a screen reader says the sentence when it appears.
+    kit.errorLine = function (className, attrs) {
+        return h('div', Object.assign({ class: classes(cls('error'), className), role: 'alert' }, attrs || {}));
+    };
+
+    // kit.hint(text, className): a quieter line of help under a field or a heading.
+    kit.hint = function (text, className) {
+        return h('div', { class: classes(cls('hint'), className), text: text });
+    };
+
+    // kit.checkLabel(box, text, className): a check box (the caller's <input type="checkbox">, with its own id and
+    // listeners) inside its label, so the words are clickable too.
+    kit.checkLabel = function (box, text, className) {
+        return h('label', { class: classes(cls('checkbox'), className) }, [box, h('span', { text: text })]);
+    };
+
+    // kit.linkButton(text, onClick, attrs): a button that reads as a link (an action in running text: "Show all",
+    // "Undo"). attrs are further attributes, a class among them replacing the kit's.
+    kit.linkButton = function (text, onClick, attrs) {
+        return h('button', Object.assign({ type: 'button', class: cls('link'), text: text, onclick: onClick }, attrs || {}));
     };
 
     kit.setHidden = function (node, hidden) {
@@ -807,7 +1021,7 @@ function createKit(build, css, options) {
         return { section: h('div', attrs, [title, body]), title: title, body: body };
     };
 
-    // A details page's row of cards (Bookmarks 1.6.0 / 2.4.0's Bookmarks and Clips rows), shaped like jellyfin-web's own
+    // A details page's row of cards (Bookmarks' Bookmarks and Clips rows), shaped like jellyfin-web's own
     // Scenes and Special Features rows: { section, heading, title, links, slider, setTitle(text), setCards(cards) }. The
     // heading is the native plain h2 (a sectionTitleContainer spaces differently), with the title text and a span for
     // the plugin's links (a "Manage" link) inside it. setCards puts a fresh emby-scroller over a scrollSlider in each
@@ -832,7 +1046,7 @@ function createKit(build, css, options) {
         row.setCards = function (cards) {
             cards = (cards || []).filter(Boolean);
             if (young && row.slider) {
-                row.slider.replaceChildren.apply(row.slider, cards);
+                row.slider.append.apply(clearNode(row.slider), cards);
             } else {
                 while (heading.nextSibling) {
                     heading.nextSibling.remove();
@@ -1011,9 +1225,19 @@ function createKit(build, css, options) {
         return item || {};
     }
 
+    // kit.id(value): a Jellyfin id in one spelling, 32 hex digits in lower case without dashes. jellyfin-web and the
+    // server's JSON write ids without dashes, a DTO's Guid or a hand-written file with them, so ids are compared and
+    // used as keys only in this form. '' for null and undefined.
     function normaliseId(id) {
-        return String(id).replace(/-/g, '').toLowerCase();
+        return id === undefined || id === null ? '' : String(id).replace(/-/g, '').toLowerCase();
     }
+
+    kit.id = normaliseId;
+
+    // kit.sameId(a, b): whether two ids name the same thing, whatever their spelling. Two missing ids are the same.
+    kit.sameId = function (a, b) {
+        return normaliseId(a) === normaliseId(b);
+    };
 
     function identity(attrs, d, opts) {
         if (d.id === undefined || d.id === null) {
@@ -1277,6 +1501,10 @@ function createKit(build, css, options) {
     kit.toast = function (message, opts) {
         opts = opts || {};
         const container = toastContainer();
+        if (!container) {
+            // No <body> yet: nowhere to show it, and nothing to take away.
+            return function () {};
+        }
 
         const raised = opts.raised !== undefined ? !!opts.raised : !!(settings.toastRaised && settings.toastRaised());
         container.classList.toggle(cls('toasts-player'), raised);
@@ -1323,7 +1551,7 @@ function createKit(build, css, options) {
             kit.upgrade(item);
         }
 
-        timer = setTimeout(remove, opts.timeout || 4000);
+        timer = setTimeout(remove, opts.timeout || TOAST_MS);
         return remove;
     };
 
@@ -1358,7 +1586,7 @@ function createKit(build, css, options) {
 
     const openDialogs = [];
 
-    // The keys TV remotes and gamepads send, as jellyfin-web's keyboardNavigation.js maps them (10.11.5): Back by keyCode
+    // The keys TV remotes and gamepads send, as jellyfin-web's keyboardNavigation.js maps them: Back by keyCode
     // (webOS 461, Tizen 10009; Xbox's GamepadB 196) or by name, and the directions by keyCode (Xbox's Navigation* 138-141,
     // GamepadDPad* 203-206 and GamepadLeftThumb* 211-214) next to the arrow keys' own.
     const BACK_KEY_CODES = [196, 461, 10009];
@@ -1380,7 +1608,7 @@ function createKit(build, css, options) {
         return BACK_KEY_CODES.indexOf(event.keyCode) >= 0 || BACK_KEY_NAMES.indexOf(event.key) >= 0;
     }
 
-    // Hisense's VIDAA TVs send their remote's Back as Backspace. jellyfin-web (10.11.5 keyboardNavigation.js) takes Backspace
+    // Hisense's VIDAA TVs send their remote's Back as Backspace. jellyfin-web's keyboardNavigation.js takes Backspace
     // for Back on a browser its browser.js knows for one (tv, hisense and vidaa in the user agent), without exempting a text
     // field. A kit dialog takes it for Back there and on the TV layout, but never while the focus is in something editable
     // (where Backspace deletes a character); on any other browser's desktop or mobile layout Backspace stays as it was, so it
@@ -1478,6 +1706,88 @@ function createKit(build, css, options) {
         }
     }
 
+    // Whether nothing useful has the focus: no element, the page's body, or a control that was disabled or removed
+    // while it had it (the browser then drops the focus to the body, where the keyboard and a TV's remote do nothing).
+    function focusIsLost() {
+        const active = document.activeElement;
+        return !active || active === document.body || active === document.documentElement || !!active.disabled || active.isConnected === false;
+    }
+
+    kit.focus = {
+        // Whether an element can take the focus now: in the page, a control, not disabled, and shown.
+        can: canTakeFocus,
+        // Focuses the element and says whether it has the focus now. False for none, one that left the page, a
+        // disabled one, and one the browser would not focus (hidden).
+        to: function (el) {
+            if (!el || el.isConnected !== true || el.disabled || typeof el.focus !== 'function') {
+                return false;
+            }
+
+            try {
+                el.focus();
+            } catch (e) {
+                return false;
+            }
+
+            return document.activeElement === el;
+        },
+        // The first of the candidates (an array or a NodeList; null entries are skipped) that can take the focus, or null.
+        first: function (candidates) {
+            const list = candidates || [];
+            for (let i = 0; i < list.length; i++) {
+                if (canTakeFocus(list[i])) {
+                    return list[i];
+                }
+            }
+
+            return null;
+        },
+        // Whether nothing useful has the focus (above).
+        isLost: focusIsLost,
+        // Focuses the element only when the focus is lost, as after a request whose button was disabled while it ran or
+        // a row that was removed. Answers whether it moved the focus.
+        ifLost: function (el) {
+            if (!el || typeof el.focus !== 'function' || !focusIsLost()) {
+                return false;
+            }
+
+            el.focus();
+            return true;
+        }
+    };
+
+    // Tab and Shift+Tab kept inside a container. At the ends the focus wraps: Tab on the last focusable element goes to
+    // the first, Shift+Tab on the first (or from outside the container) to the last; in between the browser moves it.
+    // With everyStep the function moves the focus for every press, to the next or previous element in order (from
+    // outside the container, to the first or last): for a listener that takes the key away from the browser.
+    function trapTab(container, event, everyStep) {
+        const items = focusable(container);
+        if (items.length === 0) {
+            return;
+        }
+
+        const active = document.activeElement;
+        const index = items.indexOf(active);
+        const last = items.length - 1;
+        let target = null;
+        if (event.shiftKey) {
+            if (index === 0 || (everyStep ? index < 0 : !container.contains(active))) {
+                target = items[last];
+            } else if (everyStep) {
+                target = items[index - 1];
+            }
+        } else if (index === last || (everyStep && index < 0)) {
+            target = items[0];
+        } else if (everyStep) {
+            target = items[index + 1];
+        }
+
+        if (target) {
+            event.preventDefault();
+            target.focus();
+        }
+    }
+
     // The focus to the previous or next focusable element of the panel, in order, without wrapping (as jellyfin-web's
     // own focus moves); from outside the panel, to its first or last.
     function moveFocus(panel, forward) {
@@ -1571,18 +1881,7 @@ function createKit(build, css, options) {
 
         panel.addEventListener('keydown', function (event) {
             if (event.key === 'Tab') {
-                const items = focusable(panel);
-                if (items.length > 0) {
-                    const first = items[0];
-                    const last = items[items.length - 1];
-                    if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
-                        event.preventDefault();
-                        last.focus();
-                    } else if (!event.shiftKey && document.activeElement === last) {
-                        event.preventDefault();
-                        first.focus();
-                    }
-                }
+                trapTab(panel, event);
             }
 
             // Keep typing (space, arrows, B...) away from the player's keyboard shortcuts.
@@ -1628,18 +1927,7 @@ function createKit(build, css, options) {
                     event.preventDefault();
                     close();
                 } else if (!handled && event.key === 'Tab') {
-                    const items = focusable(panel);
-                    if (items.length > 0) {
-                        const first = items[0];
-                        const last = items[items.length - 1];
-                        if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
-                            event.preventDefault();
-                            last.focus();
-                        } else if (!event.shiftKey && document.activeElement === last) {
-                            event.preventDefault();
-                            first.focus();
-                        }
-                    }
+                    trapTab(panel, event);
                 } else if (!handled && kit.layout.isTv()) {
                     // The D-pad: Up and Down (and Left and Right off a text field) move the focus through the panel. The field
                     // is the key's origin, so one inside a web component's open shadow root keeps its caret too.
@@ -1694,14 +1982,26 @@ function createKit(build, css, options) {
         return openDialogs.length > 0;
     };
 
-    // Resolves true when confirmed, false when cancelled or dismissed; opts.note, a second, quieter line under the
-    // message (a warning to read before confirming). A scopedKeys dialog: without it the panel's own
-    // listener stops every key in the bubble phase, before jellyfin-web's key navigation (a window bubble listener) sees
-    // it, so on the TV layout the D-pad never reached the confirm button.
+    // A question before something is done. Resolves true when confirmed, false when cancelled or dismissed (the Close
+    // button, Escape, a remote's Back). opts:
+    //   title; message, a line of text; note, a second, quieter line under it (a warning to read before confirming);
+    //   body, a node or a list of nodes of the caller's own after them (what will change, a choice to make);
+    //   confirmLabel ('OK') and cancelLabel ('Cancel');
+    //   danger: true for something that can't be undone, which gives the confirm button the danger colour;
+    //   confirmClass, cancelClass: the caller's own class for each button; actionsClass, one for the buttons' row in
+    //   place of the kit's;
+    //   returnFocus, as kit.dialog's: where the focus goes on close when what had it is gone.
+    // Cancel comes first and takes the focus, whatever the body holds, so Enter never confirms by accident. A
+    // scopedKeys dialog: without it the panel's own listener stops every key in the bubble phase, before jellyfin-web's
+    // key navigation (a window bubble listener) sees it, so on the TV layout the D-pad never reached the confirm button.
     kit.confirm = function (opts) {
+        opts = opts || {};
         return new Promise(function (resolve) {
             let answered = false;
-            const dialog = kit.dialog({ title: opts.title, modal: true, scopedKeys: true });
+            let cancel = null;
+            const dialog = kit.dialog({ title: opts.title, modal: true, scopedKeys: true, returnFocus: opts.returnFocus, initialFocus: function () {
+                return cancel;
+            } });
             const answer = function (value) {
                 answered = true;
                 resolve(value);
@@ -1712,13 +2012,15 @@ function createKit(build, css, options) {
                     resolve(false);
                 }
             });
+            cancel = kit.button(opts.cancelLabel || 'Cancel', { className: opts.cancelClass, onClick: function () { answer(false); } });
+            const confirm = kit.button(opts.confirmLabel || 'OK', { variant: opts.danger ? 'danger' : 'primary', className: opts.confirmClass, onClick: function () { answer(true); } });
             kit.append(dialog.body,
                 opts.message ? h('p', { text: opts.message }) : null,
-                opts.note ? h('p', { class: cls('confirm-note'), text: opts.note }) : null,
-                h('div', { class: cls('actions') }, [
-                    kit.button(opts.cancelLabel || 'Cancel', { onClick: function () { answer(false); } }),
-                    kit.button(opts.confirmLabel || 'OK', { variant: 'primary', onClick: function () { answer(true); } })
-                ]));
+                opts.note ? h('p', { class: cls('confirm-note'), text: opts.note }) : null);
+            [].concat(opts.body === undefined || opts.body === null ? [] : opts.body).forEach(function (node) {
+                kit.append(dialog.body, node);
+            });
+            dialog.body.append(h('div', { class: opts.actionsClass || cls('actions') }, [cancel, confirm]));
         });
     };
 
@@ -1735,7 +2037,7 @@ function createKit(build, css, options) {
     // dialogHelper has put the focus back, when it is nowhere (the page's body, or gone with the dialog), it goes there,
     // as kit.dialog's returnFocus (the menu's trigger: kit.actionSheet's ctx.trigger); escapeClearsText (with
     // trapFocus): Escape in a text field that has text empties it (an input event follows, as typing would) and leaves
-    // the dialog open; the next Escape closes it. Without them the focus and Escape are as before.
+    // the dialog open; the next Escape closes it. Without them the focus is dialogHelper's and Escape closes at once.
     // Whether a dialogHelper dialog's container is the last one in the body: no jellyfin-web dialog or sheet is over it.
     function isTopmostContainer(dlg) {
         const container = dlg.parentNode;
@@ -1829,16 +2131,7 @@ function createKit(build, css, options) {
                 return;
             }
 
-            const items = focusable(dlg);
-            if (items.length === 0) {
-                return;
-            }
-
-            const index = items.indexOf(document.activeElement);
-            const next = event.shiftKey
-                ? (index <= 0 ? items.length - 1 : index - 1)
-                : (index < 0 || index >= items.length - 1 ? 0 : index + 1);
-            items[next].focus();
+            trapTab(dlg, event, true);
         } : null;
         if (trap) {
             window.addEventListener('keydown', trap, true);
@@ -2024,6 +2317,122 @@ function createKit(build, css, options) {
         return data;
     };
 
+    // kit.settle(promise): the promise's outcome as a value, { ok: true, value } or { ok: false, error }; it never
+    // rejects. For several requests of which each may fail on its own (Promise.allSettled is not ES2019).
+    kit.settle = function (promise) {
+        return Promise.resolve(promise).then(function (value) {
+            return { ok: true, value: value };
+        }, function (error) {
+            return { ok: false, error: error };
+        });
+    };
+
+    // ----------------------------------------------------------------------- files
+    // Files the browser saves or the user picks. A download is fetched with kit.api (the session's Authorization
+    // header, { raw: true }) and handed over as a blob, so no link ever carries a token.
+
+    // How long a saved file's object URL is kept: long enough for the browser to start the download.
+    const DOWNLOAD_REVOKE_MS = 10000;
+
+    // kit.fileName(response, fallback): the file name the response's Content-Disposition header gives (filename or
+    // filename*, percent-decoded, with path separators replaced), else the fallback.
+    kit.fileName = function (response, fallback) {
+        const header = response && response.headers && typeof response.headers.get === 'function' ? response.headers.get('Content-Disposition') : null;
+        const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(String(header || ''));
+        if (!match) {
+            return fallback;
+        }
+
+        let name = match[1];
+        try {
+            name = decodeURIComponent(name);
+        } catch (e) {
+            // Not percent-encoded after all (a bare % in the name): the name as it was sent.
+        }
+
+        name = name.replace(/[\\/]/g, '_').trim();
+        return name || fallback;
+    };
+
+    // kit.download(source, fileName, opts): hands the browser a file to save under the name, through a link clicked
+    // once and removed again. source is a Blob, a string (its text) or a fetch Response (its body, as kit.api answers
+    // with { raw: true }); opts.type is the media type of a string or of a response read as text (application/json by
+    // default), opts.className a class for the link. Resolves with the file name; rejects with a plain sentence where
+    // the browser can't save files.
+    kit.download = function (source, fileName, opts) {
+        const type = (opts && opts.type) || 'application/json';
+        return Promise.resolve().then(function () {
+            if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+                throw new Error('This browser can\'t save the file.');
+            }
+
+            if (typeof source === 'string') {
+                return new Blob([source], { type: type });
+            }
+
+            if (source && !isBinaryBody(source) && typeof source.blob === 'function') {
+                return source.blob();
+            }
+
+            if (source && !isBinaryBody(source) && typeof source.text === 'function') {
+                return Promise.resolve(source.text()).then(function (text) {
+                    return new Blob([text], { type: type });
+                });
+            }
+
+            return source;
+        }).then(function (blob) {
+            const url = URL.createObjectURL(blob);
+            const link = h('a', { href: url, download: fileName, class: (opts && opts.className) || null, hidden: true });
+            document.body.append(link);
+            link.click();
+            link.remove();
+            window.setTimeout(function () {
+                URL.revokeObjectURL(url);
+            }, DOWNLOAD_REVOKE_MS);
+            return fileName;
+        });
+    };
+
+    // kit.readFile(file): the text of a file the user picked (an <input type="file">'s File): Blob.text where the
+    // browser has it, else a FileReader (a TV's older browser). Rejects with a plain sentence when it can't be read.
+    kit.readFile = function (file) {
+        if (file && typeof file.text === 'function') {
+            return Promise.resolve(file.text());
+        }
+
+        return new Promise(function (resolve, reject) {
+            const reader = new FileReader();
+            reader.onload = function () {
+                resolve(String(reader.result || ''));
+            };
+            reader.onerror = function () {
+                reject(new Error('The file couldn\'t be read.'));
+            };
+            reader.readAsText(file);
+        });
+    };
+
+    // kit.copyText(text): puts the text on the clipboard. Resolves true when it is there, false where the browser has
+    // no clipboard for the page (not a secure page) or refused the write; it never rejects. The caller says which it
+    // was, and for false offers the text another way (selected in a field, or shown).
+    kit.copyText = function (text) {
+        const clipboard = typeof navigator !== 'undefined' && navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function' ? navigator.clipboard : null;
+        if (!clipboard) {
+            return Promise.resolve(false);
+        }
+
+        try {
+            return Promise.resolve(clipboard.writeText(String(text))).then(function () {
+                return true;
+            }, function () {
+                return false;
+            });
+        } catch (e) {
+            return Promise.resolve(false);
+        }
+    };
+
     // ------------------------------------------------------------------------ user
     // The signed-in user appears 171-213 ms after window.ApiClient, is null on the login page, and can change without a
     // reload (sign-out, sign-in). User work waits for it and is re-checked on every viewshow.
@@ -2057,7 +2466,7 @@ function createKit(build, css, options) {
             try {
                 listener(id, previous);
             } catch (e) {
-                report(e);
+                report(e, 'user listener');
             }
         });
         return id;
@@ -2181,6 +2590,22 @@ function createKit(build, css, options) {
         return String(value).padStart(2, '0');
     }
 
+    // The moment a value names, or null when it names none: a Date, an ISO date string, or a number of milliseconds
+    // since 1970. null, undefined, '' and anything else (a boolean, an object) are no moment, so a "never" from the
+    // server reads as nothing rather than as 1 January 1970, which is what new Date(null) is.
+    function moment(value) {
+        if (value instanceof Date || Object.prototype.toString.call(value) === '[object Date]') {
+            return isNaN(value.getTime()) ? null : value;
+        }
+
+        if ((typeof value !== 'string' || value.trim() === '') && (typeof value !== 'number' || !isFinite(value))) {
+            return null;
+        }
+
+        const date = new Date(value);
+        return isNaN(date.getTime()) ? null : date;
+    }
+
     kit.format = {
         ticksPerSecond: TICKS_PER_SECOND,
         // 1:02:03, or 2:03 under an hour; precise adds tenths (1:02:03.4).
@@ -2236,18 +2661,36 @@ function createKit(build, css, options) {
 
             return (unit === 0 ? value : value.toFixed(value < 10 ? 1 : 0)) + ' ' + units[unit];
         },
+        // A count with its noun, "1 movie", "3 movies", "2,345 movies": the number in the browser's locale, the noun
+        // `one` for exactly 1, else `many` (one + 's' when left out). A value that is no number counts as 0.
+        count: function (n, one, many) {
+            const number = Number(n) || 0;
+            return number.toLocaleString() + ' ' + (number === 1 ? one : (many || one + 's'));
+        },
+        // How long something took, from milliseconds: "850 ms" under a second, else seconds with one decimal,
+        // "1.8 s". '' for a value that is no number.
+        duration: function (ms) {
+            if (typeof ms !== 'number' || !isFinite(ms)) {
+                return '';
+            }
+
+            return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s';
+        },
+        // The date, and the date with the time, in the browser's locale (opts: Intl.DateTimeFormat's). '' when the value
+        // names no moment: null, undefined, '' or text that is no date, so callers can write `date(x) || 'never'`.
         date: function (value, opts) {
-            const date = value instanceof Date ? value : new Date(value);
-            return isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, opts);
+            const date = moment(value);
+            return date ? date.toLocaleDateString(undefined, opts) : '';
         },
         dateTime: function (value, opts) {
-            const date = value instanceof Date ? value : new Date(value);
-            return isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, opts);
+            const date = moment(value);
+            return date ? date.toLocaleString(undefined, opts) : '';
         },
         // How long ago a moment was, in words: "just now", "5 minutes ago", "3 hours ago", "2 days ago", then the date.
+        // '' when the value names no moment, as date and dateTime.
         ago: function (value) {
-            const date = value instanceof Date ? value : new Date(value);
-            if (isNaN(date.getTime())) {
+            const date = moment(value);
+            if (!date) {
                 return '';
             }
 
@@ -2270,14 +2713,30 @@ function createKit(build, css, options) {
             }
 
             return 'just now';
-        },
-        // A rating on a five-star scale with half stars: counts for rendering plus a text label.
-        stars: function (value, max) {
-            const scale = max || 5;
-            const rating = Math.max(0, Math.min(scale, Math.round(Number(value || 0) * 2) / 2));
-            const full = Math.floor(rating);
-            const half = rating - full === 0.5 ? 1 : 0;
-            return { value: rating, full: full, half: half, empty: scale - full - half, label: rating + ' out of ' + scale };
+        }
+    };
+
+    // ---------------------------------------------------------------------- labels
+    // Words for the codes the kit's own server side writes, so no page shows an admin a raw code.
+
+    // What a snapshot was taken before, by its Operation (the kit's SnapshotOperations): "an import", "a restore".
+    const SNAPSHOT_OPERATIONS = Object.freeze({
+        restore: 'a restore',
+        'import': 'an import',
+        remap: 'a remap by name',
+        'apply-policy': 'applying the rule for deleted users',
+        'user-deleted': 'handling a deleted user',
+        purge: 'a purge',
+        moderate: 'a removal by a moderator',
+        migrate: 'an upgrade',
+        other: 'a change'
+    });
+
+    kit.labels = {
+        // kit.labels.snapshotOperation(code): the operation in words, for "before <operation>"; a code this version
+        // doesn't know, or none, is "a change".
+        snapshotOperation: function (code) {
+            return Object.prototype.hasOwnProperty.call(SNAPSHOT_OPERATIONS, code) ? SNAPSHOT_OPERATIONS[code] : SNAPSHOT_OPERATIONS.other;
         }
     };
 
@@ -2306,6 +2765,7 @@ function createKit(build, css, options) {
                 return false;
             }
         },
+        // The same under its earlier name, which scripts/webchecks still asks by.
         isExperimental: function () {
             return kit.layout.isModern();
         }
@@ -2535,7 +2995,7 @@ function createKit(build, css, options) {
     // arrive (it stops them), keys JE or another plugin handled arrive defaultPrevented and are skipped, and so are key
     // repeats (unless the binding asks for them), keys typed into a field, and keys pressed while one of our dialogs or a jellyfin-web dialog is open. The
     // first binding whose combination matches handles the press (once per keydown) and the event is defaultPrevented, so
-    // the next bubble listener, Bookmarks 1.0's for example, skips it too. Never a capture listener on window or document:
+    // the next bubble listener (another plugin's, for example) skips it too. Never a capture listener on window or document:
     // one added at script load runs before JE's and would act on JE's own keys as well.
 
     const MODIFIERS = ['Shift', 'Meta', 'Ctrl', 'Alt'];
@@ -2810,6 +3270,24 @@ function createKit(build, css, options) {
         return new URLSearchParams(q >= 0 ? hash.substring(q + 1) : '');
     };
 
+    // The route the hash names: its path without '#' (or '#!') and without the query, '/details' for
+    // '#/details?id=<id>&serverId=<id>'.
+    kit.route = {
+        path: routePath,
+        is: function (path) {
+            return routePath() === path;
+        },
+        // Whether an item's details page is the route.
+        isDetails: function () {
+            return routePath() === A.detailsRoute.hash.substring(1);
+        },
+        // The id of the item a details page is for, as the hash writes it (kit.id gives its one spelling); null off
+        // the details route, or when the hash names no item.
+        detailsItemId: function () {
+            return kit.route.isDetails() ? (kit.hashParams().get('id') || null) : null;
+        }
+    };
+
     // ------------------------------------------------------------------- observers
     // One body MutationObserver per plugin, throttled (150 ms, then the next animation frame), running the registered
     // scanners, each in its own try/catch. Scanners run only once ApiClient and the signed-in user exist.
@@ -2827,10 +3305,12 @@ function createKit(build, css, options) {
             try {
                 const result = scanner();
                 if (result && typeof result.then === 'function') {
-                    result.then(null, report);
+                    result.then(null, function (e) {
+                        report(e, 'scanner');
+                    });
                 }
             } catch (e) {
-                report(e);
+                report(e, 'scanner');
             }
         });
     }
@@ -2847,7 +3327,7 @@ function createKit(build, css, options) {
             } else {
                 runScanners();
             }
-        }, 150);
+        }, SCAN_THROTTLE_MS);
     }
 
     kit.observe = function (scanner) {
@@ -2865,7 +3345,7 @@ function createKit(build, css, options) {
                 try {
                     listener(event.target, event.detail, event.type);
                 } catch (e) {
-                    report(e);
+                    report(e, 'view listener');
                 }
             });
         });
@@ -2881,7 +3361,7 @@ function createKit(build, css, options) {
             try {
                 listener(window.location, kind);
             } catch (e) {
-                report(e);
+                report(e, 'navigation listener');
             }
         });
     }
@@ -2934,7 +3414,7 @@ function createKit(build, css, options) {
     // inline top and left, clamped by jellyfin-web before the row was there, are clamped again.
     //
     // The entry's click is left alone: the sheet stores its data-id and closes itself (the item menu's promise rejects
-    // on the unknown command and every 10.11.5 caller swallows it; the bulk menu's callback ignores it and keeps the
+    // on the unknown command and jellyfin-web's callers swallow it; the bulk menu's callback ignores it and keeps the
     // selection). onSelect(ctx) runs after the sheet's close event, which follows its history.back(), or after 1.5 s, so
     // a dialog it opens never races that back(); open it with kit.nativeDialog. It runs once a sheet: the
     // first click on one of our rows is the choice, and a second one while the sheet closes does nothing.
@@ -3388,6 +3868,10 @@ function createKit(build, css, options) {
         // The session of this browser, used to seek and to start playback through the Sessions API.
         sessionId: async function () {
             const c = client();
+            if (!c) {
+                throw new KitApiError(0, 'You are not signed in.');
+            }
+
             if (playback.session && playback.session.deviceId === c.deviceId() && Date.now() - playback.session.at < SESSION_TTL_MS) {
                 return playback.session.id;
             }
@@ -3437,7 +3921,7 @@ function createKit(build, css, options) {
             });
         },
         // jellyfin-web sometimes drops a play command that arrives right after a video ended, so the command is sent
-        // again if playback doesn't start (Bookmarks 1.0).
+        // again if playback doesn't start.
         playItem: async function (itemId, opts) {
             opts = opts || {};
             const query = { playCommand: 'PlayNow', itemIds: itemId, startPositionTicks: opts.startTicks || 0 };
@@ -3450,8 +3934,8 @@ function createKit(build, css, options) {
             }
 
             const sessionId = await kit.playback.sessionId();
-            for (let attempt = 0; attempt < 2; attempt++) {
-                const started = kit.playback.waitForPlayback(itemId, opts.timeoutMs || 8000);
+            for (let attempt = 0; attempt < PLAY_ATTEMPTS; attempt++) {
+                const started = kit.playback.waitForPlayback(itemId, opts.timeoutMs || PLAY_START_MS);
                 await kit.api('POST', 'Sessions/' + sessionId + '/Playing', { query: query });
                 if (await started) {
                     return;
@@ -3979,7 +4463,7 @@ function createKit(build, css, options) {
             root.append(body);
         }
 
-        body.replaceChildren();
+        clearNode(body);
         const generation = {};
         pages.generations.set(root, generation);
         const context = {
@@ -3997,6 +4481,18 @@ function createKit(build, css, options) {
             // isCurrent() stays true. So a page's own repeating work (a poll) asks this and stops when it is false.
             isShown: function () {
                 return context.isCurrent() && rootShown(root);
+            },
+            // Renders the page again from the start, as a new show would: the body emptied, the render count raised,
+            // the server asked again whether the page is on, and render() called with the hash parameters as they are
+            // now and a new context (this one stops being current). For a Retry button after a failed load. Does
+            // nothing, and answers false, once this context is no longer the current one.
+            reload: function () {
+                if (!context.isCurrent()) {
+                    return false;
+                }
+
+                renderPage(root, 'reload');
+                return true;
             }
         };
         kit.user.ready().then(function () {
@@ -4281,7 +4777,7 @@ function createKit(build, css, options) {
         link.setAttribute('tabindex', '-1');
         const icon = link.querySelector(A.appUserMenu.icon);
         if (icon) {
-            icon.replaceChildren(h('span', { class: classes(N.icon, page.icon), 'aria-hidden': 'true' }));
+            clearNode(icon).append(h('span', { class: classes(N.icon, page.icon), 'aria-hidden': 'true' }));
         }
 
         const text = link.querySelector(A.appUserMenu.text);
@@ -4388,10 +4884,11 @@ function createKit(build, css, options) {
     kit.pages = {
         // { key, title, icon, idSuffix, order, render(body, params, context) }: key, title and icon as the server's
         // KitPage. render is called on every show with the page's emptied body element, the hash parameters and
-        // { key, title, host, reason, render, params, isCurrent(), isShown() }; it may return a promise. isCurrent() is
-        // false once the page was rendered again or its root left the document; isShown() also while its view is hidden
-        // (Plugin Pages' host, left for another page). A page the server's head fragment doesn't list is ignored (returns
-        // false).
+        // { key, title, host, reason, render, params, isCurrent(), isShown(), reload() }; it may return a promise.
+        // render is the number of this render, not a function: context.reload() is what renders the page again (a Retry
+        // button). isCurrent() is false once the page was rendered again or its root left the document; isShown() also
+        // while its view is hidden (Plugin Pages' host, left for another page). A page the server's head fragment doesn't
+        // list is ignored (returns false).
         register: function (definition) {
             const d = definition || {};
             const problems = [];
@@ -4444,6 +4941,11 @@ function createKit(build, css, options) {
         },
         // The page's link for the chosen host, with extra hash parameters.
         href: pageHref,
+        // The same link with this web client's address before it: a link to copy or to send, which opens the page from
+        // anywhere.
+        absoluteHref: function (key, extra) {
+            return String(window.location.href).split('#')[0] + pageHref(key, extra);
+        },
         // The shown page's hash parameters changed in place, without a render (above): pushed, or replaced with
         // { replace: true }. False when the page isn't shown or nothing would change.
         setParams: setPageParams,
@@ -4467,7 +4969,6 @@ function createKit(build, css, options) {
         enabled: function (key) {
             return kit.pages.announced(key) && !isTurnedOff(key);
         },
-        params: pageParams,
         state: function () {
             return {
                 keys: pages.list.map(function (page) {
@@ -4495,16 +4996,7 @@ function createKit(build, css, options) {
 
     // ----------------------------------------------------------------------- start
 
-    const clientHooks = [];
     let started = false;
-
-    kit.onClient = function (hook) {
-        clientHooks.push(hook);
-        const c = client();
-        if (started && c && timing.client !== null) {
-            hook(c);
-        }
-    };
 
     kit.configure = function (values) {
         Object.keys(values || {}).forEach(function (key) {
@@ -4528,13 +5020,6 @@ function createKit(build, css, options) {
     function onClient(c) {
         timing.client = now();
         hookPlaybackReports(c);
-        clientHooks.forEach(function (hook) {
-            try {
-                hook(c);
-            } catch (e) {
-                report(e);
-            }
-        });
 
         // The user follows 171-213 ms later; poll for it at the same rate for a while, then rely on viewshow.
         const userDeadline = now() + USER_POLL_LIMIT_MS;
@@ -4568,7 +5053,7 @@ function createKit(build, css, options) {
                 kit.health.note('apiClient', 'window.ApiClient did not appear within 30 s; the ' + build.plugin + ' web UI is waiting for it');
             }
 
-            setTimeout(tick, warned ? 1000 : CLIENT_POLL_MS);
+            setTimeout(tick, warned ? CLIENT_SLOW_POLL_MS : CLIENT_POLL_MS);
         };
         setTimeout(tick, 0);
     }
@@ -4580,6 +5065,8 @@ function createKit(build, css, options) {
 
         started = true;
         const begin = function () {
+            // Which script this is, for whoever is asked "what is loaded in the browser?".
+            log('debug', ['web client ' + build.version + ', kit ' + build.kit + (build.jellyfin ? ', built for Jellyfin ' + build.jellyfin : '')]);
             injectStyles();
             toastContainer();
             new MutationObserver(scheduleScan).observe(document.body, { childList: true, subtree: true });

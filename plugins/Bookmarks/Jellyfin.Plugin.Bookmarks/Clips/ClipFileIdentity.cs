@@ -4,7 +4,7 @@ using System.Linq;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// What tells one clip file from another at the same path (since 1.2.0): the file's id on its volume (NTFS's
+/// What tells one clip file from another at the same path: the file's id on its volume (NTFS's
 /// and ReFS's file id with the volume's serial number, which a rename within a folder keeps), its size and its last write
 /// time. The rename journal records it before the move, so the recovery after a crash takes a file for the renamed clip only
 /// when it is that file (<see cref="ClipRenameJournal"/>).

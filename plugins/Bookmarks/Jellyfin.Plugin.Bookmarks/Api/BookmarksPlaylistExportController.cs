@@ -16,7 +16,7 @@ using JellyfinUser = Jellyfin.Database.Implementations.Entities.User;
 namespace Jellyfin.Plugin.Bookmarks.Api;
 
 /// <summary>
-/// A playlist exported to the clip folder (since 1.5.0 / 2.3.0): its videos joined end to end, in playlist order, into one
+/// A playlist exported to the clip folder: its videos joined end to end, in playlist order, into one
 /// MP4 made with the clip settings. The same permission as clips (clips enabled, the user allowed to download media); only
 /// playlists the caller may open, and only their videos the caller may see. The caller's own exports only; another user's
 /// export id is the same as one that doesn't exist.
@@ -49,7 +49,7 @@ public class BookmarksPlaylistExportController : ControllerBase
     }
 
     /// <summary>
-    /// Works out what exporting a playlist to the clip folder would make (since 1.5.0 / 2.3.0): its videos joined end to
+    /// Works out what exporting a playlist to the clip folder would make: its videos joined end to
     /// end, in playlist order, into one MP4 with the clip settings; the entries left out and why, the length, picture size
     /// and frame rate, the estimated size and time, and the file name.
     /// </summary>
@@ -77,7 +77,7 @@ public class BookmarksPlaylistExportController : ControllerBase
     }
 
     /// <summary>
-    /// Starts exporting a playlist to the clip folder (since 1.5.0 / 2.3.0). The same permission as clips; the export is
+    /// Starts exporting a playlist to the clip folder. The same permission as clips; the export is
     /// made in the background, one at a time, and followed with <c>GET /Bookmarks/Exports/{exportId}</c>.
     /// </summary>
     /// <param name="playlistId">The playlist.</param>
@@ -107,7 +107,7 @@ public class BookmarksPlaylistExportController : ControllerBase
     }
 
     /// <summary>
-    /// Lists the caller's playlist exports since the server started, newest first (since 1.5.0 / 2.3.0).
+    /// Lists the caller's playlist exports since the server started, newest first.
     /// </summary>
     /// <response code="200">The list.</response>
     /// <returns>The _exports.</returns>
@@ -119,7 +119,7 @@ public class BookmarksPlaylistExportController : ControllerBase
     }
 
     /// <summary>
-    /// Gets one of the caller's playlist exports (since 1.5.0 / 2.3.0).
+    /// Gets one of the caller's playlist exports.
     /// </summary>
     /// <param name="exportId">The export's id.</param>
     /// <response code="200">Found.</response>
@@ -134,8 +134,7 @@ public class BookmarksPlaylistExportController : ControllerBase
     }
 
     /// <summary>
-    /// Cancels one of the caller's playlist exports that waits or is being made; its unfinished file is deleted (since
-    /// 1.5.0 / 2.3.0).
+    /// Cancels one of the caller's playlist exports that waits or is being made; its unfinished file is deleted.
     /// </summary>
     /// <param name="exportId">The export's id.</param>
     /// <response code="200">The export as it is now (one being made reports Cancelled a moment later).</response>

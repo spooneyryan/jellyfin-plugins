@@ -9,7 +9,7 @@ namespace Jellyfin.Plugin.Kit.Hosting;
 /// Logging for code in <c>RegisterServices</c>, before the server has a service provider.
 /// </summary>
 /// <remarks>
-/// Jellyfin 10.11.5 registers <c>ILoggerFactory</c> only after the plugins' <c>RegisterServices</c> ran
+/// Jellyfin (10.11.5 and 12.4) registers <c>ILoggerFactory</c> only after the plugins' <c>RegisterServices</c> ran
 /// (<c>Jellyfin.Server/Program.cs</c>: <c>ConfigureServices(appHost.Init)</c> precedes <c>UseSerilog()</c>), and
 /// <c>IApplicationHost</c> exposes no logger. Every Jellyfin log line goes through Serilog's static <c>Log.Logger</c>
 /// (Program.cs: <c>new SerilogLoggerFactory()</c>), so this writes there by reflection, with the kit's logger category as

@@ -34,7 +34,7 @@ internal enum UnknownYearPolicy
 }
 
 /// <summary>
-/// The grouper's options (the extra signals come later): the mode, the
+/// The grouper's options: the mode, the
 /// unknown-year policy and the title rules.
 /// </summary>
 internal sealed record GroupingOptions

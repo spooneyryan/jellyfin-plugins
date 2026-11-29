@@ -46,6 +46,31 @@ public sealed class JsonStoreImportTests : IDisposable
     }
 
     [Fact]
+    public async Task WithoutAFolder_TheImportsSnapshot_GoesToTheStoresOwnSnapshotFolder()
+    {
+        var elsewhere = _data.Combine("elsewhere");
+        var store = new JsonDocumentStore<FxNotesDocument>(_data.Combine("own-folder.json"), FxNotesDocument.CurrentVersion, FxNotesDocument.CreateEmpty, FxNotesDocument.Migrations, _logger, timeProvider: _clock, snapshotDirectory: elsewhere);
+        _stores.Add(store);
+        await store.UpdateAsync(d => d.Add(Note(1, Alex)), Ct);
+
+        var report = await JsonStoreImport.RunAsync(
+            store,
+            Envelope(Note(2, Alex)),
+            ImportRequest.Parse(null, false, null),
+            new FxNotesImportAdapter(),
+            TestKit.Options,
+            new Dictionary<Guid, string> { [Alex] = "alex" },
+            new HashSet<Guid>(),
+            _logger,
+            Ct);
+
+        Assert.False(report.DryRun);
+        Assert.Equal(2, store.Current.Notes.Count);
+        Assert.True(File.Exists(Path.Combine(elsewhere, SnapshotOperations.Folder, report.SafetySnapshot!)));
+        Assert.False(Directory.Exists(Snapshots));
+    }
+
+    [Fact]
     public async Task ADryRun_IsTheDefault_AndWritesNothing()
     {
         var store = await StoreWithAsync("target.json", Note(1, Alex), Note(2, Alex));

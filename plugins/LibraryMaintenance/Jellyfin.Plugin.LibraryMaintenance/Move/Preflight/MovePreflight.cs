@@ -21,10 +21,11 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Move.Preflight;
 /// Duplicates checks it), a file something has open (<c>move.in-use</c>, <see cref="FileLockProbe"/>), an item
 /// or version partner another operation holds (<c>move.item-busy</c>, <see cref="LibraryOperationGate"/>), a running scan
 /// (the warning <c>move.scan-running</c>), and whether the destination can be written (<c>move.not-writable</c>). At plan
-/// time that is an access check that writes nothing (<see cref="IFolderWriteAccess"/>): the earlier dot-named probe file
-/// changed its non-dot parent folder, whose watcher event started a <c>FileRefresher</c>. The probe
-/// file stays for job start, inside step 3a's suppression scope (<c>DestinationWriteCheck.ProbeFile</c>); the plan-only
-/// build (<c>MOVE_PREVIEW_ONLY</c>) leaves it and its writer out.
+/// time that is an access check that writes nothing (<see cref="IFolderWriteAccess"/>), since a file written next to the
+/// destination would change its folder and start a library refresh. A probe file
+/// (<c>DestinationWriteCheck.ProbeFile</c>) is for the move job only, while it has the library watcher's events for the
+/// destination suppressed; the plan-only build (<c>MOVE_PREVIEW_ONLY</c>) leaves it and its writer out, and no build of
+/// this plugin reaches it yet.
 /// </summary>
 internal sealed class MovePreflight
 {
@@ -112,9 +113,12 @@ internal sealed class MovePreflight
     /// </summary>
     /// <param name="unit">The planned unit.</param>
     /// <param name="writeCheck">How the destination is checked: <see cref="DestinationWriteCheck.Access"/> at plan time;
-    /// <c>DestinationWriteCheck.ProbeFile</c> only inside step 3a's suppression scope (never in the plan-only build).</param>
-    /// <param name="probeId">Names the probe file (the job id); unused by the access check.</param>
-    /// <param name="exceptOperationId">A job whose own busy entries don't count (a job re-checking itself), or null.</param>
+    /// <c>DestinationWriteCheck.ProbeFile</c> only for the move job, while the watcher's events for the destination are
+    /// suppressed (never in the plan-only build).</param>
+    /// <param name="probeId">Names the probe file (the job id); unused by the access check. Plans pass a fixed name: only
+    /// the move job, not built yet, will pass its id.</param>
+    /// <param name="exceptOperationId">A job whose own busy entries don't count (a job re-checking itself), or null.
+    /// Plans pass null: only the move job, not built yet, will pass its id.</param>
     /// <param name="cancellationToken">Cancels the lock probe's waits.</param>
     /// <returns>A task.</returns>
     public async Task CheckAsync(MoveUnit unit, DestinationWriteCheck writeCheck, string probeId, string? exceptOperationId, CancellationToken cancellationToken)
@@ -191,8 +195,8 @@ internal sealed class MovePreflight
     }
 
 #if !MOVE_PREVIEW_ONLY
-    // Makes and deletes the probe file in a folder: job start only, inside step 3a's suppression scope. The move job's seam; not in
-    // the plan-only build.
+    // Makes and deletes the probe file in a folder: for the move job only, while the watcher's events for the destination
+    // are suppressed. Not in the plan-only build.
     private static bool CanWriteProbeFile(string folder, string probeId)
     {
         try

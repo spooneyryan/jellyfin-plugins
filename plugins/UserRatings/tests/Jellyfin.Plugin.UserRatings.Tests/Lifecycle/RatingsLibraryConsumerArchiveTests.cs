@@ -48,7 +48,8 @@ public sealed partial class RatingsLibraryConsumerTests
         Assert.Equal((onHeat.Id.ToString(), (Guid?)_alice.Id, heat.Id), (line.Id, line.UserId, line.Identity.ItemId));
         Assert.Equal(detached, ArchivedRating.FromArchive(line)! with { Identity = detached.Identity });
         Assert.Equal((detached.Identity.Path, detached.Identity.Kind), (line.Identity.Path, line.Identity.Kind));
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"Rating {onHeat.Id} archived", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains($"Rating {onHeat.Id} archived", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"1 ratings archived, detached longer than {_consumer.DetachedRetentionDays} days: {onHeat.Id}", StringComparison.Ordinal));
 
         // Heat back in its library under another folder (another id, the same TMDb id): the Reattach step puts the rating back.
         var back = AddMovie("Heat (1995) [1080p]", _movies, "949");
@@ -59,7 +60,7 @@ public sealed partial class RatingsLibraryConsumerTests
         Assert.Equal((back.Id, true), (after.ItemId, after.IsAttached));
         AssertMemberFieldsKept(onHeat, after);
         Assert.Empty(_detached.ArchiveOf(_consumer).Read().Records);
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"Rating {onHeat.Id} moved from item {heat.Id} to item {back.Id}", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains($"Rating {onHeat.Id} moved from item {heat.Id} to item {back.Id}", StringComparison.Ordinal));
     }
 
     [Fact]

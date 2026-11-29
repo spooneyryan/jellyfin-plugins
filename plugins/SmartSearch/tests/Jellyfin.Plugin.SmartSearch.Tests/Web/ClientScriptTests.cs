@@ -36,7 +36,7 @@ public sealed class ClientScriptTests
         var assembly = typeof(Plugin).Assembly;
 
         Assert.Equal(
-            ["Web.js.00-strings.js", "Web.js.10-selectors.js", "Web.js.20-api.js", "Web.js.30-model.js", "Web.js.35-tree.js", "Web.js.40-builder.js", "Web.js.42-advanced.js", "Web.js.50-results.js", "Web.js.60-saved.js", "Web.js.65-collections.js", "Web.js.70-entrypoints.js", "Web.js.85-collectionnote.js", "Web.js.90-main.js"],
+            ["Web.js.00-strings.js", "Web.js.10-selectors.js", "Web.js.20-api.js", "Web.js.30-model.js", "Web.js.35-tree.js", "Web.js.40-builder.js", "Web.js.42-advanced.js", "Web.js.50-results.js", "Web.js.60-saved.js", "Web.js.62-saved-tab.js", "Web.js.65-collections.js", "Web.js.66-collection-editor.js", "Web.js.70-entrypoints.js", "Web.js.85-collectionnote.js", "Web.js.90-main.js"],
             EmbeddedScript.ResourceNames(assembly, EmbeddedScript.ScriptFolder, ".js"));
         Assert.Equal(["Web.css.smartsearch.css"], EmbeddedScript.ResourceNames(assembly, EmbeddedScript.CssFolder, ".css"));
         Assert.Equal(

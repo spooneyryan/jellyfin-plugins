@@ -15,8 +15,8 @@ using Xunit;
 namespace Jellyfin.Plugin.SmartSearch.Tests.AutoCollections;
 
 /// <summary>
-/// The watch-state trigger: only the evaluation user's changes run their auto-collections, after the quiet period, not
-/// the progress saved while playing, not during a scan; the handler is registered only while some auto-collection needs
+/// The watch-state trigger: only the evaluation user's changes run their dynamic collections, after the quiet period, not
+/// the progress saved while playing, not during a scan; the handler is registered only while some dynamic collection needs
 /// it and the setting is on.
 /// </summary>
 public sealed class UserDataTriggerTests : IDisposable

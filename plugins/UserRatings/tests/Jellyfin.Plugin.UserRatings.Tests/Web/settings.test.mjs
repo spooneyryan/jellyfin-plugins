@@ -39,7 +39,8 @@ test.afterEach(() => {
     }
 });
 
-// Every setting in the tab's order, with its default (Configuration/PluginConfiguration.cs).
+// Every setting the server answers with, in the tab's order, with its default (Configuration/PluginConfiguration.cs): the
+// tab shows all but the RESERVED ones (SettingField.Reserved), which the server still reads and saves.
 const DEFAULTS = {
     EnableRatings: true, EnableReviews: true, WhoCanRate: 'AllUsers', RaterUserIds: [],
     RateableItemTypes: ['Movie', 'Series', 'Season', 'Episode', 'Video', 'MusicVideo', 'MusicAlbum', 'Book', 'AudioBook'],
@@ -52,7 +53,8 @@ const DEFAULTS = {
     ShowOnPosters: false, PosterBadgeContent: 'Average', PosterBadgePosition: 'top-start', EnableTopRatedPage: true, RegisterPluginPages: true,
     PageHostMode: 'FallbackOnly', ShowFallbackNav: true, MirrorToUserData: false
 };
-const ORDER = Object.keys(DEFAULTS);
+const RESERVED = ['ShowOnPosters', 'PosterBadgeContent', 'PosterBadgePosition', 'EnableTopRatedPage', 'RegisterPluginPages', 'PageHostMode', 'ShowFallbackNav', 'MirrorToUserData'];
+const ORDER = Object.keys(DEFAULTS).filter((f) => !RESERVED.includes(f));
 const KINDS = ['Movie', 'Series', 'Season', 'Episode', 'Video', 'MusicVideo', 'Trailer', 'MusicAlbum', 'Audio', 'Book', 'AudioBook', 'BoxSet'];
 const RESTART = ['EnableTopRatedPage', 'RegisterPluginPages', 'PageHostMode'];
 const ALICE = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
@@ -64,7 +66,7 @@ const USERS = [
     { Id: BOB, Name: '<img src=x onerror=alert(1)>', Missing: false },
     { Id: SARA, Name: 'שרה‮ evil', Missing: false }
 ];
-const LABELS = { EnableReviews: 'Reviews', EnableTopRatedPage: 'Top Rated page', ShowHistogram: 'Ratings histogram', ReviewsPageSize: 'Reviews per page', ShowDetailButton: 'Rate button', WhoCanRate: 'Who can rate and review', RaterUserIds: 'Users who can rate' };
+const LABELS = { EnableReviews: 'Reviews', ShowHistogram: 'Ratings histogram', ReviewsPageSize: 'Reviews per page', ShowDetailButton: 'Rate button', WhoCanRate: 'Who can rate and review', RaterUserIds: 'Users who can rate' };
 const CHANGED = 'The settings were saved since you opened them (by someone else, or in another window): Ratings histogram. Reload them, then make your change again. Nothing was saved.';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -96,7 +98,7 @@ function settingsServer(page, opts) {
 
         return {
             Settings: clone(server.settings), Defaults: clone(DEFAULTS), Version: server.versionText(), Users: clone(server.users),
-            ItemKinds: KINDS.slice(), RestartFields: RESTART.slice(), Problems: server.problems.slice()
+            ItemKinds: KINDS.slice(), RestartFields: (opts.restart || RESTART).slice(), Problems: server.problems.slice()
         };
     }, () => server.readStatus || 200);
     let answer = null;
@@ -118,7 +120,7 @@ function settingsServer(page, opts) {
         }
 
         const body = clone(e.body);
-        const changes = Object.keys(body).map((f) => ({ Field: f, Label: LABELS[f] || f, From: valueText(server.settings[f]), To: valueText(body[f]), RestartNeeded: RESTART.includes(f) }));
+        const changes = Object.keys(body).map((f) => ({ Field: f, Label: LABELS[f] || f, From: valueText(server.settings[f]), To: valueText(body[f]), RestartNeeded: (opts.restart || RESTART).includes(f) }));
         const dry = e.query.dryRun !== 'false';
         if (dry) {
             server.dryRuns.push(body);
@@ -202,9 +204,14 @@ test('importing adds nothing and sends nothing; mount builds the tab, and the fi
     assert.equal(typeof t.mounted.refresh, 'function');
     assert.ok(t.page.document.getElementById('jfur-admin-styles'), 'the admin styles');
     assert.equal(calls(t.page, 'GET').length, 1);
-    assert.deepEqual(plain(t.all('.jfur-set-group-title').map((h) => h.textContent)), ['Ratings and reviews', 'Reviewers', 'Details page', 'Web client', 'Data and retention', 'Jellyfin Enhanced', 'Coming later']);
+    assert.deepEqual(plain(t.all('.jfur-set-group-title').map((h) => h.textContent)), ['Ratings and reviews', 'Reviewers', 'Details page', 'Web client', 'Data and retention', 'Jellyfin Enhanced']);
     assert.deepEqual(plain(t.all('.jfur-set-row').map((r) => r.getAttribute('data-jfur-field'))), ORDER);
-    assert.equal(ORDER.length, 32);
+    assert.equal(ORDER.length, 24);
+    // The reserved settings the server answers with aren't shown.
+    for (const field of RESERVED) {
+        assert.ok(t.row(field) === null, field);
+    }
+    assert.ok(!t.view.textContent.includes('Coming later'));
     assert.equal(shown(t.q('.jfur-set-save')), true);
     assert.equal(t.q('.jfur-set-undo').disabled, true, 'nothing to undo');
     // Not one select: each choice is a button the TV layout's D-pad reaches, OK changes it.
@@ -215,8 +222,8 @@ test('importing adds nothing and sends nothing; mount builds the tab, and the fi
     assert.equal(t.page.errors.length, 0);
 });
 
-test('each setting has its label, its help and its default, as text; a switch, a group of choices, a number with its unit; the restart settings say so; 1.1\'s note; Mirror can\'t be turned on', { skip }, async () => {
-    const t = await open();
+test('each setting has its label, its help and its default, as text; a switch, a group of choices, a number with its unit; a setting the server says needs a restart says so', { skip }, async () => {
+    const t = await open({ restart: ['ReviewsPageSize'] });
     const ratings = control(t, 'EnableRatings');
     assert.equal(ratings.tagName, 'BUTTON');
     assert.equal(ratings.getAttribute('role'), 'switch');
@@ -255,19 +262,8 @@ test('each setting has its label, its help and its default, as text; a switch, a
         ['checkbox', 'Audiobooks', 'true'], ['checkbox', 'Collections', 'false']]);
     assert.ok(help(t, 'RateableItemTypes').endsWith(' Default: Movies, Series, Seasons, Episodes, Videos, Music videos, Albums, Books, Audiobooks.'));
     assert.ok(help(t, 'RaterUserIds').endsWith(' Default: nobody chosen.'));
-    for (const field of RESTART) {
-        assert.ok(help(t, field).endsWith(' Takes effect after a restart.'), field);
-    }
-
-    assert.ok(!help(t, 'ShowFallbackNav').includes('restart'));
-    assert.equal(text(t.q('[data-jfur-group="later"] .jfur-set-group-note')), 'Kept for features still to come: rating badges on posters, the Top Rated page, and the copy into Jellyfin\'s own ratings. They change nothing yet.');
-    assert.ok(t.q('[data-jfur-group="je"] .jfur-set-group-note') === null, 'the banner setting works: no "later" note');
-    const mirror = control(t, 'MirrorToUserData');
-    assert.equal(mirror.disabled, true);
-    assert.equal(mirror.getAttribute('aria-checked'), 'false');
-    assert.ok(help(t, 'MirrorToUserData').includes('so this waits until that is checked. This can\'t be turned on yet. Default: Off.'));
-    mirror.click();
-    assert.equal(mirror.getAttribute('aria-checked'), 'false', 'it stays off');
+    assert.equal(help(t, 'ReviewsPageSize'), 'From 5 to 50. Default: 20. Takes effect after a restart.');
+    assert.ok(!help(t, 'ShowHistogram').includes('restart'));
     assert.equal(t.page.errors.length, 0);
 });
 
@@ -275,7 +271,7 @@ test('every value from the server is text and every user name isolated: markup i
     const t = await open({
         settings: { WhoCanRate: 'SelectedUsers', RaterUserIds: [ALICE, GONE] },
         users: USERS.concat([{ Id: GONE, Name: '', Missing: true }]),
-        problems: ['PosterBadgePosition is "<b>middle</b>", which isn\'t one of its values: top-start is used instead.']
+        problems: ['ShowDetailButton is "<b>middle</b>", which isn\'t one of its values: Auto is used instead.']
     });
     const users = control(t, 'RaterUserIds').querySelectorAll('button');
     assert.deepEqual(plain(users.map((b) => [b.textContent, b.getAttribute('aria-checked')])), [
@@ -284,7 +280,7 @@ test('every value from the server is text and every user name isolated: markup i
     const names = users.map((b) => b.querySelector('.jfur-set-check-text'));
     assert.deepEqual(plain(names.slice(0, 3).map((n) => [n.className.includes('jfur-isolate'), n.getAttribute('dir')])), [[true, 'auto'], [true, 'auto'], [true, 'auto']]);
     assert.equal(shown(t.row('RaterUserIds')), true, 'shown for "Only the users chosen below"');
-    assert.equal(text(t.q('.jfur-set-problem-list li')), 'PosterBadgePosition is "<b>middle</b>", which isn\'t one of its values: top-start is used instead.');
+    assert.equal(text(t.q('.jfur-set-problem-list li')), 'ShowDetailButton is "<b>middle</b>", which isn\'t one of its values: Auto is used instead.');
     assert.ok(t.q('.jfur-set-problem-list b') === null);
     assert.equal(error(t, 'RaterUserIds'), null, 'Alice is a user of the server');
     assert.equal(t.page.errors.length, 0);
@@ -484,13 +480,13 @@ test('the dialog in the tab\'s words: its labels, the choices\' names, the users
 });
 
 test('a setting that needs a restart: the dry run says so, and once saved a notice names it', { skip }, async () => {
-    const t = await open({ consequences: (body) => (body.EnableTopRatedPage === false ? ['Takes effect after the server restarts: Top Rated page.'] : []) });
-    control(t, 'EnableTopRatedPage').click();
+    const t = await open({ restart: ['ShowHistogram'], consequences: (body) => (body.ShowHistogram === false ? ['Takes effect after the server restarts: Ratings histogram.'] : []) });
+    control(t, 'ShowHistogram').click();
     await save(t);
-    assert.equal(text(t.q('.jfur-panel .jfur-set-consequences li')), 'Takes effect after the server restarts: Top Rated page.');
+    assert.equal(text(t.q('.jfur-panel .jfur-set-consequences li')), 'Takes effect after the server restarts: Ratings histogram.');
     t.q('.jfur-panel .jfur-set-confirm').click();
     await t.page.advance(10);
-    assert.equal(text(t.q('.jfur-set-message .jfur-notice-text')), 'Restart the server for these to take effect: Top Rated page.');
+    assert.equal(text(t.q('.jfur-set-message .jfur-notice-text')), 'Restart the server for these to take effect: Ratings histogram.');
     assert.equal(t.q('.jfur-set-message .jfur-notice').getAttribute('role'), 'status');
 });
 
@@ -567,19 +563,19 @@ test('a value the server refuses goes under its setting (its code names it), the
 });
 
 test('a saved name this version doesn\'t know: no choice checked, a note says so, and it is sent only when a choice is made; a name in another case is the same name', { skip }, async () => {
-    const t = await open({ settings: { PosterBadgePosition: 'middle', WhoCanRate: 'selectedusers', RaterUserIds: [BOB] } });
-    assert.deepEqual(plain(control(t, 'PosterBadgePosition').querySelectorAll('button').map((b) => b.getAttribute('aria-checked'))), ['false', 'false', 'false', 'false']);
-    assert.equal(text(t.row('PosterBadgePosition').querySelector('.jfur-set-note')), 'Saved as "middle", which this version doesn\'t know; it stays until you choose.');
+    const t = await open({ settings: { ShowDetailButton: 'middle', WhoCanRate: 'selectedusers', RaterUserIds: [BOB] } });
+    assert.deepEqual(plain(control(t, 'ShowDetailButton').querySelectorAll('button').map((b) => b.getAttribute('aria-checked'))), ['false', 'false', 'false']);
+    assert.equal(text(t.row('ShowDetailButton').querySelector('.jfur-set-note')), 'Saved as "middle", which this version doesn\'t know; it stays until you choose.');
     assert.equal(choice(t, 'WhoCanRate', 'SelectedUsers').getAttribute('aria-checked'), 'true');
     assert.equal(shown(t.row('RaterUserIds')), true);
     assert.equal(shown(t.row('WhoCanRate').querySelector('.jfur-set-note')), false);
-    control(t, 'ShowOnPosters').click();
+    control(t, 'ShowHistogram').click();
     await save(t);
-    assert.deepEqual(plain(calls(t.page, 'POST')[0].body), { ShowOnPosters: true });
-    choice(t, 'PosterBadgePosition', 'bottom-end').click();
-    assert.equal(shown(t.row('PosterBadgePosition').querySelector('.jfur-set-note')), false);
+    assert.deepEqual(plain(calls(t.page, 'POST')[0].body), { ShowHistogram: false });
+    choice(t, 'ShowDetailButton', 'Never').click();
+    assert.equal(shown(t.row('ShowDetailButton').querySelector('.jfur-set-note')), false);
     await save(t);
-    assert.deepEqual(plain(calls(t.page, 'POST')[2].body), { PosterBadgePosition: 'bottom-end' });
+    assert.deepEqual(plain(calls(t.page, 'POST')[2].body), { ShowDetailButton: 'Never' });
 });
 
 test('settings that can\'t be read say why, with Try again; nothing to save until they are read', { skip }, async () => {
@@ -590,7 +586,7 @@ test('settings that can\'t be read say why, with Try again; nothing to save unti
     t.server.readStatus = null;
     t.q('.jfur-set-message button').click();
     await t.page.advance(10);
-    assert.equal(t.all('.jfur-set-row').length, 32);
+    assert.equal(t.all('.jfur-set-row').length, ORDER.length);
     assert.equal(shown(t.q('.jfur-set-save')), true);
     assert.equal(shown(t.q('.jfur-set-message .jfur-notice')), false);
 });

@@ -2,9 +2,9 @@
 
 Library Maintenance helps you tidy up a Jellyfin server by finding the movies you have more than once. It adds a
 Dashboard page for administrators that lists the duplicates across your libraries, shows how much space the extra
-copies take, and lets you compare the copies side by side before you decide which to keep. You can also preview what
-moving a movie, episode or music video to another folder would involve. The plugin only looks: it never deletes,
-moves or changes anything in your libraries.
+copies take, and lets you compare the copies side by side before you decide which to keep. On a Windows server you
+can also preview what moving a movie, episode or music video to another folder would involve. The plugin only looks:
+it never deletes, moves or changes anything in your libraries.
 
 ## Features
 
@@ -21,8 +21,8 @@ moves or changes anything in your libraries.
 - Counts the movies in each library, points out broken version links between copies, and shows the index's numbers
   on a Diagnostics tab.
 - Keeps the list up to date after every library scan, with a **Rebuild** button for when you want it now.
-- Previews moving a movie, episode or music video to another folder or library: the files, the free space, what is
-  kept, such as watch state, collections and playlists, and anything that would stand in the way.
+- Previews moving a movie, episode or music video to another folder or library, on a Windows server: the files, the
+  free space, what is kept, such as watch state, collections and playlists, and anything that would stand in the way.
 - Lets you export your settings to a file and import them again, and shows what a change to the libraries or
   excluded folders does before you save it.
 - Keeps your files safe: nothing is deleted, merged, moved or written.
@@ -50,10 +50,11 @@ copies.
 each detail, and "Differs" marks the details that aren't the same in every copy. **Open** takes you to a copy's page
 in Jellyfin.
 
-**Preview a move.** On a movie, episode or music video, open the "⋮" menu (or **More** on its details page) and pick
-**Move media to new location**. Choose a library and a folder, or type a new folder's name. A loose movie or music
-video file can go in its own folder. The preview shows what would move, how, the free space, how long it would take,
-what is kept and anything in the way. It is a preview only, so there is no Move button.
+**Preview a move.** Previews need a Windows server; on other servers the Move entry doesn't appear. On a movie,
+episode or music video, open the "⋮" menu (or **More** on its details page) and pick **Move media to new location**.
+Choose a library and a folder, or type a new folder's name. A loose movie or music video file can go in its own
+folder. The preview shows what would move, how, the free space, what is kept and anything in the way. It is a preview
+only, so there is no Move button.
 
 **Check the numbers.** The **Diagnostics** tab shows how many movies and entries the index holds, how many it left
 out, and when it was last built. **Refresh** reads them again.
@@ -83,8 +84,8 @@ many movies the list would hold, and you save from there.
 - **Who sees it?** Only administrators. Other users see nothing new. Each administrator sees only the libraries and
   movies their own account can see.
 - **Where is the Move entry?** It shows on the desktop and mobile layouts of a Windows server, not on the TV layout.
-- **Should I use Disable on the Plugins page?** No. To turn parts of the plugin off, use the switches under
-  **Settings -> Web client and Move**.
+- **Should I use Disable on the Plugins page?** Only to turn the whole plugin off. To turn off just its part in the
+  web client, or Move, use the switches under **Settings -> Web client and Move**.
 - **Is a preview completely hands-off?** Almost. To see whether another program is using a file, a preview opens it
   for an instant. Avoid previewing something that is still downloading or being imported.
 - **Do you use Bookmarks?** If it saves its clips inside a movie library, add that clip folder to **Excluded folders**

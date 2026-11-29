@@ -69,7 +69,7 @@ function arRebaseRole(was, mine, now) {
 function arReadRole(ctx, role) {
     return arAdmin.roles().then(function (list) {
         const now = (list || []).filter(function (r) {
-            return arSameId(r.Id, role.Id);
+            return kit.sameId(r.Id, role.Id);
         })[0];
         if (!now) {
             throw new Error('Role ' + role.Name + ' was deleted meanwhile.');
@@ -89,7 +89,7 @@ function arLibraryPicker(ctx, legend, selectedIds) {
     });
     const gone = (selectedIds || []).filter(function (id) {
         return !listed.some(function (library) {
-            return arSameId(library.Id, id);
+            return kit.sameId(library.Id, id);
         });
     });
     const entries = listed.map(function (library) {
@@ -112,7 +112,7 @@ function arLibraryPicker(ctx, legend, selectedIds) {
     }));
     const element = arEl('fieldset', { class: arClass('picker') }, [arEl('legend', { text: legend })].concat(entries.length ? entries.map(function (entry) {
         const box = arCheckbox(entry.name, { checked: arHasId(selectedIds, entry.id), hint: entry.hint || null });
-        box.input.setAttribute('data-library-id', arId(entry.id));
+        box.input.setAttribute('data-library-id', kit.id(entry.id));
         boxes.push({ id: entry.id, input: box.input });
         return box.element;
     }) : [arHint('The server has no library.')]));
@@ -156,7 +156,7 @@ function arEditRole(ctx, role, presetName) {
     const dialog = arDialog(role ? 'Edit role ' + role.Name : (presetName ? 'New role: ' + presetName : 'New role'), {
         modal: true,
         returnFocus: function () {
-            return ctx.root.querySelector('[data-ar-focus="' + (role ? 'edit-' + arId(role.Id) : 'new-role') + '"]');
+            return ctx.root.querySelector('[data-ar-focus="' + (role ? 'edit-' + kit.id(role.Id) : 'new-role') + '"]');
         }
     });
     dialog.panel.classList.add(arClass('wide'));
@@ -191,7 +191,7 @@ function arEditRole(ctx, role, presetName) {
     function renderPicker() {
         const value = modeSelect.select.value;
         const before = picker ? picker.selected() : refs;
-        arClear(pickerBox);
+        kit.clear(pickerBox);
         picker = null;
         if (value === 'Only' || value === 'AllExcept') {
             picker = arLibraryPicker(ctx, value === 'Only' ? 'Libraries this role grants' : 'Libraries this role leaves out', before);
@@ -338,7 +338,7 @@ function arDeleteRole(ctx, role) {
     const membersText = arEl('p');
     function renderMembers() {
         const now = arRoleMembers(ctx, latest);
-        arClear(membersText);
+        kit.clear(membersText);
         kit.append.apply(null, [membersText].concat(now.length
             ? ['Its ' + now.length + (now.length === 1 ? ' member loses it: ' : ' members lose it: ')].concat(arNameNodes(now), ['.'])
             : ['No one has this role yet.']));
@@ -347,10 +347,10 @@ function arDeleteRole(ctx, role) {
 
     const members = renderMembers();
     const others = ctx.roles.filter(function (r) {
-        return !arSameId(r.Id, role.Id);
+        return !kit.sameId(r.Id, role.Id);
     });
     const reassign = arSelect('Give its members this role instead', [{ value: '', text: 'No role' }].concat(others.map(function (r) {
-        return { value: arId(r.Id), text: r.Name };
+        return { value: kit.id(r.Id), text: r.Name };
     })), '');
     const error = arErrorLine();
     const cancel = arButton('Cancel', function () {
@@ -429,8 +429,8 @@ function arRolesTab(ctx) {
                     save.disabled = ctx.readOnly || !changed();
                 }
             });
-            check.input.setAttribute('data-role-id', arId(role.Id));
-            check.input.setAttribute('data-ar-focus', 'default-' + arId(role.Id));
+            check.input.setAttribute('data-role-id', kit.id(role.Id));
+            check.input.setAttribute('data-ar-focus', 'default-' + kit.id(role.Id));
             return { role: role, check: check };
         });
         const chosen = function () {
@@ -490,13 +490,13 @@ function arRolesTab(ctx) {
             arEditRole(ctx, role, null);
         });
         edit.setAttribute('data-action', 'edit');
-        edit.setAttribute('data-ar-focus', 'edit-' + arId(role.Id));
+        edit.setAttribute('data-ar-focus', 'edit-' + kit.id(role.Id));
         const remove = arButton('Delete', function () {
             arDeleteRole(ctx, role);
         }, { disabled: ctx.readOnly });
         remove.setAttribute('data-action', 'delete');
-        remove.setAttribute('data-ar-focus', 'delete-' + arId(role.Id));
-        return arEl('div', { class: arClass('role'), role: 'listitem', 'data-role-id': arId(role.Id) }, [
+        remove.setAttribute('data-ar-focus', 'delete-' + kit.id(role.Id));
+        return arEl('div', { class: arClass('role'), role: 'listitem', 'data-role-id': kit.id(role.Id) }, [
             arEl('div', { class: arClass('role-head') }, [
                 arEl('h4', { class: arClass('role-name'), dir: 'auto', text: role.Name }),
                 role.IsDefault ? arBadge('Default for new users') : null
@@ -514,7 +514,7 @@ function arRolesTab(ctx) {
     }
 
     function render() {
-        arClear(element);
+        kit.clear(element);
         element.appendChild(renderDefaults());
         const add = arButton('New role', function () {
             const chooser = arDialog('New role');

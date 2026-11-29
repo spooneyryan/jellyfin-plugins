@@ -90,7 +90,8 @@ public sealed class RolesApiTests
         var (status, created) = await api.JsonAsync(HttpMethod.Post, "/AccessRoles/Admin/Roles", body: KidRequest(), userId: AdminId(api));
 
         Assert.Equal(400, emptyStatus);
-        Assert.Equal(AccessRolesException.EmptyOnlyRole, (string?)empty!["Code"]);
+        Assert.Equal(AccessRolesException.EmptyOnlyRole, (string?)empty!["code"]);
+        Assert.False(empty.AsObject().ContainsKey("Code"));
         Assert.Equal(200, status);
         var role = created!["Role"]!;
         Assert.Equal(AccessPresets.Locks(AccessRolesPreset.Kid).Select(l => l.ToString()), role["Locks"]!.AsArray().Select(l => (string?)l));
@@ -161,7 +162,7 @@ public sealed class RolesApiTests
 
         Assert.Equal(400, longStatus);
         Assert.Equal(409, takenStatus);
-        Assert.Equal(AccessRolesException.DuplicateName, (string?)taken!["Code"]);
+        Assert.Equal(AccessRolesException.DuplicateName, (string?)taken!["code"]);
     }
 
     [Fact]
@@ -183,7 +184,7 @@ public sealed class RolesApiTests
 
         Assert.Equal(400, missing);
         Assert.Equal(409, stale);
-        Assert.Equal(AccessRolesException.Changed, (string?)staleBody!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)staleBody!["code"]);
         Assert.Equal(200, ok);
         Assert.Equal("Little ones", (string?)renamed["Role"]!["Name"]);
         Assert.True(token > updated);
@@ -265,7 +266,7 @@ public sealed class RolesApiTests
         var (status, deleted) = await api.JsonAsync(HttpMethod.Delete, "/AccessRoles/Admin/Roles/" + id.ToString("N") + "?onUnmanage=Keep");
 
         Assert.Equal(400, refused);
-        Assert.Equal(AccessRolesException.UnmanageChoiceRequired, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.UnmanageChoiceRequired, (string?)problem!["code"]);
         Assert.Equal("kid", (string?)problem["Users"]![0]!["Name"]);
         Assert.Equal(200, status);
         Assert.Equal(["Keep"], deleted!["Preview"]!["Users"]!.AsArray().Select(u => (string?)u!["LeavesManagement"]!["Choice"]));
@@ -296,7 +297,7 @@ public sealed class RolesApiTests
         var (status, _) = await api.JsonAsync(HttpMethod.Delete, "/AccessRoles/Admin/Roles/" + id.ToString("N") + "?reassignTo=" + otherId.ToString("N"));
 
         Assert.Equal(409, defaultStatus);
-        Assert.Equal(AccessRolesException.DefaultRole, (string?)defaultBody!["Code"]);
+        Assert.Equal(AccessRolesException.DefaultRole, (string?)defaultBody!["code"]);
         Assert.Equal(400, self);
         Assert.Equal(200, status);
         Assert.Equal([otherId], Assert.Single(api.Store.Current.Assignments).RoleIds);
@@ -338,7 +339,7 @@ public sealed class RolesApiTests
         Assert.True((bool)dryBody!["DryRun"]!);
         Assert.Equal(2, rolesAfterDryRun);
         Assert.Equal(409, added);
-        Assert.Equal(AccessRolesException.Changed, (string?)addedBody!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)addedBody!["code"]);
         Assert.Equal(["viewer"], addedBody["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
         Assert.Equal(auditBefore, auditAfterAdded);
         Assert.NotEqual(read, reread);
@@ -374,7 +375,7 @@ public sealed class RolesApiTests
         Assert.Equal(200, dry);
         Assert.Equal(members, (string?)preview!["Role"]!["MembersToken"]);
         Assert.Equal(409, stale);
-        Assert.Equal(AccessRolesException.Changed, (string?)staleBody!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)staleBody!["code"]);
         Assert.Equal(["viewer"], staleBody["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
         Assert.Equal("Kid", nameAfterStale);
         Assert.Equal(200, ok);
@@ -428,7 +429,7 @@ public sealed class RolesApiTests
 
         Assert.NotEqual(Token(kidDry), Token(familyDry));
         Assert.DoesNotContain(new[] { Token(kidDry), Token(familyDry) }, t => t!.StartsWith("e3b0c442", StringComparison.Ordinal));
-        Assert.Equal((409, "Changed"), (other, (string?)otherProblem!["Code"]));
+        Assert.Equal((409, "Changed"), (other, (string?)otherProblem!["code"]));
         Assert.Empty(afterOther);
         Assert.Equal((200, 409), (edited, stale));
         Assert.Empty(afterStale);
@@ -456,7 +457,7 @@ public sealed class RolesApiTests
         var (status, body) = await api.JsonAsync(HttpMethod.Get, "/AccessRoles/Admin/Roles/" + Guid.NewGuid().ToString("N"));
 
         Assert.Equal(404, status);
-        Assert.Null(body!["Code"]);
+        Assert.Null(body!["code"]);
     }
 
     [Fact]
@@ -486,7 +487,7 @@ public sealed class RolesApiTests
 
         Assert.Equal(["Shows"], dry["Preview"]!["Users"]![0]!["LibrariesAdded"]!.AsArray().Select(l => (string?)l!["Name"]));
         Assert.Equal(409, stale);
-        Assert.Equal(AccessRolesException.Changed, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)problem!["code"]);
         Assert.Equal(["kid"], problem["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
         Assert.Equal(2, rolesAfterStale);
         Assert.Equal([id], kidRolesAfterStale);

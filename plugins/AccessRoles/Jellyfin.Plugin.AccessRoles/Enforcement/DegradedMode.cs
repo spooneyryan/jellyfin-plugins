@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.AccessRoles.Enforcement;
 
 /// <summary>
-/// Degraded mode (since 0.9.13; it replaced the interim rule of 0.9.5 that a store started empty locked every non-admin
+/// Degraded mode (it replaced an earlier rule that a store started empty locked every non-admin
 /// until the next restart). A start is degraded when the store recovered empty (<see cref="StoreStatus.RecoveredEmpty"/>)
 /// or started read-only without a usable document (a failed migration, a newer version's file this build can't read, data
 /// missing or unreadable with nothing to take its place: read-only with no assignment). The managed users are then read
@@ -450,7 +450,7 @@ internal sealed class DegradedMode
 
         /// <summary>
         /// Gets or sets the users whose native preference access the mirror recorded turning off, read from a copy the store
-        /// couldn't use and not yet taken back into the document (since 0.9.14; an older version ignores it).
+        /// couldn't use and not yet taken back into the document (an older version ignores it).
         /// </summary>
         public List<string>? Mirrored { get; set; }
 

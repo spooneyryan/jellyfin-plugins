@@ -56,13 +56,13 @@ public sealed class UserRatingsCapabilitiesDto
     public IReadOnlyList<string> RateableItemTypes { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets the display settings of the details page and the posters.
+    /// Gets or sets the display settings of the details page (and the reserved poster settings).
     /// </summary>
     public UserRatingsDisplayDto Display { get; set; } = new();
 
     /// <summary>
-    /// Gets or sets a value indicating whether the Top Rated page is there to link to: wanted (<c>EnableTopRatedPage</c>) and
-    /// registered. False until the page exists (1.1).
+    /// Gets or sets a value indicating whether a Top Rated page is there to link to. Reserved: there is no such page, so
+    /// it is always false.
     /// </summary>
     public bool TopRatedPageEnabled { get; set; }
 

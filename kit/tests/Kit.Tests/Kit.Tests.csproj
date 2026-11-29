@@ -4,8 +4,8 @@
     Tests of the kit. Compiles kit/src directly through Kit.props, as a plugin does, plus
     kit/testsupport through TestSupport.props, so it tests both.
   -->
-  <Import Project="$(KitRoot)build\TestSupport.props" />
-  <Import Project="$(KitRoot)build\Kit.props" />
+  <Import Project="$(KitRoot)build/TestSupport.props" />
+  <Import Project="$(KitRoot)build/Kit.props" />
 
   <PropertyGroup>
     <RootNamespace>Jellyfin.Plugin.Kit.Tests</RootNamespace>

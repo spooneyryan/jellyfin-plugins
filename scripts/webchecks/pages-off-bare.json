@@ -194,7 +194,7 @@
     },
     {
       "name": "the shell still answers its plain-text note (text/html, no script)",
-      "eval": "(async () => { const r = await fetch(ApiClient.getUrl('Bookmarks/Pages/demo-a'), { headers: { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' } }); const t = await r.text(); return { status: r.status, type: r.headers.get('content-type'), note: t.includes('<p class=\"jfbm-shell-note\">This page needs the Bookmarks web UI, which is turned off or failed to load.</p>'), script: /<script/i.test(t) }; })()",
+      "eval": "(async () => { const r = await fetch(ApiClient.getUrl('Bookmarks/Pages/demo-a'), { headers: { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' } }); const t = await r.text(); return { status: r.status, type: r.headers.get('content-type'), note: t.includes('<p class=\"jfbm-shell-note\">This page needs the Bookmarks And Clips web UI, which is turned off or failed to load.</p>'), script: /<script/i.test(t) }; })()",
       "save": "shell"
     },
     {

@@ -1,14 +1,6 @@
 // The Smart Search endpoints the page uses, over kit.api (the user's token, JSON, ProblemDetails as KitApiError
 // with its code and errors). Every one answers as the signed-in user, over the libraries they can open.
 
-// A text of SS_TEXT with its {name} placeholders filled.
-function ssText(key, vars) {
-    const template = Object.prototype.hasOwnProperty.call(SS_TEXT, key) ? SS_TEXT[key] : key;
-    return String(template).replace(/\{(\w+)\}/g, function (match, name) {
-        return vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
-    });
-}
-
 const ssApi = {
     // GET /SmartSearch/Fields: { RegistryVersion, Fields, SortKeys, ItemKinds } (the kinds the server allows).
     fields: function () {
@@ -85,7 +77,7 @@ const ssApi = {
     duplicateQuery: function (id, name) {
         return kit.api('POST', 'SmartSearch/Queries/' + encodeURIComponent(id) + '/Duplicate', { body: name ? { Name: name } : {} });
     },
-    // DELETE /SmartSearch/Queries/{id}; detach: the auto-collections that use it keep a copy.
+    // DELETE /SmartSearch/Queries/{id}; detach: the dynamic collections that use it keep a copy.
     deleteQuery: function (id, detach) {
         return kit.api('DELETE', 'SmartSearch/Queries/' + encodeURIComponent(id), detach ? { query: { detachAutoCollections: 'true' } } : undefined);
     },
@@ -99,8 +91,8 @@ const ssApi = {
         return kit.api('POST', 'SmartSearch/Queries/' + encodeURIComponent(id) + '/Search', { body: body, signal: signal });
     },
 
-    // The auto-collections (65-collections.js): managers only; the server checks every call.
-    // GET /SmartSearch/AutoCollections: every auto-collection with its state, by name (cheap: polled while some update).
+    // The dynamic collections (65-collections.js): managers only; the server checks every call.
+    // GET /SmartSearch/AutoCollections: every dynamic collection with its state, by name (cheap: polled while some update).
     acList: function () {
         return kit.api('GET', 'SmartSearch/AutoCollections');
     },
@@ -128,7 +120,7 @@ const ssApi = {
     acUpdate: function (id, body) {
         return kit.api('PUT', 'SmartSearch/AutoCollections/' + encodeURIComponent(id), { body: body });
     },
-    // GET /SmartSearch/AutoCollections/Ids: the collections auto-collections fill that the user can open (any user).
+    // GET /SmartSearch/AutoCollections/Ids: the collections dynamic collections fill that the user can open (any user).
     acIds: function () {
         return kit.api('GET', 'SmartSearch/AutoCollections/Ids');
     },
@@ -146,7 +138,7 @@ const ssApi = {
     acRecreate: function (id, name) {
         return kit.api('POST', 'SmartSearch/AutoCollections/' + encodeURIComponent(id) + '/Recreate', { body: name ? { Name: name } : {}, timeout: 90000 });
     },
-    // POST /SmartSearch/AutoCollections/{id}/Reassign (administrators): a deleted creator's auto-collection given to a user.
+    // POST /SmartSearch/AutoCollections/{id}/Reassign (administrators): a deleted creator's dynamic collection given to a user.
     acReassign: function (id, userId) {
         return kit.api('POST', 'SmartSearch/AutoCollections/' + encodeURIComponent(id) + '/Reassign', { body: { UserId: userId } });
     },

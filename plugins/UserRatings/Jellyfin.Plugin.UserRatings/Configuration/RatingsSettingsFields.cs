@@ -23,7 +23,7 @@ namespace Jellyfin.Plugin.UserRatings.Configuration;
 /// </remarks>
 internal static class RatingsSettingsFields
 {
-    /// <summary>The most daily snapshots a save keeps (the kit's daily class; Bookmarks' limit).</summary>
+    /// <summary>The most daily snapshots a save keeps (the kit's daily class).</summary>
     public const int MaxSnapshotsToKeep = 365;
 
     private static readonly Dictionary<string, PropertyInfo> Properties = typeof(PluginConfiguration)
@@ -96,16 +96,19 @@ internal static class RatingsSettingsFields
         // Jellyfin Enhanced
         new(nameof(PluginConfiguration.ShowJellyfinEnhancedBanner), "Jellyfin Enhanced banner"),
 
-        // 1.1: posters, the Top Rated page, the mirror
-        new(nameof(PluginConfiguration.ShowOnPosters), "Rating badges on posters"),
-        new(nameof(PluginConfiguration.PosterBadgeContent), "A badge shows", Names: [nameof(PosterBadgeContent.Average), nameof(PosterBadgeContent.Mine), nameof(PosterBadgeContent.Both)]),
-        new(nameof(PluginConfiguration.PosterBadgePosition), "Badge corner", Names: ["top-start", "top-end", "bottom-start", "bottom-end"]),
-        new(nameof(PluginConfiguration.EnableTopRatedPage), "Top Rated page", RestartNeeded: true),
-        new(nameof(PluginConfiguration.RegisterPluginPages), "Register with Plugin Pages", RestartNeeded: true),
-        new(nameof(PluginConfiguration.PageHostMode), "Where the pages live", RestartNeeded: true, Names: ["FallbackOnly", "Auto", "PluginPagesOnly"]),
-        new(nameof(PluginConfiguration.ShowFallbackNav), "Library tools links"),
-        new(nameof(PluginConfiguration.MirrorToUserData), "Copy ratings into Jellyfin's own rating"),
+        // Reserved: kept in the API and the settings file, not used yet, not shown (SettingField.Reserved).
+        new(nameof(PluginConfiguration.ShowOnPosters), "Rating badges on posters", Reserved: true),
+        new(nameof(PluginConfiguration.PosterBadgeContent), "A badge shows", Names: [nameof(PosterBadgeContent.Average), nameof(PosterBadgeContent.Mine), nameof(PosterBadgeContent.Both)], Reserved: true),
+        new(nameof(PluginConfiguration.PosterBadgePosition), "Badge corner", Names: ["top-start", "top-end", "bottom-start", "bottom-end"], Reserved: true),
+        new(nameof(PluginConfiguration.EnableTopRatedPage), "Top Rated page", RestartNeeded: true, Reserved: true),
+        new(nameof(PluginConfiguration.RegisterPluginPages), "Register with Plugin Pages", RestartNeeded: true, Reserved: true),
+        new(nameof(PluginConfiguration.PageHostMode), "Where the pages live", RestartNeeded: true, Names: ["FallbackOnly", "Auto", "PluginPagesOnly"], Reserved: true),
+        new(nameof(PluginConfiguration.ShowFallbackNav), "Library tools links", Reserved: true),
+        new(nameof(PluginConfiguration.MirrorToUserData), "Copy ratings into Jellyfin's own rating", Reserved: true),
     ];
+
+    /// <summary>Gets the fields the Settings tab shows: every field but the reserved ones, in the tab's order.</summary>
+    public static IReadOnlyList<SettingField> Shown { get; } = [.. Fields.Where(f => !f.Reserved)];
 
     /// <summary>Gets a kind's name as the Settings tab words it, or the kind itself for one the tab doesn't offer.</summary>
     /// <param name="kind">The kind.</param>

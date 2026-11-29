@@ -25,7 +25,7 @@ namespace Jellyfin.Plugin.UserRatings.Services;
 /// <remarks>
 /// <para><b>Validation</b> is the server's, whatever the page checked: a number out of its range, a name the setting doesn't
 /// have, a user who isn't on the server, an item kind the tab doesn't offer, an empty <c>RateableItemTypes</c>,
-/// <c>SelectedUsers</c> with no user of the server, and <c>MirrorToUserData</c> turned on (not allowed yet) are each a 400
+/// <c>SelectedUsers</c> with no user of the server, and <c>MirrorToUserData</c> turned on (reserved) are each a 400
 /// whose <c>code</c> is <c>InvalidSetting:</c> and the setting's name (its words name it too); a key that names no setting is
 /// a 400 <c>UnknownSetting</c>. Nothing is saved then, nor in a dry run.</para>
 /// <para><b>Concurrency.</b> A save carries the version it was made from (400 <c>VersionNeeded</c> without), and is refused
@@ -70,7 +70,7 @@ internal sealed class RatingsSettingsService : IDisposable
     private readonly TimeProvider _clock;
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _saves = new(1, 1);
-    private readonly object _seenLock = new();
+    private readonly Lock _seenLock = new();
     private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _seen = new(StringComparer.Ordinal);
     private readonly Queue<string> _seenOrder = new();
 
@@ -168,10 +168,11 @@ internal sealed class RatingsSettingsService : IDisposable
     /// <param name="version">The version the change was made from: a save needs it; a dry run with it is checked too.</param>
     /// <param name="dryRun">Whether nothing is saved; true when null.</param>
     /// <param name="cancellationToken">Cancels waiting for another save.</param>
+    /// <param name="adminId">Who saves, for the log: the admin's user id, or null for an API key.</param>
     /// <returns>The report.</returns>
     /// <exception cref="PluginException">400 a key that names no setting, a value it can't use, a save without a version;
     /// 409 <c>SettingsChanged</c>; 503 the plugin isn't loaded (a save).</exception>
-    public async Task<UserRatingsSettingsReportDto> ChangeAsync(UserRatingsSettingsDto? change, string? version, bool? dryRun, CancellationToken cancellationToken)
+    public async Task<UserRatingsSettingsReportDto> ChangeAsync(UserRatingsSettingsDto? change, string? version, bool? dryRun, CancellationToken cancellationToken, Guid? adminId = null)
     {
         if (change is null)
         {
@@ -201,13 +202,13 @@ internal sealed class RatingsSettingsService : IDisposable
 
         if (dry)
         {
-            return Change(change, basedOn, dry: true);
+            return Change(change, basedOn, dry: true, adminId);
         }
 
         await _saves.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return Change(change, basedOn, dry: false);
+            return Change(change, basedOn, dry: false, adminId);
         }
         finally
         {
@@ -217,6 +218,12 @@ internal sealed class RatingsSettingsService : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _saves.Dispose();
+
+    // A change as the log has it: the old and the new value, except the users who can rate, which are counted (no names).
+    private static string LogText(UserRatingsSettingsChangeDto change, PluginConfiguration current, PluginConfiguration proposed)
+        => change.Field == nameof(PluginConfiguration.RaterUserIds)
+            ? string.Create(CultureInfo.InvariantCulture, $"{change.Field}: {current.RaterUserIds?.Length ?? 0} -> {proposed.RaterUserIds?.Length ?? 0} users")
+            : change.Field + ": " + change.From + " -> " + change.To;
 
     // A 400 for one setting's value: its name is the code's end and the words' start.
     private static PluginException Invalid(string field, string message)
@@ -301,11 +308,11 @@ internal sealed class RatingsSettingsService : IDisposable
         ];
     }
 
-    // Through the kit: 10.11.9 replaced IUserManager.Users with GetUsers().
+    // The server's users through the kit, each id once (a server can list one twice).
     private List<(Guid Id, string Name)> ServerUsers()
-        => [.. KitUsers.GetAll(_users).Where(u => u is not null).Select(u => (u.Id, u.Username ?? string.Empty))];
+        => [.. KitUsers.NamesById(_users).Select(u => (u.Key, u.Value ?? string.Empty))];
 
-    private UserRatingsSettingsReportDto Change(UserRatingsSettingsDto change, string? basedOn, bool dry)
+    private UserRatingsSettingsReportDto Change(UserRatingsSettingsDto change, string? basedOn, bool dry, Guid? adminId)
     {
         var current = _configuration.GetConfiguration();
         var lines = RatingsSettingsFields.Lines(current);
@@ -344,7 +351,11 @@ internal sealed class RatingsSettingsService : IDisposable
             _configuration.Save(proposed);
             report.Applied = true;
             report.Version = Remember(_configuration.GetConfiguration());
-            _logger.LogInformation("User Ratings' settings were saved: {Fields}", string.Join(", ", changes.Select(c => c.Field)));
+            _logger.LogInformation(
+                "Settings saved: {Fields} by {Actor} ({Changes})",
+                string.Join(", ", changes.Select(c => c.Field)),
+                AdminActor.Of(adminId),
+                string.Join("; ", changes.Select(c => LogText(c, current, proposed))));
         }
 
         return report;
@@ -384,7 +395,7 @@ internal sealed class RatingsSettingsService : IDisposable
             RatingsSettingsFields.Set(next, field.Name, value switch
             {
                 bool on when field.Name == nameof(PluginConfiguration.MirrorToUserData) && on && !current.MirrorToUserData
-                    => throw Invalid(field.Name, "can't be turned on yet: it waits for a test that shows that a rating written into Jellyfin's own user data can't reset a member's favourite, played and resume state."),
+                    => throw Invalid(field.Name, "does nothing in this plugin, so it can't be turned on."),
                 bool on => on,
                 int number when number < field.Min || number > field.Max
                     => throw Invalid(field.Name, string.Create(CultureInfo.InvariantCulture, $"must be a whole number from {field.Min} to {field.Max}.")),

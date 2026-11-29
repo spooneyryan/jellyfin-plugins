@@ -135,12 +135,12 @@ public sealed class LibraryMaintenanceDuplicateGroupEntryDto
     public IReadOnlyList<string> Flags { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets the entry's ignore state: <c>Active</c> before 1.0.x's ignore marks.
+    /// Gets or sets the entry's ignore state: always <c>Active</c>, as nothing marks an entry yet.
     /// </summary>
     public string EntryIgnoreState { get; set; } = "Active";
 
     /// <summary>
-    /// Gets or sets the entries it is marked "not a duplicate" with (empty before 1.0.x).
+    /// Gets or sets the entries it is marked "not a duplicate" with; always empty, as nothing marks one yet.
     /// </summary>
     public IReadOnlyList<Guid> MarkedWith { get; set; } = [];
 }

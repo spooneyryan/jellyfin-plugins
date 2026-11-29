@@ -1,8 +1,9 @@
 namespace Jellyfin.Plugin.Kit.Hosting;
 
 /// <summary>
-/// The places of the daily maintenance steps, in the kit's order: snapshots, the retention archive step, user
-/// reconciliation, the verify sweep of attached records, re-resolution of detached records.
+/// The places of the daily maintenance steps, in the kit's order: a SQLite database's integrity check, snapshots, the
+/// retention archive step, user reconciliation, the verify sweep of attached records, re-resolution of detached
+/// records, the plugin's own steps and a SQLite database's checkpoint.
 /// </summary>
 internal static class KitMaintenanceOrder
 {

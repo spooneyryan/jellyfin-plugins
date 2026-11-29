@@ -24,8 +24,8 @@ internal static partial class TitleNormalizer
     /// The rules' version, stored with ignore marks for display and in the grouping options' hash.
     /// </summary>
     /// <remarks>
-    /// 1 for 1.0: no key is stored before 1.0 (the ignore marks will be the first), so the pre-1.0 rule changes kept it.
-    /// <b>After 1.0, bump it with any change to what <see cref="Normalize(string?, NormalizationOptions?, bool)"/>
+    /// 1: nothing stores a key yet (ignore marks would be the first).
+    /// <b>Bump it with any change to what <see cref="Normalize(string?, NormalizationOptions?, bool)"/>
     /// returns</b>: a rule, a default option, the edition phrases, N10's window,
     /// and say so in the release notes.
     /// </remarks>

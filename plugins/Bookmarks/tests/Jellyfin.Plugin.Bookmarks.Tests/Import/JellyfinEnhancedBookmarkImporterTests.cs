@@ -502,7 +502,7 @@ public sealed class JellyfinEnhancedBookmarkImporterTests : IDisposable
 
         var information = _fx.Logger.Entries.Where(e => e.Level >= LogLevel.Information).ToList();
         var line = Assert.Single(information, e => e.Message.StartsWith("Jellyfin Enhanced bookmark import applied", StringComparison.Ordinal));
-        Assert.Equal("Jellyfin Enhanced bookmark import applied for 3 user(s): 73 added (4 not in the library), 0 updated, 2 duplicates, 0 already imported, 6 skipped", line.Message);
+        Assert.Equal("Jellyfin Enhanced bookmark import applied for 3 user(s): 73 added (4 not in the library), 0 updated, 2 duplicates, 0 already imported, 6 skipped, by an admin (" + JeImportFixture.AdminId.ToString("D") + ")", line.Message);
         var labels = new[] { "Bank job", "Cold open", "Gone film", "Tears", "Viewer:", "Nobody here" };
         Assert.DoesNotContain(_fx.Logger.Entries, e => labels.Any(l => e.Message.Contains(l, StringComparison.Ordinal)));
     }

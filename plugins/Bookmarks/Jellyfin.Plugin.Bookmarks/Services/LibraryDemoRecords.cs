@@ -45,7 +45,6 @@ internal sealed class LibraryDemoRecords : IDetachedRecordOwner, ILibraryChangeC
     private readonly ILibraryManager _library;
     private readonly Func<AttachedRecordVerifier> _verifier;
     private readonly Func<DetachedRecords> _detached;
-    private readonly string _snapshotDirectory;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
 
@@ -57,7 +56,6 @@ internal sealed class LibraryDemoRecords : IDetachedRecordOwner, ILibraryChangeC
     /// <param name="verifier">The kit's verify sweep, resolved when first needed.</param>
     /// <param name="detached">The kit's detached records, resolved when first needed.</param>
     /// <param name="file">The store file (<c>BookmarkPaths.LibraryDemoFile</c>).</param>
-    /// <param name="snapshotDirectory">The snapshot folder, for the pre-purge snapshot.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="timeProvider">The lifecycle's clock (the kit's <c>Clock</c>).</param>
     public LibraryDemoRecords(
@@ -66,7 +64,6 @@ internal sealed class LibraryDemoRecords : IDetachedRecordOwner, ILibraryChangeC
         Func<AttachedRecordVerifier> verifier,
         Func<DetachedRecords> detached,
         string file,
-        string snapshotDirectory,
         ILogger logger,
         TimeProvider? timeProvider = null)
     {
@@ -74,13 +71,11 @@ internal sealed class LibraryDemoRecords : IDetachedRecordOwner, ILibraryChangeC
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(verifier);
         ArgumentNullException.ThrowIfNull(detached);
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         ArgumentNullException.ThrowIfNull(logger);
         _configuration = configuration;
         _library = library;
         _verifier = verifier;
         _detached = detached;
-        _snapshotDirectory = snapshotDirectory;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
         Store = CreateStore(file, logger, _timeProvider);
@@ -287,10 +282,8 @@ internal sealed class LibraryDemoRecords : IDetachedRecordOwner, ILibraryChangeC
     }
 
     /// <inheritdoc />
-    public async Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
-        => await Store.PreOpSnapshotAsync(_snapshotDirectory, operation, cancellationToken).ConfigureAwait(false) is { } path
-            ? System.IO.Path.GetFileName(path)
-            : null;
+    public Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
+        => Store.PreOpSnapshotNameAsync(operation, cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> PurgeDetachedAsync(DateTime? detachedBefore, CancellationToken cancellationToken)

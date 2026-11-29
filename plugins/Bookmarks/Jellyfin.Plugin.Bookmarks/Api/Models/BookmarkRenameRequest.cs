@@ -3,7 +3,7 @@ using System;
 namespace Jellyfin.Plugin.Bookmarks.Api.Models;
 
 /// <summary>
-/// Request body for naming or renaming a bookmark, <c>POST /Bookmarks/{id}/Name</c> (new in 1.1):
+/// Request body for naming or renaming a bookmark, <c>POST /Bookmarks/{id}/Name</c>:
 /// only the name changes. Every rename is a change, even to the same name: it clears the "Relinked, check position"
 /// badge (the web client's "Looks right" renames to the same name).
 /// </summary>

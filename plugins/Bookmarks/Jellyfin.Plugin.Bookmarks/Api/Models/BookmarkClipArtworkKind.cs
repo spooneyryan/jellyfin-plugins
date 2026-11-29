@@ -1,7 +1,7 @@
 namespace Jellyfin.Plugin.Bookmarks.Api.Models;
 
 /// <summary>
-/// A kind of clip artwork file (since 1.3.0 / 2.1.0 a clip in a Home Videos library gets its video's images beside it,
+/// A kind of clip artwork file (a clip in a Home Videos library gets its video's images beside it,
 /// named <c>&lt;clip&gt;-poster</c>, <c>-fanart</c> and <c>-thumb</c>): the image a video's page shows for a clip.
 /// </summary>
 public enum BookmarkClipArtworkKind

@@ -1,5 +1,5 @@
 /*
- * Tag Cloud web client for jellyfin-web 10.11, on the shared kit. The kit's EmbeddedScript
+ * Tag Cloud web client, on the shared kit. The kit's EmbeddedScript
  * concatenates kit.js and the files of this folder in name order into one IIFE, served by GET /TagCloud/ClientScript and
  * added to index.html by the kit's middleware. It provides one page, the Tag Cloud (#/jftc-cloud), with its full-screen
  * view (the same page with show=1 in the hash). It uses no jellyfin-web element but the kit's page host and nav
@@ -141,9 +141,13 @@ function tcRebuild() {
     return tcApi('POST', 'Admin/Rebuild');
 }
 
-// "1 movie", "2,345 movies".
+function tcStatus() {
+    return tcApi('GET', 'Admin/Status');
+}
+
+// "1 movie", "2,345 movies": a count with the noun of a unit, { one, many }.
 function tcCount(n, unit) {
-    return Number(n || 0).toLocaleString() + ' ' + (n === 1 ? unit.one : unit.many);
+    return kit.format.count(n, unit.one, unit.many);
 }
 
 // "Movies", "Movies and Kids", "Movies, Kids and Docs".

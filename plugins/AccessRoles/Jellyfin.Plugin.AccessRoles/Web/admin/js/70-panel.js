@@ -199,7 +199,7 @@ function arRevertDrift(ctx, user) {
                 return row.Action === 'Skip';
             });
             shown = { dry: dry, query: query, writes: writes };
-            arClear(result);
+            kit.clear(result);
             if (dry.Paused) {
                 result.appendChild(arBanner('The library sync is paused (' + dry.Paused + '): nothing would be written.'));
             }
@@ -234,7 +234,7 @@ function arRevertDrift(ctx, user) {
             arShow(staleBox, false);
             const query = { dryRun: true, reapplyDrift: true };
             if (user) {
-                query.userId = arId(user.UserId);
+                query.userId = kit.id(user.UserId);
             }
 
             if (confirmAdmin.input.checked) {
@@ -247,7 +247,7 @@ function arRevertDrift(ctx, user) {
                 }
             }, function (e) {
                 if (mine === seq) {
-                    arClear(result);
+                    kit.clear(result);
                     error.textContent = arErrorText(e, 'The library sync could not be previewed.');
                 }
             });
@@ -280,7 +280,7 @@ function arRevertDrift(ctx, user) {
                 running = false;
                 if (arChanged(e)) {
                     shown = null;
-                    arClear(result);
+                    kit.clear(result);
                     const users = (e.problem && e.problem.Users) || [];
                     staleText.textContent = 'What the library sync would write changed after this preview' + (users.length ? ' (' + arNames(users) + ')' : '')
                         + ', so nothing was written. Look again before you revert.';
@@ -300,9 +300,9 @@ function arRevertDrift(ctx, user) {
 
 function arUserPanel(ctx, userId) {
     const listed = ctx.users.filter(function (u) {
-        return arSameId(u.UserId, userId);
+        return kit.sameId(u.UserId, userId);
     })[0];
-    const focusKey = 'user-' + arId(userId);
+    const focusKey = 'user-' + kit.id(userId);
     const dialog = arDialog(listed ? listed.Name : 'User', {
         modal: true,
         returnFocus: function () {
@@ -310,13 +310,13 @@ function arUserPanel(ctx, userId) {
         }
     });
     dialog.panel.classList.add(arClass('wide'));
-    dialog.panel.setAttribute('data-user-id', arId(userId));
+    dialog.panel.setAttribute('data-user-id', kit.id(userId));
     const status = arEl('p', { text: 'Loading…' });
     dialog.body.appendChild(status);
 
     function load() {
         return arAdmin.effective(userId).then(render, function (e) {
-            arClear(dialog.body);
+            kit.clear(dialog.body);
             dialog.body.appendChild(arBanner(arErrorText(e, 'The user\'s access couldn\'t be loaded.'), 'error'));
             dialog.body.appendChild(arActions([arButton('Close', function () {
                 dialog.close();
@@ -330,7 +330,7 @@ function arUserPanel(ctx, userId) {
         let latest = effective;
         const active = document.activeElement;
         const keep = active && dialog.panel.contains(active) && active.getAttribute ? active.getAttribute('data-ar-focus') : null;
-        arClear(dialog.body);
+        kit.clear(dialog.body);
         const stored = effective.Assignment || null;
         const storedLibraries = stored ? stored.Libraries : null;
         const flags = effective.NativeFlags || {};
@@ -361,8 +361,8 @@ function arUserPanel(ctx, userId) {
         // Roles.
         const roleChecks = ctx.roles.map(function (role) {
             const check = arCheckbox(role.Name, { checked: arHasId(stored ? stored.RoleIds : [], role.Id), disabled: readOnly });
-            check.input.setAttribute('data-role-id', arId(role.Id));
-            check.input.setAttribute('data-ar-focus', 'role-' + arId(role.Id));
+            check.input.setAttribute('data-role-id', kit.id(role.Id));
+            check.input.setAttribute('data-ar-focus', 'role-' + kit.id(role.Id));
             return { role: role, check: check };
         });
 

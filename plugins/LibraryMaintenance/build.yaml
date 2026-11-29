@@ -1,24 +1,39 @@
 ---
 name: "Library Maintenance"
 guid: "fd47a1d3-dd8c-4e34-aeea-4f2edd973800"
-version: "1.0.6.0"
+version: "1.1.0.0"
 targetAbi: "10.11.5.0"
 framework: "net9.0"
-overview: "Find the movies you have more than once, and preview moving media"
+overview: "Find the movies you have more than once; on Windows, preview moving media"
 description: >
   Library Maintenance helps you find the movies you have more than once.
   It adds a Dashboard page for administrators that lists the duplicates
   across your libraries, explains why each match was made, shows the
   space the extra copies take and suggests a copy to keep. You can filter
   and sort the groups, and compare a movie's copies side by side to
-  decide which to keep. You can also preview moving a movie, episode or
-  music video to another folder, and export and import your settings.
+  decide which to keep. On a Windows server you can also preview moving a
+  movie, episode or music video to another folder. You can export and
+  import your settings.
   Nothing in your libraries is deleted, moved or changed.
 category: "General"
 owner: "NoRepine"
 artifacts:
 - "Jellyfin.Plugin.LibraryMaintenance.dll"
 changelog: |
+  1.1.0
+  - The Duplicates tab says when libraries chosen in Settings are gone
+    or disabled, with a button to open Settings.
+  - On a server that isn't Windows, the Settings tab says that Move
+    media needs a Windows server instead of showing switches that do
+    nothing there.
+  - The Move preview says when the server can't read the folders it
+    needs, instead of a general server error.
+  - On a TV, the remote now reaches every button on a duplicate's
+    card.
+  - Move texts no longer promise later versions, and the season
+    warning's title is corrected.
+  - The log says more: what is on at start-up, who saved or exported
+    the settings, and chosen libraries that are gone.
   1.0.6
   - Lists the movies your libraries hold more than once.
   - Explains each match and suggests a copy to keep.

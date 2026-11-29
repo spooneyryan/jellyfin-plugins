@@ -206,7 +206,7 @@ public sealed class TitleFilterTests
 
         // A tag never names a person, even one spelt like one.
         fixture.Alien.Tags = [.. fixture.Alien.Tags, "Al Pacino"];
-        await fixture.Index.BuildAsync(CancellationToken.None);
+        await fixture.Index.BuildAsync(IndexBuildReason.Startup, CancellationToken.None);
         Assert.All(fixture.Query.GetWords(fixture.Admin, TagCloudSource.Tags, TagCloudScope.Both, null, null, null).Words, w =>
         {
             Assert.Null(w.PersonId);
@@ -225,7 +225,7 @@ public sealed class TitleFilterTests
         fixture.Library.Mock.Verify(l => l.GetPerson("Michael Biehn"), Times.Once);
 
         // A new photo comes with the next generation.
-        await fixture.Index.BuildAsync(CancellationToken.None);
+        await fixture.Index.BuildAsync(IndexBuildReason.Startup, CancellationToken.None);
         fixture.Query.GetWords(fixture.Admin, TagCloudSource.Actors, TagCloudScope.Both, null, null, null);
         fixture.Library.Mock.Verify(l => l.GetPerson("Sigourney Weaver"), Times.Exactly(2));
     }
@@ -277,7 +277,7 @@ public sealed class TitleFilterTests
         fixture.Wire.CommunityRating = 9.3f;
         fixture.Wire.Width = 1920;
         fixture.Wire.Height = 1080;
-        await fixture.Index.BuildAsync(CancellationToken.None);
+        await fixture.Index.BuildAsync(IndexBuildReason.Startup, CancellationToken.None);
         Assert.Equal(AllPicks, TitlesOf(fixture, new TagCloudTitleFilter()).Items.Select(t => t.Name));
         return fixture;
     }

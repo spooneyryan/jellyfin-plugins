@@ -14,7 +14,7 @@ internal sealed class AccessRolesPaths
 
     /// <summary>
     /// The emergency stop's file name (<c>SafeModeFile</c>): its existence at startup makes the plugin inert.
-    /// Honoured since 0.9.13; not a setting.
+    /// Not a setting.
     /// </summary>
     public const string SafeModeFileName = "SAFE-MODE";
 
@@ -42,15 +42,10 @@ internal sealed class AccessRolesPaths
     /// <summary>Gets the path of the roles and assignments file.</summary>
     public string StoreFile => Path.Combine(Root, StoreFileName);
 
-    /// <summary>
-    /// Gets the snapshot folder: daily snapshots, and pre-operation ones in its <c>pre-op</c> sub-folder.
-    /// </summary>
-    public string SnapshotsDirectory => Path.Combine(Root, KitPaths.SnapshotsFolder);
-
-    /// <summary>Gets the audit log's folder, <c>audit/audit-&lt;yyyyMM&gt;.jsonl</c> (written since 0.9.2).</summary>
+    /// <summary>Gets the audit log's folder, <c>audit/audit-&lt;yyyyMM&gt;.jsonl</c>.</summary>
     public string AuditDirectory => Path.Combine(Root, "audit");
 
-    /// <summary>Gets the emergency stop's path (honoured since 0.9.13).</summary>
+    /// <summary>Gets the emergency stop's path.</summary>
     public string SafeModeFile => Path.Combine(Root, SafeModeFileName);
 
     /// <summary>

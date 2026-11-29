@@ -109,8 +109,8 @@ public sealed class PartialFileJanitorTests : IDisposable
         await Janitor(store).RunAtStartupAsync(Ct);
 
         var line = Assert.Single(_logger.At(LogLevel.Information));
-        Assert.Equal(
-            "Cleaned up the unfinished clip files (.partial) of clip jobs from before the last shutdown: 1 deleted, 0 could not be deleted, 1 written since the server started kept, in 1 clip folders (0 not there)",
+        Assert.Matches(
+            @"^Cleaned up the unfinished clip files \(\.partial\) of clip jobs from before the last shutdown: 1 deleted, 0 could not be deleted, 1 written since the server started kept, in 1 clip folders \(0 not there\), in [0-9]+ ms$",
             line.Message);
         Assert.DoesNotContain(_logger.Entries.Concat(_fileLogger.Entries), e => e.Level >= LogLevel.Information && e.Message.Contains("Secret", StringComparison.Ordinal));
         Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains("Secret heist", StringComparison.Ordinal));
@@ -179,7 +179,7 @@ public sealed class PartialFileJanitorTests : IDisposable
         Assert.True(File.Exists(onUsb));
         Assert.False(File.Exists(local));
         var warning = Assert.Single(_logger.At(LogLevel.Warning));
-        Assert.Equal("Could not look for unfinished clip files in a clip folder (IOException); it is looked at again at the next start", warning.Message);
+        Assert.StartsWith("Could not look for unfinished clip files in a clip folder (IOException); it is looked at again at the next start (the clip folder ", warning.Message, StringComparison.Ordinal);
         Assert.Contains(_logger.At(LogLevel.Debug), e => e.Exception is IOException);
     }
 

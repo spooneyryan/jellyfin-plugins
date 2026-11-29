@@ -123,7 +123,7 @@ internal static class DuplicateGrouper
     /// <summary>
     /// Gets a group's id: the first 16 hex digits, in lower case, of SHA-256 over the mode's name, <c>:</c>, and
     /// the representatives' ids (32 hex digits each, in ordinal order) joined with <c>,</c>. It changes when the
-    /// membership changes, which delete uses to see that a group changed.
+    /// membership changes.
     /// </summary>
     /// <param name="mode">The mode.</param>
     /// <param name="representativeIds">The entries' representative ids.</param>

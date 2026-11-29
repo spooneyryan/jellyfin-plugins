@@ -64,7 +64,7 @@ internal interface IUserDataOwner
     /// Tells whether applying a policy to a user would change any of the owner's records: the reconciler takes the
     /// owner's pre-operation snapshot only when it would for one of the users, and still calls
     /// <see cref="HandleUserDeletedAsync"/> for each. <c>true</c> unless the owner says otherwise, so an owner that
-    /// doesn't implement it is snapshotted as before; User Ratings answers <c>false</c> for
+    /// doesn't implement it is always snapshotted; User Ratings answers <c>false</c> for
     /// <see cref="DeletedUserPolicy.KeepAsOrphan"/> (no rating changes) and for a user whose ratings are all gone
     /// already.
     /// </summary>

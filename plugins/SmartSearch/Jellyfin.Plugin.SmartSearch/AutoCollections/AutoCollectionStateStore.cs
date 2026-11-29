@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,13 +10,18 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// The auto-collections' run state, <c>data/smartsearch/auto-collections-state.json</c>, through the kit's JSON store.
+/// The dynamic collections' run state, <c>data/smartsearch/auto-collections-state.json</c>, through the kit's JSON store.
 /// </summary>
 /// <remarks>
-/// <para><b>Rebuildable.</b> No run reads its decisions from here (every run diffs against the live collection), so where
-/// the kit would keep an unreadable file read-only until an administrator decides (no <c>.bak</c>, no snapshot), this
-/// store starts empty at once, the unreadable file kept aside by the kit; the next run of each definition fills it again.
-/// The state has no snapshots of its own.</para>
+/// <para><b>Starts empty when unreadable.</b> Every run compares with the live collection, but the state also holds what
+/// a run can't rebuild: the edits made in the server's collection editor that no run has sorted yet, the guard's baseline
+/// (the last run's candidate count and query), a held removal and its approval, and whether the default poster was given.
+/// Where the kit would keep an unreadable file read-only until an administrator decides (no <c>.bak</c>, no snapshot), this
+/// store starts empty at once, the unreadable file kept aside by the kit, so the collections keep updating. What is lost
+/// is made safe by the guard: a run without a baseline holds every removal for a review (<see cref="GuardReasons.NoBaseline"/>).
+/// Edits not yet sorted are lost: an item removed by hand comes back with the next run, and one added by hand waits in
+/// that review. The state has no snapshots of its own. A file that is missing while definitions have collections was
+/// lost in the same way, and is warned about once at startup (<see cref="WarnIfLost"/>).</para>
 /// <para>A file of a newer schema version stays read-only, as the kit leaves it: the state is then kept in memory only,
 /// so the tab still shows each run, and the newer file is left for the newer version.</para>
 /// </remarks>
@@ -29,28 +35,23 @@ internal sealed class AutoCollectionStateStore : IDisposable
     private readonly Lock _memoryLock = new();
     private AutoCollectionsStateDocument? _memory;
     private int _readOnlyLogged;
+    private int _lostChecked;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AutoCollectionStateStore"/> class.
     /// </summary>
     /// <param name="file">The store file.</param>
-    /// <param name="snapshotDirectory">Where the kit would look for snapshots of the file (none are taken).</param>
     /// <param name="logger">The store's logger.</param>
     /// <param name="timeProvider">The clock; the system clock by default.</param>
-    public AutoCollectionStateStore(string file, string snapshotDirectory, ILogger logger, TimeProvider? timeProvider = null)
+    public AutoCollectionStateStore(string file, ILogger logger, TimeProvider? timeProvider = null)
     {
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         ArgumentNullException.ThrowIfNull(logger);
         _logger = logger;
-        SnapshotDirectory = snapshotDirectory;
-        Documents = CreateStore(file, logger, timeProvider, snapshotDirectory);
+        Documents = CreateStore(file, logger, timeProvider);
     }
 
     /// <summary>Gets the kit store.</summary>
     public JsonDocumentStore<AutoCollectionsStateDocument> Documents { get; }
-
-    /// <summary>Gets the folder the kit looks in for snapshots.</summary>
-    public string SnapshotDirectory { get; }
 
     /// <summary>Gets the current state document: the file's, or the one kept in memory while the file is read-only.</summary>
     public AutoCollectionsStateDocument Current
@@ -68,10 +69,9 @@ internal sealed class AutoCollectionStateStore : IDisposable
     /// <param name="file">The file.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="timeProvider">The clock.</param>
-    /// <param name="snapshotDirectory">The snapshot folder.</param>
     /// <returns>The store.</returns>
-    public static JsonDocumentStore<AutoCollectionsStateDocument> CreateStore(string file, ILogger logger, TimeProvider? timeProvider = null, string? snapshotDirectory = null)
-        => new(file, AutoCollectionsStateDocument.CurrentVersion, AutoCollectionsStateDocument.CreateEmpty, [], logger, JsonStoreFormat.Options, timeProvider, snapshotDirectory);
+    public static JsonDocumentStore<AutoCollectionsStateDocument> CreateStore(string file, ILogger logger, TimeProvider? timeProvider = null)
+        => new(file, AutoCollectionsStateDocument.CurrentVersion, AutoCollectionsStateDocument.CreateEmpty, [], logger, JsonStoreFormat.Options, timeProvider);
 
     /// <summary>Gets a definition's state.</summary>
     /// <param name="definitionId">The definition's id.</param>
@@ -96,13 +96,37 @@ internal sealed class AutoCollectionStateStore : IDisposable
         {
             if (Documents.CanRecover)
             {
-                _logger.LogWarning("The auto-collections' run state ({Status}) can't be read; it starts empty and the next runs fill it again.", Documents.Status);
-                await Documents.RecoverAsync(SnapshotDirectory, null, startEmpty: true, cancellationToken).ConfigureAwait(false);
+                _logger.LogWarning("The dynamic collections' run state ({Status}) can't be read; it starts empty. Edits made by hand that no run had sorted yet and held removals are lost, and the next run of each dynamic collection holds its removals for a review", Documents.Status);
+                await Documents.RecoverAsync(null, startEmpty: true, cancellationToken).ConfigureAwait(false);
             }
         }
         finally
         {
             _recovery.Release();
+        }
+    }
+
+    /// <summary>
+    /// Warns, once, when the file is missing (and had no <c>.bak</c> to take its place) while dynamic collections already
+    /// have a collection: their run state was there and is gone, and it starts empty. A first start has no collection yet,
+    /// and an imported definition comes without one, so neither is warned about.
+    /// </summary>
+    /// <param name="definitions">The definitions.</param>
+    public void WarnIfLost(IEnumerable<AutoCollectionDefinition?> definitions)
+    {
+        ArgumentNullException.ThrowIfNull(definitions);
+        if (Interlocked.Exchange(ref _lostChecked, 1) != 0
+            || Documents.Status != StoreStatus.Ok
+            || File.Exists(Documents.FilePath)
+            || Current.States is { Count: > 0 })
+        {
+            return;
+        }
+
+        var bound = definitions.Count(d => d?.CollectionId is not null);
+        if (bound > 0)
+        {
+            _logger.LogWarning("The dynamic collections' run state file is missing, although {Count} dynamic collections have a collection; it starts empty. Edits made by hand that no run had sorted yet and held removals are lost, and the next run of each dynamic collection holds its removals for a review", bound);
         }
     }
 
@@ -138,7 +162,7 @@ internal sealed class AutoCollectionStateStore : IDisposable
 
         if (Interlocked.Exchange(ref _readOnlyLogged, 1) == 0)
         {
-            _logger.LogWarning("The auto-collections' run state file is read-only ({Status}); the state is kept in memory until a restart.", Documents.Status);
+            _logger.LogWarning("The dynamic collections' run state file is read-only ({Status}); the state is kept in memory until a restart", Documents.Status);
         }
 
         lock (_memoryLock)

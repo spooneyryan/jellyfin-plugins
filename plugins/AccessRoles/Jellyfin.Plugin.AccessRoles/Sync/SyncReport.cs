@@ -48,8 +48,24 @@ internal sealed record SyncReport(SyncTrigger Trigger, DateTime StartedUtc)
     /// <summary>Gets how many users drifted (whether reapplied or reported).</summary>
     public int Drifted => Users.Count(u => u.Kind == SyncActionKind.Drift || u.Reason == SyncReasons.Drift);
 
+    /// <summary>
+    /// Gets how many users the run couldn't finish: a data-file save failed for them (before their write, after it, or
+    /// for a user found in sync), or something else threw. The next run tries again. Diagnostics shows the count and
+    /// <see cref="LastFailure"/> as the sync's last error.
+    /// </summary>
+    public int FailedUsers { get; init; }
+
+    /// <summary>Gets the error of the last user the run couldn't finish, or <c>null</c>.</summary>
+    public string? LastFailure { get; init; }
+
     /// <summary>Gets how many writes changed a user's access.</summary>
     public int Written => Users.Count(u => u.Wrote);
+
+    /// <summary>
+    /// Gets how many of the <see cref="Written"/> users had their access written but not recorded in the data file (the
+    /// next run records it).
+    /// </summary>
+    public int WrittenNotRecorded => Users.Count(u => u.Wrote && u.DataFileError is not null);
 
     /// <summary>Gets how many users were skipped (any reason, failed writes included).</summary>
     public int Skipped => Users.Count(u => u.Kind == SyncActionKind.Skip);

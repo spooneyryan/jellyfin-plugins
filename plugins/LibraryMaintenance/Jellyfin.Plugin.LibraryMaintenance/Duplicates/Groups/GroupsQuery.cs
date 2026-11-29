@@ -9,7 +9,7 @@ using Jellyfin.Plugin.LibraryMaintenance.Duplicates.Grouping;
 namespace Jellyfin.Plugin.LibraryMaintenance.Duplicates.Groups;
 
 /// <summary>
-/// The options of <c>GET /Groups</c> and <c>GET /Groups/{groupId}</c> (1.0's set), parsed: the grouping options
+/// The options of <c>GET /Groups</c> and <c>GET /Groups/{groupId}</c>, parsed: the grouping options
 /// (the settings' defaults, overridden by <c>mode</c> and <c>unknownYear</c>), the libraries asked for, and the filters,
 /// the order and the page. Names are read ignoring case; anything else is a 400.
 /// </summary>

@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
-/// <summary>An auto-collection's settings, as a request gives them. Every part is optional on a change.</summary>
+/// <summary>A dynamic collection's settings, as a request gives them. Every part is optional on a change.</summary>
 public sealed class SmartSearchAutoCollectionDefinitionDto
 {
     /// <summary>Gets or sets the collection's name: 1 to 100 characters, trimmed.</summary>

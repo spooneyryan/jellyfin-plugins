@@ -15,7 +15,7 @@ public interface ISmartSearchFields
     /// <returns>The catalogue.</returns>
     SmartSearchFieldCatalogDto GetCatalog(bool isAdmin);
 
-    /// <summary>Gets what a caller may do with auto-collections.</summary>
+    /// <summary>Gets what a caller may do with dynamic collections.</summary>
     /// <param name="isAdmin">Whether the caller passes Jellyfin's <c>RequiresElevation</c> policy on this request.</param>
     /// <param name="managesCollections">Whether the caller is an administrator or a user allowed to manage collections.</param>
     /// <returns>The access.</returns>

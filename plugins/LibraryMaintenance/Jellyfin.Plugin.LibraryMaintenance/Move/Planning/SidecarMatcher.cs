@@ -9,20 +9,19 @@ using MediaBrowser.Controller.Entities;
 namespace Jellyfin.Plugin.LibraryMaintenance.Move.Planning;
 
 /// <summary>
-/// A file set's members, by the names 10.11.5 reads as a video's own, ignoring case:
+/// A file set's members, by the names Jellyfin reads as a video's own (as read in 10.11.5), ignoring case:
 /// <list type="bullet">
 /// <item><description>subtitles, external audio and any other companion file: the stem and a dot, then anything
 /// (<c>.srt</c>, <c>.en.forced.srt</c>, <c>.mka</c>, a VobSub <c>.idx</c>; <c>MediaInfoResolver.GetExternalFiles</c>,
-/// <c>v10.11.5:MediaBrowser.Providers/MediaInfo/MediaInfoResolver.cs:235-241</c>, whose delimiter is <c>.</c>);</description></item>
+/// whose delimiter is <c>.</c>);</description></item>
 /// <item><description>an <c>.nfo</c>: exactly <c>&lt;stem&gt;.nfo</c> (<c>Path.ChangeExtension(path, ".nfo")</c>,
 /// <c>MovieNfoSaver.GetMovieSavePaths</c> and <c>EpisodeNfoProvider</c>);</description></item>
 /// <item><description>an image: exactly <c>&lt;stem&gt;.&lt;ext&gt;</c> or <c>&lt;stem&gt;-&lt;name&gt;.&lt;ext&gt;</c> with one of
 /// <c>LocalImageProvider</c>'s names for a video in a mixed folder (<c>poster</c>, <c>fanart</c>, <c>fanart-2</c>,
-/// <c>thumb</c>…; <c>v10.11.5:MediaBrowser.LocalMetadata/Images/LocalImageProvider.cs:55-62, 185-345, 472-493</c>, and an
-/// episode's <c>-thumb</c>, <c>EpisodeLocalImageProvider.cs:55-83</c>);</description></item>
+/// <c>thumb</c>…, and an episode's <c>-thumb</c>, <c>EpisodeLocalImageProvider</c>);</description></item>
 /// <item><description>an extra of the item: the stem and a dot or an extras suffix (<c>-trailer</c>…);</description></item>
-/// <item><description>one folder only, the stem's own <c>&lt;stem&gt;.trickplay</c>, where 10.11.5 saves trickplay with the
-/// media (<c>v10.11.5:Emby.Server.Implementations/Library/PathManager.cs:66-73</c>); any other folder named like a stem
+/// <item><description>one folder only, the stem's own <c>&lt;stem&gt;.trickplay</c>, where Jellyfin saves trickplay with the
+/// media (<c>PathManager.GetTrickplayDirectory</c>); any other folder named like a stem
 /// is never a member (it can be another movie's own folder, <c>Alien.Resurrection.1997</c> for <c>Alien.mkv</c>).</description></item>
 /// <item><description>for an episode, its images in the <c>metadata</c> folder beside it (<see cref="MatchEpisodeImages"/>);
 /// the folder itself isn't a member, as other episodes' images share it.</description></item>
@@ -34,12 +33,12 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Move.Planning;
 /// </summary>
 internal static class SidecarMatcher
 {
-    /// <summary>The trickplay folder's extension (<c>Path.ChangeExtension(fileName, ".trickplay")</c>, PathManager.cs:71).</summary>
+    /// <summary>The trickplay folder's extension (<c>Path.ChangeExtension(fileName, ".trickplay")</c> in <c>PathManager</c>).</summary>
     public const string TrickplayExtension = ".trickplay";
 
     /// <summary>
-    /// The folder beside an episode where 10.11.5 also reads its images: exactly <c>metadata</c>, compared
-    /// <see cref="StringComparison.Ordinal"/> (<c>EpisodeLocalImageProvider.cs:45</c>), so <c>Metadata</c> isn't read.
+    /// The folder beside an episode where Jellyfin also reads its images: exactly <c>metadata</c>, compared
+    /// <see cref="StringComparison.Ordinal"/> (<c>EpisodeLocalImageProvider</c>), so <c>Metadata</c> isn't read.
     /// </summary>
     public const string EpisodeMetadataFolder = "metadata";
 
@@ -150,8 +149,7 @@ internal static class SidecarMatcher
     /// <summary>
     /// Matches an episode's images in the <see cref="EpisodeMetadataFolder"/> beside it:
     /// files named <c>&lt;stem&gt;.&lt;ext&gt;</c> or <c>&lt;stem&gt;-thumb.&lt;ext&gt;</c> with an image extension, ignoring
-    /// case, as 10.11.5 reads them there (<c>v10.11.5:MediaBrowser.LocalMetadata/Images/EpisodeLocalImageProvider.cs:45-50,
-    /// 55-83</c>). Each goes to the longest stem it matches of the episode folder's videos, as in <see cref="Match"/>:
+    /// case, as Jellyfin reads them there (<c>EpisodeLocalImageProvider</c>). Each goes to the longest stem it matches of the episode folder's videos, as in <see cref="Match"/>:
     /// <c>Ep 1-thumb.jpg</c> is <c>Ep 1-thumb.mkv</c>'s when that video is there.
     /// </summary>
     /// <param name="entries">The metadata folder's entries (read, never followed).</param>
@@ -276,7 +274,7 @@ internal static class SidecarMatcher
     private static string? Owner(IEnumerable<string> candidates, Func<string, bool> matches)
         => candidates.Where(matches).OrderByDescending(s => s.Length).FirstOrDefault();
 
-    // "poster", "fanart-2", "backdrop3" and the mixed-folder form "<stem>-fanart" (LocalImageProvider.cs:316-330).
+    // "poster", "fanart-2", "backdrop3" and the mixed-folder form "<stem>-fanart" (<c>LocalImageProvider</c>).
     private static bool IsImageName(string word, string stem)
     {
         if (_imageNames.Contains(word, StringComparer.OrdinalIgnoreCase) || string.Equals(word, stem + "-fanart", StringComparison.OrdinalIgnoreCase))

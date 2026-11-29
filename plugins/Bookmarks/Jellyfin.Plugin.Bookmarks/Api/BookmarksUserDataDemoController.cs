@@ -170,6 +170,7 @@ public class BookmarksUserDataDemoController : ControllerBase
     /// <response code="413">Over 100 MB.</response>
     /// <returns>An action result with the report.</returns>
     [HttpPost("Import")]
+    [RawBody]
     [RequestSizeLimit(ExportEnvelope.MaxImportBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

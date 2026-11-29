@@ -5,7 +5,7 @@ The plugins' images, as their sources:
 | Source | Shipped as | Where it shows |
 | --- | --- | --- |
 | `<Plugin>.svg` (1280x720) | `plugins/<Plugin>/image.png` | The plugin's card on the Dashboard's Plugins page. `Deploy-Plugin.ps1` copies it into the installed plugin folder and names it in `meta.json` (`"imagePath": "image.png"`), which Jellyfin serves at `GET /Plugins/{id}/{version}/Image`. |
-| `AutoCollection.svg` (1000x1500) | `plugins/SmartSearch/Jellyfin.Plugin.SmartSearch/AutoCollections/AutoCollection.png` | Embedded in the Smart Search DLL: the poster an auto-collection's collection gets when it has none. |
+| `AutoCollection.svg` (1000x1500) | `plugins/SmartSearch/Jellyfin.Plugin.SmartSearch/AutoCollections/AutoCollection.png` | Embedded in the Smart Search And Dynamic Collections DLL: the poster a dynamic collection gets when it has none. |
 
 - `gen.mjs` writes the SVGs next to itself. The names, icons and colours are in it.
 - `render.mjs` renders each SVG with headless Chrome or Edge (`--headless=new --window-size=W,H --screenshot`; `CHROME`

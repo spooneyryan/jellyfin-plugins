@@ -2,14 +2,14 @@ using System;
 
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
-/// <summary>An auto-collection's state: queued, running, or how its last run went.</summary>
+/// <summary>A dynamic collection's state: queued, running, or how its last run went.</summary>
 public sealed class SmartSearchAutoCollectionStateDto
 {
     /// <summary>
     /// Gets or sets the status: <c>NotCreated</c>, <c>Queued</c> (a run was asked for; with the reason
     /// <c>WaitingForScan</c> while it waits for a library scan to end), <c>Running</c>, <c>Ok</c>, <c>Guarded</c>
     /// (removals held for a review), <c>TetherMissing</c> (the collection at its id isn't marked as this
-    /// auto-collection's any more), <c>Orphaned</c> (the collection was deleted), <c>QueryMissing</c>,
+    /// dynamic collection's any more), <c>Orphaned</c> (the collection was deleted), <c>QueryMissing</c>,
     /// <c>QueryInvalid</c>, <c>EvaluationUserMissing</c>, <c>CreatorMissing</c>, <c>NeedsNewerVersion</c>, <c>Error</c>
     /// or <c>Disabled</c>.
     /// </summary>

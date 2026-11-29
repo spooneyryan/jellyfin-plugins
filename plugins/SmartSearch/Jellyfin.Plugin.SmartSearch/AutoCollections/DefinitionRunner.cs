@@ -112,7 +112,10 @@ internal sealed class DefinitionRunner : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await RunLockedAsync(definitionId, reason, create: false, conditions ?? AutoCollectionRunConditions.None, cancellationToken).ConfigureAwait(false);
+            var before = _state.Find(definitionId);
+            var after = await RunLockedAsync(definitionId, reason, create: false, conditions ?? AutoCollectionRunConditions.None, cancellationToken).ConfigureAwait(false);
+            LogRecovered(definitionId, before, after);
+            return after;
         }
         finally
         {
@@ -151,17 +154,6 @@ internal sealed class DefinitionRunner : IDisposable
     }
 
     /// <summary>
-    /// Detaches a definition from its collection: the mark is removed, the collection stays as an ordinary one, and the
-    /// definition and its state are deleted.
-    /// </summary>
-    /// <param name="definitionId">The definition's id.</param>
-    /// <param name="cancellationToken">Cancels waiting.</param>
-    /// <returns>Whether a collection was detached.</returns>
-    /// <exception cref="PluginException">404 for no definition; 409 when the store is read-only.</exception>
-    public Task<bool> DeleteKeepingCollectionAsync(Guid definitionId, CancellationToken cancellationToken)
-        => DeleteAsync(definitionId, null, cancellationToken);
-
-    /// <summary>
     /// Deletes a definition. With <paramref name="deleteCollectionAs"/>, its collection is deleted too, but only when it
     /// still carries the definition's mark and that user could delete it through the server's own endpoint (they can
     /// see it and may delete it); otherwise nothing is deleted. Without, the collection is detached and kept.
@@ -195,13 +187,24 @@ internal sealed class DefinitionRunner : IDisposable
 
                 await _writer.DeleteAsync(box).ConfigureAwait(false);
                 await RemoveDefinitionAsync(definitionId).ConfigureAwait(false);
+                _logger.LogDebug("Dynamic collection {DefinitionId} was deleted with its collection {CollectionId}", definitionId, box.Id);
                 return true;
             }
 
             // The definition goes first: a detached collection whose definition couldn't be removed would be taken
             // over by nothing, while a kept mark without a definition is inert.
             await RemoveDefinitionAsync(definitionId).ConfigureAwait(false);
-            return deleteCollectionAs is null && location.Writable && await _writer.DetachAsync(location.Box!, definition.Id, CancellationToken.None).ConfigureAwait(false);
+            var detached = deleteCollectionAs is null && location.Writable && await _writer.DetachAsync(location.Box!, definition.Id, CancellationToken.None).ConfigureAwait(false);
+            if (detached)
+            {
+                _logger.LogDebug("Dynamic collection {DefinitionId} was deleted; its collection {CollectionId} stays as an ordinary one", definitionId, location.Box!.Id);
+            }
+            else
+            {
+                _logger.LogDebug("Dynamic collection {DefinitionId} was deleted; it had no collection the plugin could detach", definitionId);
+            }
+
+            return detached;
         }
         finally
         {
@@ -211,6 +214,40 @@ internal sealed class DefinitionRunner : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
+
+    // A run that stops says why once, when its status or reason changes; the same stop again is Debug. A stop the
+    // definition was asked for (disabled, not created yet) is Information, a problem a Warning. Guarded stops log their
+    // own line where they are decided.
+    private void LogStop(Guid definitionId, AutoCollectionState? previous, SmartSearchAutoCollectionStatus status, string? reason)
+    {
+        if (status == SmartSearchAutoCollectionStatus.Guarded)
+        {
+            return;
+        }
+
+        var level = previous is not null && previous.Status == status && string.Equals(previous.Reason, reason, StringComparison.Ordinal)
+            ? LogLevel.Debug
+            : status is SmartSearchAutoCollectionStatus.Disabled or SmartSearchAutoCollectionStatus.NotCreated ? LogLevel.Information : LogLevel.Warning;
+
+        // The reason, when there is one that says more than the status' own name.
+        var why = reason is null || string.Equals(reason, status.ToString(), StringComparison.Ordinal) ? string.Empty : " (" + reason + ")";
+        _logger.Log(level, "Dynamic collection {DefinitionId} stopped: {Status}{StopReason:l}; its collection is left as it is", definitionId, status, why);
+    }
+
+    // A run that gets through after a stop LogStop logged as a problem says so once (the repeats of that stop were Debug).
+    private void LogRecovered(Guid definitionId, AutoCollectionState? before, AutoCollectionState after)
+    {
+        if (before?.Status.Value is { } was && IsProblem(was) && after.Status.Value == SmartSearchAutoCollectionStatus.Ok)
+        {
+            _logger.LogInformation("Dynamic collection {DefinitionId} updates again after {Status} ({StopReason})", definitionId, was, before.Reason ?? "none");
+        }
+    }
+
+    // A stop LogStop logs at Warning: not a run that got through, a hold, or a stop the definition was asked for.
+    private static bool IsProblem(SmartSearchAutoCollectionStatus status)
+        => status is not (SmartSearchAutoCollectionStatus.Ok or SmartSearchAutoCollectionStatus.Guarded or SmartSearchAutoCollectionStatus.Disabled
+            or SmartSearchAutoCollectionStatus.NotCreated or SmartSearchAutoCollectionStatus.Queued or SmartSearchAutoCollectionStatus.Running
+            or SmartSearchAutoCollectionStatus.Unknown);
 
     private async Task RemoveDefinitionAsync(Guid definitionId)
     {
@@ -244,7 +281,10 @@ internal sealed class DefinitionRunner : IDisposable
 
         // A create that stops before the collection exists stays asked for: the next run makes it.
         Task<AutoCollectionState> StopAsync(SmartSearchAutoCollectionStatus status, string? stopReason, string? error = null, string? safeError = null)
-            => SaveStateAsync(definitionId, Stopped(previous, status, stopReason, error, now, reason, safeError) with { CreatePending = create || previous?.CreatePending == true }, previous, sortedEdits);
+        {
+            LogStop(definitionId, previous, status, stopReason);
+            return SaveStateAsync(definitionId, Stopped(previous, status, stopReason, error, now, reason, safeError) with { CreatePending = create || previous?.CreatePending == true }, previous, sortedEdits);
+        }
 
         if (!definition.Enabled && !create)
         {
@@ -255,6 +295,7 @@ internal sealed class DefinitionRunner : IDisposable
         if (check.ClearEvaluationUser && !_store.IsReadOnly)
         {
             definition = await _store.UpdateDefinitionAsync(definitionId, d => d with { EvaluationUserId = null }, cancellationToken).ConfigureAwait(false) ?? definition;
+            _logger.LogInformation("Dynamic collection {DefinitionId} no longer reads watch state; its evaluation user was cleared", definitionId);
         }
 
         if (!check.Ok)
@@ -293,12 +334,13 @@ internal sealed class DefinitionRunner : IDisposable
 
         if (location.Duplicates.Count > 0)
         {
-            _logger.LogWarning("Auto-collection {Id} has duplicate marked collections {Duplicates}; the oldest is used, the others are left alone.", definitionId, location.Duplicates);
+            _logger.LogWarning("Dynamic collection {DefinitionId} has duplicate marked collections {Duplicates}; the oldest is used, the others are left alone", definitionId, location.Duplicates);
         }
 
         if (location.Kind == CollectionLocationKind.Rebound)
         {
             definition = await _store.UpdateDefinitionAsync(definitionId, d => d with { CollectionId = location.Box!.Id }, cancellationToken).ConfigureAwait(false) ?? definition;
+            _logger.LogInformation("Dynamic collection {DefinitionId} is bound again to collection {CollectionId}, which carries its mark", definitionId, location.Box!.Id);
         }
 
         if (!create)
@@ -313,6 +355,7 @@ internal sealed class DefinitionRunner : IDisposable
             if (fixes.Count > 0)
             {
                 definition = await _store.UpdateDefinitionAsync(definitionId, d => d with { ManualEdits = ManualEditKeeper.ApplyFixes(d.ManualEdits, fixes) }, cancellationToken).ConfigureAwait(false) ?? definition;
+                _logger.LogInformation("Dynamic collection {DefinitionId}: {Count} pins and excludes followed a moved item, or were set aside or brought back with their item", definitionId, fixes.Count);
             }
         }
 
@@ -343,7 +386,7 @@ internal sealed class DefinitionRunner : IDisposable
         if (_keeper is not null && !create && previous?.PendingEditsOverflow == true && definition.ManualEdits.Mode.Value == SmartSearchManualEditsMode.Respect)
         {
             // More edits than were kept: sorting only those would revert the rest.
-            _logger.LogWarning("Auto-collection {Id}: more than {Max} items were added or removed outside the plugin; nothing is reverted until a manager decides.", definitionId, AutoCollectionState.MaxPendingEdits);
+            _logger.LogWarning("Dynamic collection {DefinitionId}: more than {Max} items were added or removed outside the plugin; nothing is reverted until a manager decides", definitionId, AutoCollectionState.MaxPendingEdits);
             var overflow = "More than " + AutoCollectionState.MaxPendingEdits + " items were added or removed outside the rules since the last update, more than can be sorted into pins and excludes. Nothing is reverted until a manager decides: switch the collection to Overwrite, or save it to keep the first " + AutoCollectionState.MaxPendingEdits + " edits and revert the rest.";
             return await StopAsync(SmartSearchAutoCollectionStatus.Guarded, AutoCollectionReasons.TooManyManualEdits, overflow, overflow).ConfigureAwait(false);
         }
@@ -353,7 +396,7 @@ internal sealed class DefinitionRunner : IDisposable
             sorted = _keeper.Sort(definition, location.Box!, edits, desired);
             if (sorted.TooMany)
             {
-                _logger.LogWarning("Auto-collection {Id}: {Count} items added or removed outside the plugin would take the pins or excludes over {Max}; nothing is reverted until a manager decides.", definitionId, edits.Count, AutoCollectionManualEdits.MaxEntries);
+                _logger.LogWarning("Dynamic collection {DefinitionId}: {Count} items added or removed outside the plugin would take the pins or excludes over {Max}; nothing is reverted until a manager decides", definitionId, edits.Count, AutoCollectionManualEdits.MaxEntries);
                 var tooMany = edits.Count + " items were added or removed outside the rules; keeping them would take the pins or excludes over " + AutoCollectionManualEdits.MaxEntries + ". Make room, or switch the collection to Overwrite.";
                 return await StopAsync(SmartSearchAutoCollectionStatus.Guarded, AutoCollectionReasons.TooManyManualEdits, tooMany, tooMany).ConfigureAwait(false);
             }
@@ -379,7 +422,7 @@ internal sealed class DefinitionRunner : IDisposable
 
             if (sorted.Pinned + sorted.Excluded + sorted.Reverted > 0)
             {
-                _logger.LogInformation("Auto-collection {Id}: of the edits made outside the plugin, {Pinned} kept as pins, {Excluded} as excludes, {Reverted} reverted.", definitionId, sorted.Pinned, sorted.Excluded, sorted.Reverted);
+                _logger.LogInformation("Dynamic collection {DefinitionId}: of the edits made outside the plugin, {Pinned} kept as pins, {Excluded} as excludes, {Reverted} reverted", definitionId, sorted.Pinned, sorted.Excluded, sorted.Reverted);
             }
         }
 
@@ -426,12 +469,13 @@ internal sealed class DefinitionRunner : IDisposable
         // manager's approval lets through the removals that were approved, or fewer, and nothing more.
         var current = links.Members.Count + links.Dead;
         var linked = links.Members.ToHashSet();
+        var approvalUsed = false;
         GuardVerdict Judge(IReadOnlyCollection<Guid> removed, int dead, DesiredMembership wanted)
         {
             var verdict = _guard.Check(definition, previous, current, removed.Count + dead, wanted, check.QueryHash, _context.Settings, conditions, reason);
             if (verdict.Tripped && previous?.PendingGuard is { } approved && approved.Covers(removed, dead, verdict.Empty))
             {
-                _logger.LogInformation("Auto-collection {Id}: the approved removals ({Count}) go.", definitionId, removed.Count + dead);
+                approvalUsed = true;
                 return GuardVerdict.Pass;
             }
 
@@ -441,7 +485,10 @@ internal sealed class DefinitionRunner : IDisposable
         async Task<AutoCollectionState> HoldAsync(GuardVerdict verdict, IReadOnlyCollection<Guid> removed, int dead, bool writeAdds)
         {
             var held = AutoCollectionPendingGuard.Of(previous?.PendingGuard, removed, dead, verdict, now);
-            _logger.LogWarning("Auto-collection {Id} would remove {Count} of {Current} members ({Reasons}); the removals are held for a review.", definitionId, verdict.Removals, current, string.Join(", ", verdict.Reasons));
+
+            // Once when the hold begins (or its set changes); the runs that find it still held log at Debug.
+            var level = held.DetectedUtc != previous?.PendingGuard?.DetectedUtc ? LogLevel.Warning : LogLevel.Debug;
+            _logger.Log(level, "Dynamic collection {DefinitionId} would remove {Count} of {Current} members ({DeadLinks} of them dead links) for {Reasons}; the removals are held for a review", definitionId, verdict.Removals, current, dead, string.Join(", ", verdict.Reasons));
             if (verdict.Empty)
             {
                 return await SaveStateAsync(definitionId, Stopped(previous, SmartSearchAutoCollectionStatus.Guarded, GuardReasons.Empty, null, now, reason) with { PendingGuard = held }, previous, sortedEdits).ConfigureAwait(false);
@@ -528,7 +575,23 @@ internal sealed class DefinitionRunner : IDisposable
         var duration = (long)_time.GetElapsedTime(started).TotalMilliseconds;
         var saved = await SaveStateAsync(definitionId, Succeeded(previous, check, desired, links.Hash, mixed, now, reason, duration, diff, outcome, sorted) with { UnprunableDeadLinks = unprunable, DefaultImage = image }, previous, sortedEdits).ConfigureAwait(false);
         phases.Mark("state");
-        _logger.LogDebug("Auto-collection {Id} ran: {Phases} (ms).", definitionId, phases);
+        // At Debug: a pass writes many of these, and its end line (AutoCollectionWorker) gives the counts.
+        if (outcome == RunOutcome.Written)
+        {
+            _logger.LogDebug(
+                "Dynamic collection {DefinitionId} updated collection {CollectionId} ({Reason}): {Added} added, {Removed} removed, {Dead} dead links pruned, {Members} members{Approved}, {ElapsedMs} ms",
+                definitionId,
+                box.Id,
+                reason,
+                diff.Added.Count,
+                diff.Removed.Count,
+                diff.Dead,
+                desired.Ids.Count,
+                approvalUsed ? ", with the removals a manager approved" : string.Empty,
+                duration);
+        }
+
+        _logger.LogDebug("Dynamic collection {DefinitionId} ran ({Outcome}): {Phases} (ms)", definitionId, outcome, phases);
         return saved;
     }
 
@@ -548,6 +611,7 @@ internal sealed class DefinitionRunner : IDisposable
         {
             // A collection already carries the mark under this name: bind it again, then update it as a run does.
             await _store.UpdateDefinitionAsync(definition.Id, d => d with { CollectionId = rebind }, cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation("Dynamic collection {DefinitionId} is bound again to collection {CollectionId}, which carries its mark", definition.Id, rebind);
             return await RunLockedAsync(definition.Id, reason, create: false, AutoCollectionRunConditions.None, cancellationToken).ConfigureAwait(false);
         }
 
@@ -570,6 +634,7 @@ internal sealed class DefinitionRunner : IDisposable
 
         var box = await _writer.CreateAsync(ManagerApi?.Shown(definition) ?? definition, desired.Ids, cancellationToken, RecheckNameAsync).ConfigureAwait(false);
         await _store.UpdateDefinitionAsync(definition.Id, d => d with { CollectionId = box.Id }, CancellationToken.None).ConfigureAwait(false);
+        _logger.LogInformation("Dynamic collection {DefinitionId} created collection {CollectionId} with {Members} members ({Reason})", definition.Id, box.Id, desired.Ids.Count, reason);
         var links = _links.Resolve(box);
         var image = await DefaultImageAsync(box, previous, now).ConfigureAwait(false);
         var duration = (long)_time.GetElapsedTime(started).TotalMilliseconds;
@@ -618,14 +683,13 @@ internal sealed class DefinitionRunner : IDisposable
             cancellationToken).ConfigureAwait(false);
         if (clash)
         {
-            _logger.LogWarning("Auto-collection {Id}: its collection was renamed in the server's editor to a name another auto-collection has; the auto-collection's own name is written back.", definition.Id);
-            _logger.LogDebug("Auto-collection {Id} keeps the name {Name} over {Native}.", definition.Id, definition.Name, native);
+            _logger.LogWarning("Dynamic collection {DefinitionId}: its collection was renamed in the server's editor to a name another dynamic collection has; the definition's own name is written back", definition.Id);
+            _logger.LogDebug("Dynamic collection {DefinitionId} keeps its own name over the one given in the server's editor", definition.Id);
         }
 
         if (adopted is not null && string.Equals(adopted.Name, native, StringComparison.Ordinal))
         {
-            _logger.LogInformation("Auto-collection {Id} takes the name its collection was given in the server's editor.", definition.Id);
-            _logger.LogDebug("Auto-collection {Id} is now named {Name}.", definition.Id, native);
+            _logger.LogInformation("Dynamic collection {DefinitionId} takes the name its collection was given in the server's editor", definition.Id);
         }
 
         return adopted ?? definition;
@@ -688,8 +752,9 @@ internal sealed class DefinitionRunner : IDisposable
 
     // The run's state replaces the stored one, except for what changed while it ran: the edits made outside the plugin
     // (those the run sorted go, those recorded meanwhile stay, and so does an overflow meanwhile), an approval given
-    // meanwhile for the hold the run leaves as it found it, a Keep that cleared that hold, and a preview accepted
-    // meanwhile. What the run read is used up: any run's end clears the approval and the accepted preview's removals.
+    // meanwhile for the hold the run leaves as it found it, a Keep that cleared that hold, a preview accepted meanwhile,
+    // and a baseline cleared meanwhile (a restore changed the definition: the next run, with its rules, has none). What
+    // the run read is used up: any run's end clears the approval and the accepted preview's removals.
     private Task<AutoCollectionState> SaveStateAsync(Guid definitionId, AutoCollectionState state, AutoCollectionState? previous, IReadOnlyList<AutoCollectionManualEdit>? sortedEdits = null)
         => _state.UpdateAsync(
             definitionId,
@@ -719,6 +784,11 @@ internal sealed class DefinitionRunner : IDisposable
                     && hold is not null && hold.DetectedUtc == before.DetectedUtc)
                 {
                     result = result with { PendingGuard = null };
+                }
+
+                if (current is { LastSuccessUtc: null } && previous?.LastSuccessUtc is not null)
+                {
+                    result = result with { LastSuccessUtc = null };
                 }
 
                 var accepted = current is not null

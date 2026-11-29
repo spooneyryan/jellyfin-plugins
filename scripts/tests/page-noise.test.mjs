@@ -12,8 +12,16 @@ test("jellyfin-web's notification without permission is known noise, as the brow
     assert.equal(knownPageNoise({ text: "Uncaught (in promise) TypeError: Failed to execute 'showNotification' on 'ServiceWorkerRegistration': No notification permission has been granted for this origin." }), KNOWN_PAGE_NOISE[0].name);
 });
 
+test("jellyfin-web's scroll buttons after they left the page are known noise", () => {
+    const text = 'TypeError: t.scrollHandler is not a function\n    at http://127.0.0.1:8162/web/49275.fcf2b77489e84c80e220.chunk.js:1:2131';
+    assert.equal(knownPageNoise({ text }), "jellyfin-web's scroll buttons called after they are taken off the page");
+    assert.equal(knownPageNoise({ text: 'Uncaught TypeError: e.scrollHandler is not a function' }), KNOWN_PAGE_NOISE[1].name);
+});
+
 test('anything else is not, so it still fails a check', () => {
     for (const text of [
+        'TypeError: Cannot read properties of null (reading \'scrollHandler\')',
+        'TypeError: jfss.scrollHandler.bind is not a function at ours',
         "TypeError: Cannot read properties of undefined (reading 'showNotification')",
         "TypeError: Failed to execute 'showNotification' on 'ServiceWorkerRegistration': The notification title is empty.",
         'Error: player cannot be null',

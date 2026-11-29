@@ -38,12 +38,11 @@ internal static class KitMaintenanceServiceCollectionExtensions
 
         services.AddSingleton(static provider =>
         {
-            var options = provider.GetRequiredService<KitOptions>();
-            var logger = options.CreateLogger(provider.GetRequiredService<ILoggerFactory>(), KitMaintenance.LoggerComponent);
+            var logger = provider.KitLogger(KitMaintenance.LoggerComponent);
             var gates = provider.GetServices<KitMaintenanceGate>()
                 .Select(g => (g.Name, (Func<CancellationToken, Task<IDisposable?>>)(cancellationToken => g.Hold(provider, cancellationToken))))
                 .ToList();
-            return new KitMaintenance(() => KitComponents.CreateAll<IKitMaintenanceStep>(provider, logger), logger, options.Clock(provider), gates);
+            return new KitMaintenance(() => KitComponents.CreateAll<IKitMaintenanceStep>(provider, logger), logger, provider.KitClock(), gates);
         });
         services.AddKitDiagnosticsSource(DiagnosticsKey, static provider =>
         {
@@ -82,8 +81,8 @@ internal static class KitMaintenanceServiceCollectionExtensions
     /// takes the plugin's hold over its own work that mustn't run beside the maintenance,
     /// waiting as long as it chooses, and returns it (disposed when the run ends), or null to skip the run (logged, and
     /// Diagnostics <c>Maintenance</c> shows <c>LastRun.Skipped</c>). A gate that throws is logged as an Error, and the run
-    /// goes ahead without it. Gates are passed in the order they were added. Optional: without one the maintenance runs as
-    /// before.
+    /// goes ahead without it. Gates are passed in the order they were added. Optional: without one the maintenance always
+    /// runs.
     /// </summary>
     /// <param name="services">The server's service collection.</param>
     /// <param name="name">The gate's name for logs and Diagnostics.</param>

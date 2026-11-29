@@ -125,7 +125,7 @@ public sealed class KitPagesShellTests
     public void TheShellMarker_IsTheOneTheHeadFragmentKeepsVisible()
     {
         var kit = new PageTestKit();
-        var fragment = FallbackRouteHeadFragment.Build("jfkt", ("alpha", "Alpha"));
+        var fragment = FallbackRouteHeadFragmentTests.BuildFragment("jfkt", ("alpha", "Alpha"));
 
         Assert.Contains(":not([" + IndexHtmlMarkers.Page("jfkt") + "])", fragment, StringComparison.Ordinal);
         Assert.Contains(IndexHtmlMarkers.Page("jfkt") + "=\"alpha\"", KitPageMarkup.Shell(kit.Options, kit.Options.Pages[0]), StringComparison.Ordinal);

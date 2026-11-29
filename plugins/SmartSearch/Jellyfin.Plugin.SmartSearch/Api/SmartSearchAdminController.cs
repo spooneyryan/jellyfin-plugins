@@ -70,18 +70,18 @@ public class SmartSearchAdminController : ControllerBase
 
     /// <summary>
     /// Gives a saved query to another user: for a query kept after its owner was deleted. A name the user already uses
-    /// gets a number. A query auto-collections use moves with them (reassign the auto-collection), alone only with
+    /// gets a number. A query dynamic collections use moves with them (reassign the dynamic collection), alone only with
     /// <c>force=true</c>; a query that uses an administrator-only field
     /// goes only to an administrator; the user's <c>MaxSavedQueriesPerUser</c> holds.
     /// </summary>
     /// <param name="id">The query's id.</param>
     /// <param name="request">The new owner, read strictly.</param>
-    /// <param name="force">Whether a query auto-collections use moves alone; they then stop until they follow another query.</param>
+    /// <param name="force">Whether a query dynamic collections use moves alone; they then stop until they follow another query.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <response code="204">Done.</response>
     /// <response code="400">The body isn't valid, or no user has the id (<c>UnknownUser</c>).</response>
     /// <response code="404">No query of this id.</response>
-    /// <response code="409">Auto-collections use the query and <c>force</c> isn't set (<c>BreaksAutoCollections</c>), it uses an administrator-only field and the user isn't an administrator (<c>AdminOnlyField</c>), or the user has as many queries as allowed (<c>QuotaReached</c>).</response>
+    /// <response code="409">Dynamic collections use the query and <c>force</c> isn't set (<c>BreaksAutoCollections</c>), it uses an administrator-only field and the user isn't an administrator (<c>AdminOnlyField</c>), or the user has as many queries as allowed (<c>QuotaReached</c>).</response>
     /// <response code="503">The saved queries can't be written now.</response>
     /// <returns>Nothing.</returns>
     [HttpPost("Queries/{id}/Owner")]
@@ -116,18 +116,19 @@ public class SmartSearchAdminController : ControllerBase
     /// or <c>Name</c>; queries of owners not found are skipped. Every query is kept as it is, those this version can't run
     /// included; a record without a query or an id, a repeated id, a query with an administrator-only field for an owner
     /// who isn't an administrator, and a query past its owner's quota are skipped with a note. Settings are never applied.
-    /// The report lists the auto-collection references the import would break (<c>BrokenAutoCollections</c>).
+    /// The report lists the dynamic collection references the import would break (<c>BrokenAutoCollections</c>).
     /// </summary>
     /// <param name="mode"><c>Merge</c> or <c>Replace</c>.</param>
     /// <param name="dryRun">Whether to only report; true when left out.</param>
     /// <param name="mapUsersBy"><c>Id</c> or <c>Name</c>.</param>
-    /// <param name="force">Whether a real run goes ahead although it breaks auto-collection references.</param>
+    /// <param name="force">Whether a real run goes ahead although it breaks dynamic collection references.</param>
     /// <response code="200">The report.</response>
     /// <response code="400">Not an export of Smart Search, or a bad option.</response>
     /// <response code="409">A newer schema, read-only data, users matched by name while the list of users deleted on this server can't be read, or references it would break without <c>force</c> (<c>BreaksAutoCollections</c>).</response>
     /// <response code="413">Over 100 MB.</response>
     /// <returns>The import report.</returns>
     [HttpPost("Import")]
+    [RawBody]
     [RequestSizeLimit(ExportEnvelope.MaxImportBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -148,11 +149,11 @@ public class SmartSearchAdminController : ControllerBase
     /// <summary>
     /// <i>Remap by name</i>: each owner id this server doesn't know whose last seen name is one user's name here gets
     /// that user's id, after a snapshot. Users deleted on this server are never remapped. A dry run (the default) only
-    /// reports, with the auto-collection references the remap would break and why a real run would be refused.
+    /// reports, with the dynamic collection references the remap would break and why a real run would be refused.
     /// </summary>
     /// <param name="by">How to match: <c>Name</c> (the only way).</param>
     /// <param name="dryRun">Whether to only report; true when left out.</param>
-    /// <param name="force">Whether a real run goes ahead although it breaks auto-collection references.</param>
+    /// <param name="force">Whether a real run goes ahead although it breaks dynamic collection references.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <response code="200">The report.</response>
     /// <response code="400">Another way to match.</response>
@@ -187,7 +188,8 @@ public class SmartSearchAdminController : ControllerBase
 
     /// <summary>
     /// Lists the snapshots of the saved queries, newest first: the daily ones (<c>SnapshotsToKeep</c>) and those taken
-    /// before an operation (an import, a restore, a deleted user's policy, <i>Remap by name</i>).
+    /// before an operation (an import, a restore, a deleted user's policy, <i>Remap by name</i>). <c>AutoCollections</c>
+    /// lists the dynamic collection definitions' snapshots in the same shape.
     /// </summary>
     /// <response code="200">The snapshots.</response>
     /// <returns>The list.</returns>
@@ -196,12 +198,14 @@ public class SmartSearchAdminController : ControllerBase
     public ActionResult<IDictionary<string, object?>> GetSmartSearchSnapshots() => Ok(_queries.GetSnapshots());
 
     /// <summary>
-    /// Restores a snapshot of the saved queries, after a snapshot of what is there now. A dry run reports the
-    /// auto-collection references the restore would break (<c>BrokenAutoCollections</c>).
+    /// Restores a snapshot of the saved queries or of the dynamic collection definitions (the name says which), after a
+    /// snapshot of what is there now. For the saved queries a dry run reports the dynamic collection references the
+    /// restore would break (<c>BrokenAutoCollections</c>); for the definitions it reports how many there would be
+    /// (<c>AutoCollections</c>).
     /// </summary>
     /// <param name="name">The snapshot's name, as listed.</param>
     /// <param name="dryRun">Whether to only report; false when left out.</param>
-    /// <param name="force">Whether a real run goes ahead although it breaks auto-collection references.</param>
+    /// <param name="force">Whether a real run goes ahead although it breaks dynamic collection references.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <response code="200">What was, or would be, restored.</response>
     /// <response code="400">No name.</response>

@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// A clip's rename on the My Clips page (Rename and Rename file, since 1.2.0): the record's name, its clip file's name,
+/// A clip's rename on the My Clips page (Rename and Rename file): the record's name, its clip file's name,
 /// or both in one write, for the clip's owner only. Composed by <see cref="ClipService"/>; the file part goes through
 /// <see cref="ClipFileOps"/> (<see cref="ClipFileOps.RenameOnce"/>).
 /// </summary>
@@ -28,7 +28,7 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// that is there (503 otherwise, nothing changed), only while the file is there (404, and a file gone from a folder that isn't
 /// recognised as the clips' own is its folder's 503), and only a path the guard accepts (404).</para>
 /// <para><b>The new file name</b> is the one Bookmarks gives the clip now (<see cref="ClipFileNaming.BuildRenamedFileName"/>:
-/// the record's name (never its note since 1.2.0), and the range the file holds), in the same folder, made unique
+/// the record's name (never its note), and the range the file holds), in the same folder, made unique
 /// (<see cref="ClipFileOps.ChooseRenameTarget"/>, under <see cref="ClipFileOps.NameGate"/>). A name the file has already,
 /// numbered or not, is no rename. The name's <c>UpdatedAt</c> moves only when the name changes (the token of an open
 /// editor); renaming the file alone is the clip's bookkeeping, as a finished job's is.</para>
@@ -185,6 +185,7 @@ internal sealed class ClipFileRenamer
             ClipFileResult? failed = null;
             ClipRenameEntry? moved = null;
             Exception? unreachable = null;
+            string? unreachableAt = null;
             Bookmark? written;
             try
             {
@@ -260,6 +261,7 @@ internal sealed class ClipFileRenamer
                         {
                             // Nothing chosen, nothing moved: the attempt ends, and is made again outside the lock.
                             unreachable = lookUp ?? new IOException(ClipFileOps.FolderUnreachableMessage);
+                            unreachableAt = source;
                             return b;
                         }
 
@@ -269,8 +271,7 @@ internal sealed class ClipFileRenamer
                             return after;
                         }
 
-                        // Another record names this file too (after an import, a restore or a version before
-                        // 1.1.3): moving it would leave that one "File missing", so nothing moves.
+                        // Another record names this file too (after an import, a restore or an older version): moving it would leave that one "File missing", so nothing moves.
                         if (_files.NamedByAnother(source, b.Id) is { } other)
                         {
                             _logger.LogWarning("Refused to rename the clip file of bookmark {BookmarkId}: bookmark {OtherId} names that file too", b.Id, other.Id);
@@ -334,7 +335,7 @@ internal sealed class ClipFileRenamer
 
                 _logger.LogDebug("Renamed {From} to {To} for bookmark {BookmarkId}", moved.From, moved.To, bookmarkId);
 
-                // Since 1.3.0: the clip's artwork follows its file's new name (never failing the rename).
+                // The clip's artwork follows its file's new name (never failing the rename).
                 await _files.ArtworkAfterRenameAsync(bookmarkId, moved.From, moved.To).ConfigureAwait(false);
                 return written!;
             }
@@ -352,7 +353,7 @@ internal sealed class ClipFileRenamer
                     continue;
                 }
 
-                _files.WarnRenameTargetUnreachable(unreachable);
+                _files.WarnRenameTargetUnreachable(unreachable, unreachableAt);
                 throw PluginException.Unavailable(ClipFileOps.FolderUnreachableMessage);
             }
 

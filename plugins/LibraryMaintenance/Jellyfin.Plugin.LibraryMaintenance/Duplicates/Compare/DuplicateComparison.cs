@@ -13,6 +13,8 @@ using Jellyfin.Plugin.LibraryMaintenance.Settings;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.LibraryMaintenance.Duplicates.Compare;
 
@@ -47,6 +49,7 @@ internal sealed partial class DuplicateComparison : IDuplicateComparison
     private readonly IMediaSourceManager _mediaSources;
     private readonly IUserDataManager _userData;
     private readonly IUserManager _users;
+    private readonly ILogger<DuplicateComparison> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DuplicateComparison"/> class.
@@ -56,8 +59,10 @@ internal sealed partial class DuplicateComparison : IDuplicateComparison
     /// <param name="mediaSources">The media source manager, for the stored streams.</param>
     /// <param name="userData">The user data manager, for the play counts.</param>
     /// <param name="users">The user manager.</param>
-    public DuplicateComparison(IDuplicateGroups groups, ILibraryManager library, IMediaSourceManager mediaSources, IUserDataManager userData, IUserManager users)
+    /// <param name="logger">The logger (this class's own); none in tests.</param>
+    public DuplicateComparison(IDuplicateGroups groups, ILibraryManager library, IMediaSourceManager mediaSources, IUserDataManager userData, IUserManager users, ILogger<DuplicateComparison>? logger = null)
     {
+        _logger = logger ?? NullLogger<DuplicateComparison>.Instance;
         _groups = groups;
         _library = library;
         _mediaSources = mediaSources;
@@ -86,11 +91,12 @@ internal sealed partial class DuplicateComparison : IDuplicateComparison
             return null;
         }
 
+        var started = Environment.TickCount64;
         var copies = Copies(group, out var truncated);
         var states = await FileStatesAsync(copies.Select(c => c.Item), cancellationToken).ConfigureAwait(false);
         var users = Users();
         var dtos = copies.Select(c => Copy(c.Item, c.EntryId, c.Role, states.GetValueOrDefault(c.Item.Id, "Unknown"), users)).ToList();
-        return new LibraryMaintenanceDuplicateCompareDto
+        var result = new LibraryMaintenanceDuplicateCompareDto
         {
             GroupId = group.GroupId,
             DisplayTitle = group.DisplayTitle,
@@ -99,6 +105,8 @@ internal sealed partial class DuplicateComparison : IDuplicateComparison
             Truncated = truncated,
             Best = Best(dtos),
         };
+        _logger.LogDebug("Compared {Copies} copies of group {GroupId} in {Milliseconds} ms", dtos.Count, group.GroupId, Environment.TickCount64 - started);
+        return result;
     }
 
     /// <summary>
@@ -281,9 +289,24 @@ internal sealed partial class DuplicateComparison : IDuplicateComparison
             await Task.WhenAny(Task.WhenAll(checks.Values), Task.Delay(FileCheckTimeout, cancellationToken)).ConfigureAwait(false);
         }
 
+        var noAnswer = 0;
         foreach (var (id, check) in checks)
         {
+            noAnswer += check.IsCompletedSuccessfully ? 0 : 1;
             states[id] = !check.IsCompletedSuccessfully ? "Unknown" : await check.ConfigureAwait(false) ? "Present" : "Missing";
+        }
+
+        _logger.LogDebug(
+            "File checks of the copies: {Present} present, {Missing} missing, {Unknown} not checked ({NoAnswer} gave no answer within {Seconds} s)",
+            states.Values.Count(s => s == "Present"),
+            states.Values.Count(s => s == "Missing"),
+            states.Values.Count(s => s == "Unknown"),
+            noAnswer,
+            FileCheckTimeout.TotalSeconds);
+        if (noAnswer > 0)
+        {
+            // No paths at Warning: a sleeping disk or a dead mount is what the line is for.
+            _logger.LogWarning("{Count} of {Total} file checks didn't answer within {Seconds} s; those copies show as not checked", noAnswer, checks.Count, FileCheckTimeout.TotalSeconds);
         }
 
         return states;

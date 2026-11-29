@@ -495,6 +495,30 @@ public sealed class ReleaseInstallTests
     }
 
     [Fact]
+    public async Task ReleaseInstall_BuildsWithoutTheDeveloperDemos_EvenWhenTheEnvironmentAsksForThem()
+    {
+        // An environment variable is an MSBuild property, so IncludeKitDemos=true in the environment would compile Bookmarks'
+        // developer demos into a Release build. RefCheck's build fails when IncludeKitDemos is true: a release install
+        // succeeds only because Deploy-Plugin.ps1 passes -p:IncludeKitDemos=false to every Release build. A Debug deploy (a
+        // sandbox's) keeps what the environment and the project say.
+        using var repo = await ReleaseRepository.CreateAsync();
+        var built = await ReleaseRepository.CompileAsync(repo.Combine("built"), "1.10.0.0", "Released");
+        await repo.CommitAsync("1.10.0.0", "1.10.0", built);
+        await repo.TagAsync("refcheck/v1.10.0");
+        const string demosOn = "$env:IncludeKitDemos = 'true'";
+
+        var release = await repo.InstallAsync(string.Empty, demosOn);
+        Assert.True(release.ExitCode == 0, release.Output);
+        Assert.Equal("installed", release.Lines[^1]);
+        Assert.DoesNotContain(release.Lines, l => l.Contains("built with the developer demos", StringComparison.Ordinal));
+        Assert.True(File.Exists(Path.Combine(repo.Data, "plugins", "RefCheck_1.10.0.0", "Jellyfin.Plugin.RefCheck.dll")), release.Output);
+
+        var debug = await repo.DeployAsync("-Configuration Debug", demosOn);
+        Assert.Contains(debug.Lines, l => l.Contains("RefCheck: built with the developer demos (release tests)", StringComparison.Ordinal));
+        Assert.Equal("stopped: Build of RefCheck failed.", debug.Lines[^1]);
+    }
+
+    [Fact]
     public async Task DeployRealServer_InstallsNothingButTheReleaseWorktreeThisRunMade_AsItWasTagged()
     {
         // Deploy-Plugin.ps1 -RealServer, run on its own: it refuses everything but what Install-RealServer.ps1 hands it, the
@@ -666,8 +690,10 @@ internal sealed class ReleaseRepository : IDisposable
 
     // A plugin "build" without a compiler or a restore: Publish copies the prebuilt assembly where the compiler writes its
     // output (obj\<Configuration>\net9.0, which Deploy-Plugin.ps1 checks a run folder's build against), then
-    // from there into dotnet publish's -o, as dotnet publish does.
+    // from there into dotnet publish's -o, as dotnet publish does. A build with IncludeKitDemos true (Bookmarks' developer
+    // demos, plugins/Bookmarks/KitDemos.props) fails, so a test sees which builds would carry them.
     private const string CopyingProject = "<Project>\n  <Target Name=\"Restore\" />\n  <Target Name=\"Publish\">\n"
+        + "    <Error Condition=\"'$(IncludeKitDemos)' == 'true'\" Text=\"RefCheck: built with the developer demos (release tests)\" />\n"
         + "    <Copy SourceFiles=\"$(MSBuildThisFileDirectory)prebuilt\\Jellyfin.Plugin.RefCheck.dll\" DestinationFolder=\"$(MSBuildThisFileDirectory)obj\\$(Configuration)\\net9.0\" />\n"
         + "    <Copy SourceFiles=\"$(MSBuildThisFileDirectory)obj\\$(Configuration)\\net9.0\\Jellyfin.Plugin.RefCheck.dll\" DestinationFolder=\"$(PublishDir)\" />\n  </Target>\n</Project>\n";
 

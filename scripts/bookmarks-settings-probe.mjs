@@ -40,6 +40,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -83,6 +84,11 @@ for (const name of ['admin', 'viewer', 'viewer2']) {
 }
 const bookmarksGuid = (/^guid:\s*"?([0-9a-fA-F-]{36})"?/m.exec(fs.readFileSync(path.join(repoRoot, 'plugins', 'Bookmarks', 'build.yaml'), 'utf8')) || [])[1];
 if (!bookmarksGuid) throw new Error('no guid in plugins/Bookmarks/build.yaml');
+// The name and version of the build the sandbox runs, from the build file of its Jellyfin line.
+const buildFile = fs.readFileSync(path.join(repoRoot, 'plugins', 'Bookmarks', buildFileFor(sandboxRoot)), 'utf8');
+const bookmarksName = (/^name:\s*"?([^"\r\n]+)"?/m.exec(buildFile) || [])[1];
+const bookmarksVersion = (/^version:\s*"?([0-9.]+)"?/m.exec(buildFile) || [])[1];
+if (!bookmarksName || !bookmarksVersion) throw new Error(`no name or version in plugins/Bookmarks/${buildFileFor(sandboxRoot)}`);
 for (const p of [workRoot]) {
     const rel = path.relative(path.join(repoRoot, '.sandbox'), p);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || /programdata[\\/]jellyfin/i.test(p)) throw new Error(`refusing to work in ${p}`);
@@ -197,7 +203,7 @@ async function run(context) {
     evidence.savedSettings = context.saved;
     const d0 = await diagnostics();
     evidence.pluginVersion = d0.PluginVersion;
-    check('the plugin is 1.2.2.0', d0.PluginVersion === '1.2.2.0', d0.PluginVersion);
+    check(`the plugin is ${bookmarksVersion}`, d0.PluginVersion === bookmarksVersion, d0.PluginVersion);
 
     // The probe's own bookmark, named and with a note: counted in step 1, its clip made in step 4. As long a range as the
     // movie has (the sandbox's is 3 minutes): an Accurate clip of it with the slow preset runs for seconds, long enough for
@@ -263,9 +269,9 @@ async function run(context) {
     const disposition = exported.headers.get('content-disposition') || '';
     evidence.export = { status: exported.status, disposition, cacheControl: exported.headers.get('cache-control'), bytes: exported.text.length,
         envelope: envelope && { format: envelope.Format, plugin: envelope.Plugin, version: envelope.PluginVersion, schema: envelope.SchemaVersion, users: envelope.Users.length, records: envelope.Data.Bookmarks.length, archive: envelope.Archive.length } };
-    check('3. Export: the kit\'s envelope of Bookmarks 1.2.2.0, schema 2, as an attachment that isn\'t cached',
+    check(`3. Export: the kit's envelope of ${bookmarksName} ${bookmarksVersion}, schema 2, as an attachment that isn't cached`,
         exported.status === 200 && /attachment/i.test(disposition) && /bookmarks-export-\d{8}-\d{6}\.json/.test(disposition) && /no-store/i.test(exported.headers.get('cache-control') || '')
-        && envelope && envelope.Format === 'jellyfin-plugin-export/1' && envelope.Plugin === 'Bookmarks' && envelope.PluginVersion === '1.2.2.0' && envelope.SchemaVersion === 2, evidence.export);
+        && envelope && envelope.Format === 'jellyfin-plugin-export/1' && envelope.Plugin === bookmarksName && envelope.PluginVersion === bookmarksVersion && envelope.SchemaVersion === 2, evidence.export);
     const dry = await call('admin', 'POST', '/Bookmarks/Admin/Import', { raw: exported.text });
     evidence.importDryRun = dry.json && { records: dry.json.Records, users: dry.json.Users, clipsBeingMade: dry.json.ClipsBeingMade, notes: dry.json.Notes };
     check('3. its import, a dry run by default: nothing new, nothing written', dry.status === 200 && dry.json && dry.json.DryRun === true && dry.json.Records.Added === 0

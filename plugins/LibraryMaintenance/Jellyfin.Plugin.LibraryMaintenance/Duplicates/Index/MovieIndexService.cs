@@ -35,8 +35,7 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Duplicates.Index;
 /// <para>A failed build: <c>LastError</c> says so in a fixed sentence (the log has the exception); for
 /// <see cref="FailureBackoff"/> after it a read doesn't start another build, so a page polling a server whose builds fail
 /// doesn't start one per request; <see cref="Rebuild"/> retries at once.</para>
-/// <para>Our own actions (1.1) rebuild through <see cref="Rebuild"/>: there is no snapshot patching (decided
-/// 2026-11-01).</para>
+/// <para>A change the plugin makes itself would rebuild through <see cref="Rebuild"/>: a snapshot is never patched.</para>
 /// </remarks>
 internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
 {
@@ -160,6 +159,7 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
     /// <inheritdoc />
     public LibraryMaintenanceDuplicateIndexDto RequestRebuild(User? user)
     {
+        _logger.LogDebug("Rebuild of the movie index asked by {UserId}", user?.Id.ToString("N") ?? "an API key");
         NoteUse();
         Rebuild();
         var snapshot = Current;
@@ -183,7 +183,7 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
     }
 
     /// <summary>
-    /// Builds the index (an administrator's request, or our own action in 1.1), or asks for one more after the running
+    /// Builds the index (an administrator's request), or asks for one more after the running
     /// build. While a library scan runs and an index exists, it waits for the post-scan build (the scan rule).
     /// </summary>
     /// <returns>The running builds' task: it ends when no build runs any more (at once when none started).</returns>
@@ -247,7 +247,7 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
     }
 
     /// <summary>
-    /// Describes the index for Diagnostics (the cost numbers measured before 1.0): the last build's time, counts and cost, and
+    /// Describes the index for Diagnostics: the last build's time, counts and cost, and
     /// the builds since the server started. Its counts cover every library the index read (<c>Scope</c>), so Diagnostics
     /// shows them only to an administrator who can open every one.
     /// </summary>
@@ -395,7 +395,7 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
         };
     }
 
-    // Whether a caller sees a movie the build left out (the 1.0 verifier): in one of their libraries, and not one their
+    // Whether a caller sees a movie the build left out: in one of their libraries, and not one their
     // parental rating or tags hide, so "Skipped: no name" and "Left out by the excluded folders" count only those.
     private static bool Sees(IndexLeftOut movie, IReadOnlySet<Guid>? scope, IReadOnlySet<Guid>? hidden)
         => (scope is null || movie.LibraryIds.Any(scope.Contains)) && (hidden is null || !hidden.Contains(movie.Id));
@@ -466,6 +466,17 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
         return _visibility.Hidden(snapshot, user, libraries)?.Ids;
     }
 
+    // With libraries chosen in the settings, how many of them the index can't read: gone, or disabled in Jellyfin (counted
+    // against the libraries a build reads, so with none read that is every chosen one). Asked only when libraries are
+    // chosen, so a status never reads the server's libraries otherwise.
+    private int MissingLibraries(MovieIndexSnapshot? snapshot)
+    {
+        var configuration = _configuration.GetConfiguration();
+        return snapshot is not null && (configuration.IncludedLibraryIds?.Length ?? 0) > 0
+            ? _builder.UnreadIncludedLibraries(configuration)
+            : 0;
+    }
+
     private LibraryMaintenanceDuplicateIndexDto Status(MovieIndexSnapshot? snapshot, IReadOnlySet<Guid>? scope, IReadOnlySet<Guid>? hidden)
     {
         bool rebuilding, dirty;
@@ -514,7 +525,8 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
             Skipped = stats?.Skipped ?? 0,
             Excluded = stats?.Excluded ?? 0,
             LastError = lastError,
-            LastErrorUtc = lastErrorUtc
+            LastErrorUtc = lastErrorUtc,
+            MissingLibraries = MissingLibraries(snapshot)
         };
     }
 
@@ -531,6 +543,21 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
     // While Duplicates is off it is only marked.
     private void OnSettingsChanged(object? sender, PluginConfigurationChangedEventArgs e)
     {
+        try
+        {
+            ApplySettings(e);
+        }
+        catch
+        {
+            // Whatever the settings changed, the index can't be shown as current: out of date until the next build. The
+            // provider logs the failure.
+            MarkDirty();
+            throw;
+        }
+    }
+
+    private void ApplySettings(PluginConfigurationChangedEventArgs e)
+    {
         var turnedOn = e.Current.DuplicatesEnabled && !e.Previous.DuplicatesEnabled;
         if (!turnedOn && string.Equals(IndexKey(e.Previous), IndexKey(e.Current), StringComparison.Ordinal))
         {
@@ -539,10 +566,12 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
 
         if (!e.Current.DuplicatesEnabled)
         {
+            _logger.LogInformation("The settings changed what the movie index reads; it is out of date and stays unbuilt while Duplicates is off");
             MarkDirty();
             return;
         }
 
+        _logger.LogInformation("The settings changed what the movie index reads; it is out of date and is built again");
         _ = Trigger(BuildReason.Settings);
     }
 
@@ -573,6 +602,7 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
             {
                 // A build failed moments ago: a read doesn't start another (the index is as out of date as it was).
                 _backedOff++;
+                _logger.LogDebug("A read didn't start a movie index build: the last one failed {Seconds} s ago", (long)(_time.GetUtcNow() - failed).TotalSeconds);
                 return Task.CompletedTask;
             }
 
@@ -580,6 +610,7 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
             if (IsBackground(reason) && !IsWarm())
             {
                 // Nobody used the page lately and the warm-up is off: the next read builds it.
+                _logger.LogDebug("The movie index is out of date ({Reason:l}); it is built at the next read", ReasonText(reason, false));
                 return _running ?? Task.CompletedTask;
             }
 
@@ -608,6 +639,7 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
     private void DeferUntilScanEnds(BuildReason reason)
     {
         _deferredByScan++;
+        _logger.LogDebug("The movie index build ({Reason:l}) waits for the library scan to end", ReasonText(reason, false));
         if (_waitingForScan)
         {
             if (IsBackground(_deferredReason))
@@ -706,6 +738,7 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
     {
         // The post-scan build starts once the scan has read the libraries, though IsScanRunning is still true then.
         var duringScan = reason != BuildReason.Scan && _library.IsScanRunning;
+        _logger.LogDebug("Building the movie index ({Reason:l})", ReasonText(reason, duringScan));
         var started = _time.GetTimestamp();
         var allocated = GC.GetAllocatedBytesForCurrentThread();
         MovieIndexSnapshot snapshot;
@@ -735,14 +768,19 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
                 _builds[reason] = _builds.GetValueOrDefault(reason) + 1;
             }
 
+            // Two sandbox probes parse this line up to its reason: anything new goes after it.
             _logger.LogInformation(
-                "Library Maintenance indexed {Movies} movies in {Entries} entries ({Broken} with a broken merge) from {Libraries} libraries in {Milliseconds} ms ({Reason:l})",
+                "Library Maintenance indexed {Movies} movies in {Entries} entries ({Broken} with a broken merge) from {Libraries} libraries in {Milliseconds} ms ({Reason:l}); index {Version}, {Skipped} without a name, {Excluded} under excluded folders, {Owned} owned items left out",
                 content.Stats.Movies,
                 content.Stats.Entries,
                 content.Stats.BrokenEntries,
                 content.Libraries.Count,
                 (long)elapsed.TotalMilliseconds,
-                ReasonText(reason, duringScan));
+                ReasonText(reason, duringScan),
+                snapshot.Version,
+                content.Stats.Skipped,
+                content.Stats.Excluded,
+                content.Stats.Owned);
         }
         catch (OperationCanceledException) when (_stoppingToken.IsCancellationRequested)
         {
@@ -751,10 +789,10 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Library Maintenance couldn't build its movie index; the index before it stays in use");
+            int failures;
             lock (_gate)
             {
-                _failures++;
+                failures = ++_failures;
 
                 // A fixed sentence: an exception's message can name a path or a title (LastError has neither).
                 _lastError = "The movie index couldn't be built (" + ex.GetType().Name + "); the server's log has the details.";
@@ -762,6 +800,13 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
                 _lastErrorUtc = _failedAt.Value.UtcDateTime;
             }
 
+            _logger.LogError(
+                ex,
+                "Library Maintenance couldn't build its movie index ({Reason:l}, after {Milliseconds} ms, failure {Failures} since the server started); {Kept:l}",
+                ReasonText(reason, duringScan),
+                (long)_time.GetElapsedTime(started).TotalMilliseconds,
+                failures,
+                Current is null ? "there is no index yet" : "the index before it stays in use");
             return false;
         }
 
@@ -774,6 +819,33 @@ internal sealed class MovieIndexService : IDuplicatesIndex, IDisposable
             _logger.LogWarning(ex, "Library Maintenance couldn't drop what it made from its old movie index");
         }
 
+        WarnOfMissingLibraries(snapshot.Libraries.Count);
         return true;
+    }
+
+    // After a build: libraries chosen in the settings that the index can't read (no longer on the server, or disabled in
+    // Jellyfin) are left out without a word in the index itself, so the log says so, counting what the Duplicates tab
+    // counts (MissingLibraries). Outside the build's try: the new index is in use by now, so a failure here is only a
+    // missing hint and must not count as a failed build.
+    private void WarnOfMissingLibraries(int read)
+    {
+        try
+        {
+            var configuration = _configuration.GetConfiguration();
+            if ((configuration.IncludedLibraryIds ?? []).Length == 0)
+            {
+                return;
+            }
+
+            var unread = _builder.UnreadIncludedLibraries(configuration);
+            if (unread > 0)
+            {
+                _logger.LogWarning("{Count} of the libraries chosen in Library Maintenance's settings can't be read: they are no longer on this server, or disabled in Jellyfin; the movie index reads {Read} libraries", unread, read);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Library Maintenance couldn't check for chosen libraries that are gone after building its movie index");
+        }
     }
 }

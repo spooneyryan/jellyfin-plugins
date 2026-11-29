@@ -178,6 +178,25 @@ public sealed class ClipStorageGuardTests : IDisposable
     }
 
     [Fact]
+    public async Task AnExportsRefusal_IsLoggedAsAnExport_AndAnEstimatesNotAtAll()
+    {
+        _configuration.MinFreeSpaceMegabytes = 0;
+        _probe.Available(1 * Gb);
+        var playlist = Guid.NewGuid();
+        var export = Guid.NewGuid();
+
+        Assert.True((await _guard.CheckBeforeQueueAsync(Folder, 2 * Gb, ClipJobRef.None, Ct)).Refused);
+        Assert.Empty(_logger.At(LogLevel.Information));
+
+        Assert.True((await _guard.CheckBeforeQueueAsync(Folder, 2 * Gb, ClipJobRef.ExportOf(playlist), Ct)).Refused);
+        Assert.True((await _guard.CheckAtClaimAsync(Folder, 2 * Gb, ClipJobRef.Export(export), Ct)).Refused);
+
+        Assert.StartsWith($"Refused a new export of playlist {playlist}: ", Assert.Single(_logger.At(LogLevel.Information)).Message, StringComparison.Ordinal);
+        Assert.StartsWith($"The playlist export {export} was refused when it was about to start: ", Assert.Single(_logger.At(LogLevel.Warning)).Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains("bookmark", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AFolderWhoseFreeSpaceCantBeRead_SwitchesTheGuardOffForIt_WithOneWarning()
     {
         _probe.Unknown(error: 5);
@@ -341,6 +360,7 @@ public sealed class ClipStorageGuardTests : IDisposable
 
     [Theory]
     [InlineData(-28, true)] // Fast (MKV) into a full disk: exit code and text
+    [InlineData(228, true)] // the same on Linux, where an exit code is one byte
     [InlineData(-22, true)] // the MP4 muxer's lines are UNVERIFIED; the text alone is enough
     [InlineData(null, true)]
     public void FfmpegsLinesOfAFullDisk_AreTheClipDriveIsFull(int? exitCode, bool full)
@@ -355,9 +375,19 @@ public sealed class ClipStorageGuardTests : IDisposable
     public void ExitCodeMinus28_AloneIsAFullDisk()
         => Assert.Equal("ffmpeg's exit code -28", ClipStorageGuard.DiskFullSignal(new ClipExtractionException("ffmpeg failed with exit code -28.") { ExitCode = -28 }));
 
+    [Fact]
+    public void OnLinux_ExitCode228AndErrno28_AreAFullDisk()
+    {
+        Assert.Equal("ffmpeg's exit code 228", ClipStorageGuard.DiskFullSignal(new ClipExtractionException("ffmpeg failed with exit code 228.") { ExitCode = 228 }));
+        Assert.Equal("errno 28", ClipStorageGuard.DiskFullSignal(new IOException("No space left on device : '/clips/a.mp4'", 28)));
+    }
+
     [Theory]
     [InlineData(unchecked((int)0x80070070), true)] // ERROR_DISK_FULL
     [InlineData(unchecked((int)0x80070027), true)] // ERROR_HANDLE_DISK_FULL
+    [InlineData(28, true)] // ENOSPC, as .NET reports it on Linux
+    [InlineData(122, true)] // EDQUOT on Linux: the quota is used up
+    [InlineData(17, false)] // EEXIST
     [InlineData(unchecked((int)0x80070020), false)] // a sharing violation
     [InlineData(unchecked((int)0x80070005), false)] // access denied
     public void AnIOExceptionOfAFullDisk_IsRecognised_AlsoInsideAnother(int hresult, bool full)

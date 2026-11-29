@@ -26,7 +26,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Bookmarks.Tests.Clips;
 
 /// <summary>
-/// The clip artwork (since 1.3.0 / 2.1.0): on real files in temporary clip folders, a clip's video's images are copied
+/// The clip artwork: on real files in temporary clip folders, a clip's video's images are copied
 /// beside the clip file as <c>&lt;clip&gt;-poster</c>, <c>-fanart</c> and (an episode's) <c>-thumb</c>, only local image files
 /// that are there, nothing with the setting off; the artwork follows a rename and goes with a delete; the daily clean-up
 /// deletes only orphaned artwork named after a Bookmarks clip, never in a clip folder that is offline or not recognised; and
@@ -301,6 +301,26 @@ public sealed class ClipArtworkTests : IDisposable
         ClipFileSupport.PlugIn(_root);
         Assert.True(File.Exists(orphan));
         Assert.Equal((1, 0), (offline.FoldersLeftOut, offline.Deleted));
+    }
+
+    [Fact]
+    public async Task AClipInAFolderNotRecognised_GetsNoArtwork_UntilTheFolderIsRecognisedAgain()
+    {
+        // A recorded clip folder without its marker isn't proven to be the clips' own (another disk at its place): nothing
+        // is written there, by the clip's own sync or by the daily one.
+        var clip = await AddClipAsync(ClipName);
+        ClipFileSupport.UnmarkClipFolder(_root);
+
+        var one = await _artwork.SyncAsync(clip.Id, Ct);
+        var all = await _artwork.SyncAllAsync(Ct);
+
+        Assert.Equal([ClipName], Directory.GetFiles(_alice).Select(Path.GetFileName));
+        Assert.Equal((0, 0, 0, 0), (one.Written, one.Failed, all.Written, all.Failed));
+
+        await ClipFileSupport.MarkClipFolderAsync(_store, _root);
+        var marked = await _artwork.SyncAllAsync(Ct);
+        Assert.Equal(2, marked.Written);
+        Assert.True(File.Exists(Art("poster", ".jpg")));
     }
 
     [Fact]

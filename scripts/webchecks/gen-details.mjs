@@ -20,13 +20,15 @@
 //                                          more, the four orders, paging past 20, Load more's 403), names and texts isolated
 //   userratings-details-je.json            je, admin: the section beside Jellyfin Enhanced's review section, no style rule
 //                                          of JE's on it, the slider's keys past JE's listener, the TV D-pad on Tagged Movie
-//                                          with and without the section (recorded: JE 12.14's trap)
+//                                          with and without the section (recorded: JE 12.14's trap; without the section
+//                                          the D-pad leaves the buttons row only when anything focusable lies below it,
+//                                          which JE 12.17's closed Reviews no longer are)
 // Run from the repository root: node scripts/webchecks/gen-details.mjs [--out <folder>]
 // Repo.Tests compares the files with what this writes. scripts/README.md says how to run them.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { VERSION } from './userratings-version.mjs';
+import { EXPECTED_VERSION_JS } from './userratings-version.mjs';
 
 const outIndex = process.argv.indexOf('--out');
 const folder = outIndex > 0 ? path.resolve(process.argv[outIndex + 1]) : path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +56,10 @@ const state = (label, save) => ({ name: label, eval: STATE, save, full: true });
 const lastBody = (kind) => `(${P}.requests.filter(r => r.method === 'PUT' && /Mine\\/${kind}$/.test(r.path)).pop() || { body: null }).body`;
 // User Ratings' drafts in the browser's storage, their names only.
 const drafts = `Object.keys(${P}.storage()).filter(k => k.indexOf('jfur:draft:') === 0)`;
+// What opens the header's Sign out, drawn: the drawer button (10.11's header), else the User Menu of 12.4's app bar;
+// null while neither is drawn. Then the Sign out it shows: the drawer's, or the User Menu's item.
+const SIGN_OUT_MENU = "(() => { const drawn = (x) => !!x && x.getBoundingClientRect().width > 0 && x.getBoundingClientRect().height > 0; const drawer = document.querySelector('.skinHeader .mainDrawerButton'); if (drawn(drawer)) return drawer; const menu = document.querySelector('button[aria-label=\"User Menu\"]'); return drawn(menu) ? menu : null; })()";
+const SIGN_OUT_ITEM = "(() => { const drawn = (x) => !!x && x.getBoundingClientRect().width > 0 && x.getBoundingClientRect().height > 0; const drawer = document.querySelector('.mainDrawer .btnLogout'); if (drawn(drawer)) return drawer; return Array.from(document.querySelectorAll('[role=menuitem]')).filter(drawn).find(x => /^Sign Out$/i.test(x.textContent.trim())) || null; })()";
 // The member's own row on an item gone, whatever an earlier run left (204, or 404 when there was none).
 const clean = (label, id) => ({ name: `clean: ${label} without a rating of this member`, script: `const r = await ${P}.server('DELETE', 'UserRatings/Items/' + __vars.${id} + '/Mine'); return r.status;`, save: 'cleaned' });
 const openItem = (label, id) => [
@@ -76,8 +82,8 @@ function start(opts) {
         { name: 'sign in as ' + opts.user, login: opts.user },
         { name: opts.layout + ' layout', eval: opts.layout === 'desktop' ? "(localStorage.removeItem('layout'), true)" : `(localStorage.setItem('layout', '${opts.layout}'), true)` },
         { name: 'reload', reload: true },
-        { name: `the layout applied, User Ratings ${VERSION} started`, waitFor: `document.documentElement.classList.contains('layout-${opts.layout === 'experimental' ? 'desktop' : opts.layout}') && !!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)`, timeout: 40000 },
-        { name: 'the served script is ' + VERSION, assert: `window.__jfkit.jfur.version === '${VERSION}'`, message: 'User Ratings ' + VERSION + ' is not the script the page loaded' }
+        { name: `the layout applied, User Ratings started`, waitFor: `document.documentElement.classList.contains('layout-${opts.layout === 'experimental' ? 'desktop' : opts.layout}') && !!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)`, timeout: 40000 },
+        { name: "the served script is this checkout's build for the sandbox's Jellyfin line", assert: `window.__jfkit.jfur.version === ${EXPECTED_VERSION_JS}`, message: "the page loaded another build of User Ratings And Reviews than this checkout's" }
     );
     for (const [id, name] of opts.movies) {
         steps.push({ name, eval: MOVIE(name), save: id });
@@ -340,8 +346,8 @@ function corePath(layout, full) {
     return steps;
 }
 
-write('userratings-details-desktop.json', `User Ratings ${VERSION}: the details page's section on Long Test Movie as viewer in the desktop layout: mounted before the cast, the slider alone in its row; Tab reaches it; Right ×7 and Enter save 3.5; a real click on the middle of star 3 saves 2.5; a review written (its limit and counter, IfUpdatedUtc as read, isolated) and edited ("(edited)"); Clear on a reviewed row asks and keeps the review; a 503 puts the stars back with Try again, a review's 503 keeps the form; IsPartial keeps the summary; a 404 after the write removes the section with no error and the write saved; item to item with a change waiting saves it once; Back reads the item again; Delete asks and deletes; the title collapses and opens the section. The member's rows are deleted at the end.`, corePath('desktop', true));
-write('userratings-details-experimental.json', `User Ratings ${VERSION}: the details page's section in jellyfin-web 10.11.5's experimental layout (the legacy details view) as viewer: mounted before the cast; Right ×7 and Enter save 3.5; a review written and edited; item to item with a change waiting saves it once; Back reads the item again; Delete. The member's rows are deleted at the end.`, corePath('experimental', false));
+write('userratings-details-desktop.json', `User Ratings: the details page's section on Long Test Movie as viewer in the desktop layout: mounted before the cast, the slider alone in its row; Tab reaches it; Right ×7 and Enter save 3.5; a real click on the middle of star 3 saves 2.5; a review written (its limit and counter, IfUpdatedUtc as read, isolated) and edited ("(edited)"); Clear on a reviewed row asks and keeps the review; a 503 puts the stars back with Try again, a review's 503 keeps the form; IsPartial keeps the summary; a 404 after the write removes the section with no error and the write saved; item to item with a change waiting saves it once; Back reads the item again; Delete asks and deletes; the title collapses and opens the section. The member's rows are deleted at the end.`, corePath('desktop', true));
+write('userratings-details-experimental.json', `User Ratings: the details page's section in jellyfin-web 10.11.5's experimental layout (the legacy details view) as viewer: mounted before the cast; Right ×7 and Enter save 3.5; a review written and edited; item to item with a change waiting saves it once; Back reads the item again; Delete. The member's rows are deleted at the end.`, corePath('experimental', false));
 
 // -------------------------------------------------------------------------------------------------------- TV
 
@@ -420,7 +426,7 @@ tv.push(
     { name: 'no uncaught exception', noExceptions: true, ignore: IGNORE },
     { name: 'TV: the key log', eval: `${P}.log`, full: true }
 );
-write('userratings-details-tv.json', `User Ratings ${VERSION}: the details page's section on Long Test Movie as viewer in jellyfin-web 10.11.5's TV layout: the title no tab stop and the slider the only focusable control of its row; the D-pad reaches it from Play; Left and Right consumed with the focus kept; OK saves; Up and Down leave and come back, Down to Clear or Write a review; Back with a change waiting leaves the page and the change is saved once; a Delete answered 503 leaves the focus on Delete, never the page's body. The member's row is deleted at the end.`, tv);
+write('userratings-details-tv.json', `User Ratings: the details page's section on Long Test Movie as viewer in jellyfin-web 10.11.5's TV layout: the title no tab stop and the slider the only focusable control of its row; the D-pad reaches it from Play; Left and Right consumed with the focus kept; OK saves; Up and Down leave and come back, Down to Clear or Write a review; Back with a change waiting leaves the page and the change is saved once; a Delete answered 503 leaves the focus on Delete, never the page's body. The member's row is deleted at the end.`, tv);
 
 // ------------------------------------------------------------------------------------------------ two windows
 
@@ -432,7 +438,7 @@ function secondWindow(name, user) {
         { name: `${name}: sign in as ${user}`, login: user },
         { name: `${name}: desktop layout`, eval: "(localStorage.removeItem('layout'), true)" },
         { name: `${name}: reload`, reload: true },
-        { name: `${name}: User Ratings ${VERSION} started`, waitFor: "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)", timeout: 40000 }
+        { name: `${name}: User Ratings started`, waitFor: "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)", timeout: 40000 }
     ];
 }
 
@@ -521,11 +527,11 @@ win.push(
     { name: 'window B again', context: 'window-b' },
     { name: 'window B: every request of the section', eval: `${P}.since(0)`, full: true }
 );
-write('userratings-details-windows.json', `User Ratings ${VERSION}, a 409 with two windows: as viewer in two browser contexts (two windows of the same member): window A opens Edit on its review of Long Test Movie; window B saves another review; window A then changes its stars, whose answer carries window B's row; window A's Save sends the review's time its form started from (IfReviewUpdatedUtc) and gets the 409, window B's review stays and window A's text stays in its form, with the form saying so (the reviewer's overwrite), and the 409 shows window B's review as it is now, read-only. The control, on Tagged Movie: this window's stars and then another window's (through the API) move the row's time but never the review's, and Save goes through with the review's own time. The member's rows are deleted at the end.`, win);
+write('userratings-details-windows.json', `User Ratings, a 409 with two windows: as viewer in two browser contexts (two windows of the same member): window A opens Edit on its review of Long Test Movie; window B saves another review; window A then changes its stars, whose answer carries window B's row; window A's Save sends the review's time its form started from (IfReviewUpdatedUtc) and gets the 409, window B's review stays and window A's text stays in its form, with the form saying so (the reviewer's overwrite), and the 409 shows window B's review as it is now, read-only. The control, on Tagged Movie: this window's stars and then another window's (through the API) move the row's time but never the review's, and Save goes through with the review's own time. The member's rows are deleted at the end.`, win);
 
 // ---------------------------------------------------------------------------------------------- three windows
 
-// A reviewer's sequence in three windows of viewer: window A edits its review; window B saves
+// A sequence in three windows of viewer: window A edits its review; window B saves
 // one; A's Save is a 409 and A reloads (B's review in the text area, A's text kept beside it); A edits B's review in the
 // text area; window C saves one; A's Save is a 409 again and A reloads. Before the fix that second Reload put A's edit of
 // B's text in the place of A's first text, which was gone.
@@ -622,7 +628,7 @@ three.push(
     { name: 'window C', context: 'window-c' },
     { name: 'window C: no draft left', script: `${drafts}.forEach(k => localStorage.removeItem(k)); return ${drafts}.length;` }
 );
-write('userratings-details-three-windows.json', `User Ratings ${VERSION}, Reload after Reload: as viewer in three browser contexts (three windows of the same member), the reviewer's sequence: window A edits its review of Long Test Movie; window B saves one; A's Save is a 409 (the panel shows B's review) and A reloads: B's review in the text area, A's text kept beside it; A edits B's review there; window C saves one; A's Save is a 409 again and A reloads: C's review in the text area and both of A's texts kept beside it, in the order written, and in the draft (before the fix the second Reload dropped A's first text); a reload of the page brings all of it back; Use my text puts A's first text in the text area with the other kept and C's review beside it; Save sends C's review time and saves A's text, and the form stays open with A's other text beside it and in the draft, C's review gone; Discard lets it go and Cancel closes the form with no draft. The member's row is deleted at the end.`, three);
+write('userratings-details-three-windows.json', `User Ratings, Reload after Reload: as viewer in three browser contexts (three windows of the same member): window A edits its review of Long Test Movie; window B saves one; A's Save is a 409 (the panel shows B's review) and A reloads: B's review in the text area, A's text kept beside it; A edits B's review there; window C saves one; A's Save is a 409 again and A reloads: C's review in the text area and both of A's texts kept beside it, in the order written, and in the draft (before the fix the second Reload dropped A's first text); a reload of the page brings all of it back; Use my text puts A's first text in the text area with the other kept and C's review beside it; Save sends C's review time and saves A's text, and the form stays open with A's other text beside it and in the draft, C's review gone; Discard lets it go and Cancel closes the form with no draft. The member's row is deleted at the end.`, three);
 
 // --------------------------------------------------------------------------------------------------------- part 2
 
@@ -819,10 +825,12 @@ p2.push(
     { name: 'desktop again: started', waitFor: '!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)', timeout: 40000 },
     // Sign-out removes the member's drafts.
     { name: 'sign-out: a draft there', assert: `${drafts}.length === 1` },
-    { name: 'sign-out: the header drawn', waitFor: "(() => { const b = document.querySelector('.skinHeader .mainDrawerButton'); if (!b) return false; const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; })()", timeout: 20000 },
-    { name: 'sign-out: open the drawer', click: '.skinHeader .mainDrawerButton', js: true },
-    { name: 'sign-out: Sign out shown', waitFor: "!!document.querySelector('.mainDrawer .btnLogout')" },
-    { name: 'sign-out: sign out from the drawer', click: '.mainDrawer .btnLogout', js: true },
+    // The header's way to Sign out: the drawer's (10.11), or the User Menu of 12.4's app bar, where the drawer button
+    // is there but not drawn.
+    { name: 'sign-out: the header drawn', waitFor: `(${SIGN_OUT_MENU}) !== null`, timeout: 20000 },
+    { name: 'sign-out: open the drawer or the User Menu', script: `${SIGN_OUT_MENU}.click(); return true;` },
+    { name: 'sign-out: Sign out shown', waitFor: `(${SIGN_OUT_ITEM}) !== null` },
+    { name: 'sign-out: sign out from it', script: `${SIGN_OUT_ITEM}.click(); return true;` },
     { name: 'sign-out: on the login page', waitFor: "location.hash.startsWith('#/login') && !!document.querySelector('#txtManualName')", timeout: 20000 },
     { name: 'sign-out: the member\'s drafts gone', waitFor: `${drafts}.length === 0`, timeout: 5000 },
     { name: 'sign-out: sign in again', login: 'viewer', stay: true },
@@ -947,7 +955,7 @@ p2.push(
     setConfig('the defaults at the end', DEFAULTS, 'cfgEnd'),
     { name: 'admin: the defaults in place', assert: "__vars.cfgEnd.WhoCanRate === 'AllUsers' && __vars.cfgEnd.RaterUserIds.length === 0 && __vars.cfgEnd.RequirePlayedToRate === false" }
 );
-write('userratings-details-part2.json', `User Ratings ${VERSION}, spoilers, drafts and who may rate: in the default sandbox, in four browser contexts (viewer, a second window of viewer, viewer2, admin): a review marked as a spoiler is out of the page until Show spoiler (window.find doesn't find it; a blur with no text in its place) and out again after Hide spoiler; the form's "Contains spoilers" sent and kept by Edit, the own card saying it, viewer2 seeing it hidden; the 409 with two windows: its panel shows the review as it is now (a spoiler there hidden until asked), Reload puts the other window's text in the form and keeps this one's beside it, "Use my text" swaps them, Save sends the newer review's time; Overwrite sends the review time of the row its panel shows, with no read of its own, so a save made after the panel was shown is a 409 again with the newer text shown, then Overwrite saves; drafts: saved after a pause under jfur:draft:<user>:<item>, kept across another item and Back, a reload, and TV Back pressed from inside the text area (written at once), put back with Discard, removed at sign-out; selected raters after setting WhoCanRate = SelectedUsers (viewer only) through POST /Plugins/{id}/Configuration: viewer2 sees read-only stars with "Rating is limited to selected members." and no tab stop there, gets 403 from PUT Mine/Rating, still reads viewer's review, deletes an older own row, and rates again once All users is set back, nothing else changed; in the TV layout, taken out of the raters while on the page, a rating's 403 turns the focused slider into the read-only stars, which take the focus (never the page's body), and the page shown again (visibilitychange) reads the item and gives the slider the focus back once viewer2 may rate (on the TV, never the page's body); RequirePlayedToRate: the disabled slider with its note on an unplayed item, a tab stop, nothing sent; ReadOnly (the probe's answer) the disabled slider with its note. The settings are put back to the defaults and every row of the run deleted at the end.`, p2);
+write('userratings-details-part2.json', `User Ratings, spoilers, drafts and who may rate: in the default sandbox, in four browser contexts (viewer, a second window of viewer, viewer2, admin): a review marked as a spoiler is out of the page until Show spoiler (window.find doesn't find it; a blur with no text in its place) and out again after Hide spoiler; the form's "Contains spoilers" sent and kept by Edit, the own card saying it, viewer2 seeing it hidden; the 409 with two windows: its panel shows the review as it is now (a spoiler there hidden until asked), Reload puts the other window's text in the form and keeps this one's beside it, "Use my text" swaps them, Save sends the newer review's time; Overwrite sends the review time of the row its panel shows, with no read of its own, so a save made after the panel was shown is a 409 again with the newer text shown, then Overwrite saves; drafts: saved after a pause under jfur:draft:<user>:<item>, kept across another item and Back, a reload, and TV Back pressed from inside the text area (written at once), put back with Discard, removed at sign-out; selected raters after setting WhoCanRate = SelectedUsers (viewer only) through POST /Plugins/{id}/Configuration: viewer2 sees read-only stars with "Rating is limited to selected members." and no tab stop there, gets 403 from PUT Mine/Rating, still reads viewer's review, deletes an older own row, and rates again once All users is set back, nothing else changed; in the TV layout, taken out of the raters while on the page, a rating's 403 turns the focused slider into the read-only stars, which take the focus (never the page's body), and the page shown again (visibilitychange) reads the item and gives the slider the focus back once viewer2 may rate (on the TV, never the page's body); RequirePlayedToRate: the disabled slider with its note on an unplayed item, a tab stop, nothing sent; ReadOnly (the probe's answer) the disabled slider with its note. The settings are put back to the defaults and every row of the run deleted at the end.`, p2);
 
 // ----------------------------------------------------------------------------------------------------- touch
 
@@ -1007,7 +1015,7 @@ tc.push(
     { name: 'the default layout again', eval: "(localStorage.removeItem('layout'), true)" },
     { name: 'no uncaught exception', noExceptions: true, ignore: IGNORE }
 );
-write('userratings-details-touch.json', `User Ratings ${VERSION}: the details page's section on Long Test Movie as viewer in the mobile layout at 390x844 with touch: no part of the section past the screen's edges; a tap on star 4's right half saves 4.0; a sideways drag saves 2.0 once; + + − saves 2.5 once; the histogram hidden under 600 px; the review form fits. Touches through Input.dispatchTouchEvent. The member's row is deleted at the end.`, tc);
+write('userratings-details-touch.json', `User Ratings: the details page's section on Long Test Movie as viewer in the mobile layout at 390x844 with touch: no part of the section past the screen's edges; a tap on star 4's right half saves 4.0; a sideways drag saves 2.0 once; + + − saves 2.5 once; the histogram hidden under 600 px; the review form fits. Touches through Input.dispatchTouchEvent. The member's row is deleted at the end.`, tc);
 
 // --------------------------------------------------------------------------------------------------- reviews
 
@@ -1066,7 +1074,7 @@ rv.push(
     { name: 'no uncaught exception', noExceptions: true, ignore: IGNORE },
     { name: 'every request of the section', eval: `${P}.since(0)`, full: true }
 );
-write('userratings-details-reviews.json', `User Ratings ${VERSION}: run by scripts/userratings-details-probe.mjs after it seeded more than 20 synthetic members' ratings and reviews and viewer's own on Long Test Movie; as viewer2: the average with viewer's rating in it, the counts, the histogram and viewer's row (item 2a without the chip); every name and text isolated and as text; Show more on a long review; Load more past 20, each row once; the four orders as the server gives them; Load more's 403 shows "Reviews are turned off on this server." and removes the list and the form, with no error.`, rv);
+write('userratings-details-reviews.json', `User Ratings: run by scripts/userratings-details-probe.mjs after it seeded more than 20 synthetic members' ratings and reviews and viewer's own on Long Test Movie; as viewer2: the average with viewer's rating in it, the counts, the histogram and viewer's row (item 2a without the chip); every name and text isolated and as text; Show more on a long review; Load more past 20, each row once; the four orders as the server gives them; Load more's 403 shows "Reviews are turned off on this server." and removes the list and the form, with no error.`, rv);
 
 // -------------------------------------------------------------------------------------------------------- je
 
@@ -1121,14 +1129,18 @@ je.push(
     { sleep: 5000 },
     { name: 'JE TV: no section now', assert: `!${P}.section()` },
     ...reach('JE TV Tagged Movie without the section', 8, 'jeTvBare'),
-    { name: 'JE TV: without the section the D-pad leaves the buttons row too, none of the Downs prevented, nothing of ours on its way', assert: '__vars.jeTvBare.path.length > 0 && !__vars.jeTvBare.onSlider && __vars.jeTvBare.prevented.every(p => p === false) && !__vars.jeTvBare.path.some(p => /jfur-/.test(p))' },
+    // What the D-pad could reach below the buttons row: jellyfin-web's focusable elements (focusManager's selector, not
+    // disabled, tabindex not -1, drawn) under the row, on the page. JE 12.14's open controls were such a target; JE
+    // 12.17's closed Reviews have none left in the TV focus order, and with nothing else below, Down stays on Play.
+    { name: 'JE TV: without the section, the focusable elements below the buttons row', eval: "(() => { const page = document.querySelector('#itemDetailPage:not(.hide)'); const row = page.querySelector('.mainDetailButtons').getBoundingClientRect(); const drawn = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; }; return Array.from(page.querySelectorAll('input:not([type=range]):not([type=file]),a[href],button,textarea,select,[tabindex]')).filter(e => !e.disabled && e.tabIndex !== -1 && drawn(e) && e.getBoundingClientRect().top >= row.bottom).map(e => e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\\s+/).join('.') : '')); })()", save: 'jeTvBareBelow', full: true },
+    { name: 'JE TV: without the section the D-pad leaves the buttons row when anything focusable lies below it (else stays on Play), none of the Downs prevented, nothing of ours on its way', assert: '(__vars.jeTvBare.path.length > 0 || __vars.jeTvBareBelow.length === 0) && !__vars.jeTvBare.onSlider && __vars.jeTvBare.prevented.every(p => p === false) && !__vars.jeTvBare.path.some(p => /jfur-/.test(p)) && !__vars.jeTvBareBelow.some(p => /jfur-/.test(p))' },
     { name: 'the probe\'s stub off', script: `${P}.rules.forEach(r => { r.times = 0; }); return true;` },
     clean('Tagged Movie at the end', 'taggedId'),
     clean('Long Test Movie at the end', 'movieId'),
     { name: 'the default layout again', eval: "(localStorage.removeItem('layout'), true)" },
     { name: 'no uncaught exception of ours', noExceptions: true, ignore: IGNORE + '|JellyfinEnhanced|/JellyfinEnhanced/' }
 );
-write('userratings-details-je.json', `User Ratings ${VERSION} next to Jellyfin Enhanced 12.14, in the je sandbox as admin: the details page's section on Tagged Movie beside Jellyfin Enhanced's review section, no style rule of JE's on it, our ids unique; the slider's keys reach it past JE's capture listener and save; in the TV layout the D-pad reaches the slider on Long Test Movie, and on Tagged Movie past JE 12.14's closed Reviews (out of the TV focus order since Bookmarks 1.2.0's kit) it reaches the slider too, and without the section (the probe answering the item's read 404) it leaves the buttons row, none of the Downs prevented by us. The admin's rows are deleted at the end; no setting is changed.`, je);
+write('userratings-details-je.json', `User Ratings next to Jellyfin Enhanced 12.14, in the je sandbox as admin: the details page's section on Tagged Movie beside Jellyfin Enhanced's review section, no style rule of JE's on it, our ids unique; the slider's keys reach it past JE's capture listener and save; in the TV layout the D-pad reaches the slider on Long Test Movie, and on Tagged Movie past JE 12.14's closed Reviews (out of the TV focus order since Bookmarks 1.2.0's kit) it reaches the slider too, and without the section (the probe answering the item's read 404) it leaves the buttons row when anything focusable lies below it (JE 12.17 leaves nothing there, so it stays on Play), none of the Downs prevented by us. The admin's rows are deleted at the end; no setting is changed.`, je);
 
 // -------------------------------------------------------------------------------- the chip and the Rate button
 
@@ -1240,7 +1252,7 @@ ch.push(
     clean('Long Test Movie at the end', 'movieId'),
     { name: 'no uncaught exception', noExceptions: true, ignore: IGNORE }
 );
-write('userratings-details-chip.json', `User Ratings ${VERSION}, the chip and the Rate button (ShowDetailButton): in the default sandbox as viewer, the desktop layout: the member-average chip on Long Test Movie as the server's summary calls for it ("Members x.x/5 (n)" last in the media-info row, its name and title "Member average x.x out of 5, n ratings", the group glyph drawn) and following a rating; jellyfin-web's write of the row takes it and the scanner puts it back once; ShowDetailButton Auto: no Rate button on the Movie, one before More on Test Series, its season and Test Album A, and Rate (a mouse click) opens the section and focuses the slider in view with no request; the season's empty, hidden row is shown while it holds the chip; Back and Forward across the items leave one chip and one section, for the item shown; on Versions Movie the other version chosen and favourite toggled and back keep the chip; the health check reports nothing. The member's rows are deleted at the end.`, ch);
+write('userratings-details-chip.json', `User Ratings, the chip and the Rate button (ShowDetailButton): in the default sandbox as viewer, the desktop layout: the member-average chip on Long Test Movie as the server's summary calls for it ("Members x.x/5 (n)" last in the media-info row, its name and title "Member average x.x out of 5, n ratings", the group glyph drawn) and following a rating; jellyfin-web's write of the row takes it and the scanner puts it back once; ShowDetailButton Auto: no Rate button on the Movie, one before More on Test Series, its season and Test Album A, and Rate (a mouse click) opens the section and focuses the slider in view with no request; the season's empty, hidden row is shown while it holds the chip; Back and Forward across the items leave one chip and one section, for the item shown; on Versions Movie the other version chosen and favourite toggled and back keep the chip; the health check reports nothing. The member's rows are deleted at the end.`, ch);
 
 const ctv = start({ user: 'viewer', layout: 'tv', movies: [['movieId', 'Long Test Movie']] });
 ctv.push(...ids(false), clean('Test Series', 'seriesId'), ...openItem('Test Series', 'seriesId'), extras('TV: Test Series', 'xTvSeries'),
@@ -1268,7 +1280,7 @@ ctv.push(
     { name: 'the default layout again', eval: "(localStorage.removeItem('layout'), true)" },
     { name: 'no uncaught exception', noExceptions: true, ignore: IGNORE }
 );
-write('userratings-details-chip-tv.json', `User Ratings ${VERSION}, the Rate button's TV reachability: in the default sandbox as viewer in jellyfin-web 10.11.5's TV layout: on Test Series (ShowDetailButton Auto) the Rate button before More; the D-pad's Right from Play along the buttons row reaches it, and one OK press focuses the slider, in view, writing nothing; its Left and Right are the slider's again (Right saves half a star after the slider's pause). The member's rows are deleted at the end.`, ctv);
+write('userratings-details-chip-tv.json', `User Ratings, the Rate button's TV reachability: in the default sandbox as viewer in jellyfin-web 10.11.5's TV layout: on Test Series (ShowDetailButton Auto) the Rate button before More; the D-pad's Right from Play along the buttons row reaches it, and one OK press focuses the slider, in view, writing nothing; its Left and Right are the slider's again (Right saves half a star after the slider's pause). The member's rows are deleted at the end.`, ctv);
 
 const ctc = start({ user: 'viewer', layout: 'mobile', movies: [['movieId', 'Long Test Movie']], emulate: PHONE });
 ctc.push(...ids(false),
@@ -1288,7 +1300,7 @@ ctc.push(...ids(false),
     clean('Long Test Movie at the end', 'movieId'),
     { name: 'no uncaught exception', noExceptions: true, ignore: IGNORE }
 );
-write('userratings-details-chip-touch.json', `User Ratings ${VERSION}, the chip under touch: in the default sandbox as viewer in the mobile layout at 390x844 with touch: the chip on Long Test Movie as the server's summary calls for it, its word "Members" hidden under 600 px with the group glyph and the value kept, inside the screen; on Test Series a tap on the Rate button (Input.dispatchTouchEvent) focuses the slider in view. The member's row is deleted at the end.`, ctc);
+write('userratings-details-chip-touch.json', `User Ratings, the chip under touch: in the default sandbox as viewer in the mobile layout at 390x844 with touch: the chip on Long Test Movie as the server's summary calls for it, its word "Members" hidden under 600 px with the group glyph and the value kept, inside the screen; on Test Series a tap on the Rate button (Input.dispatchTouchEvent) focuses the slider in view. The member's row is deleted at the end.`, ctc);
 
 const cje = start({ user: 'admin', layout: 'desktop', movies: [['movieId', 'Long Test Movie'], ['taggedId', 'Tagged Movie']] });
 cje.push(
@@ -1340,4 +1352,4 @@ cje.push(
     clean('Long Test Movie at the end', 'movieId'),
     { name: 'no uncaught exception of ours', noExceptions: true, ignore: IGNORE + '|JellyfinEnhanced|/JellyfinEnhanced/' }
 );
-write('userratings-details-chip-je.json', `User Ratings ${VERSION}, the chip and the Rate button next to Jellyfin Enhanced 12.14: in the je sandbox as admin: ShowDetailButton Auto shows no Rate button on Long Test Movie (no TMDb id, no JE Reviews) and one before More on Tagged Movie, where JE draws its Reviews; Tagged Movie, rated through the API, shows exactly one chip in the desktop and TV layouts (anywhere in the row: JE adds its audio-language item after it); in the TV layout JE's closed Reviews' controls outside its title are out of the focus order (the kit's tvSectionJump, registered by User Ratings, no jump button of ours drawn), the D-pad's Down from Play passes them and reaches the slider, Right along the buttons row reaches Rate and one OK press focuses the slider; opened, their own tabindex is back. JE's Reviews are left closed as found; the admin's rows are deleted at the end; no setting is changed.`, cje);
+write('userratings-details-chip-je.json', `User Ratings, the chip and the Rate button next to Jellyfin Enhanced 12.14: in the je sandbox as admin: ShowDetailButton Auto shows no Rate button on Long Test Movie (no TMDb id, no JE Reviews) and one before More on Tagged Movie, where JE draws its Reviews; Tagged Movie, rated through the API, shows exactly one chip in the desktop and TV layouts (anywhere in the row: JE adds its audio-language item after it); in the TV layout JE's closed Reviews' controls outside its title are out of the focus order (the kit's tvSectionJump, registered by User Ratings, no jump button of ours drawn), the D-pad's Down from Play passes them and reaches the slider, Right along the buttons row reaches Rate and one OK press focuses the slider; opened, their own tabindex is back. JE's Reviews are left closed as found; the admin's rows are deleted at the end; no setting is changed.`, cje);

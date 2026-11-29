@@ -157,8 +157,8 @@ internal interface IRatingsWriter
     /// </summary>
     /// <param name="cutoffUtc">Rows before it go; a row at it stays.</param>
     /// <param name="removalsCutoffUtc">The rows a restore reads go only before this one too (the oldest kept snapshot's
-    /// time): a moderator's <c>RemoveText</c> and <c>RemoveEntry</c> (since 0.3.21), and since
-    /// 0.3.22 every <c>ImportEnvelope</c> and <c>StartEmpty</c>; null for
+    /// time): a moderator's <c>RemoveText</c> and <c>RemoveEntry</c>, and every
+    /// <c>ImportEnvelope</c> and <c>StartEmpty</c>; null for
     /// <paramref name="cutoffUtc"/>.</param>
     /// <returns>How many went.</returns>
     int DeleteModerationLogBefore(DateTime cutoffUtc, DateTime? removalsCutoffUtc = null);

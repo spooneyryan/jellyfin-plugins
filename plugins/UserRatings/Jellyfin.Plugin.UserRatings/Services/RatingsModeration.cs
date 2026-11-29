@@ -72,7 +72,7 @@ internal sealed partial class RatingsModeration
     public const string NoReviewMessage = "This rating has no review to remove; remove the rating instead (textOnly=false).";
 
     /// <summary>The <c>code</c> of the 409 <see cref="PreviewChangedMessage"/>: the rating changed since the dry run (the
-    /// Remove dialogs read the row again on it; since 0.3.18, by this code, not the words).</summary>
+    /// Remove dialogs read the row again on it, by this code, not the words).</summary>
     public const string ChangedCode = "Changed";
 
     /// <summary>The <c>code</c> of the 409 <see cref="NoReviewMessage"/>.</summary>
@@ -289,29 +289,20 @@ internal sealed partial class RatingsModeration
 
         // Committed: the archive's earlier lines of the rating, then the write-ahead log, so the text is in neither. A rewrite
         // that fails stays pending for the daily maintenance; the removal is done either way.
-        if (recorded > 0)
-        {
-            try
-            {
-                await _archivedLines.RunAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Moderation: the archive lines of rating {RatingId} stay pending; the daily maintenance takes them out", ratingId);
-            }
-        }
+        await _archivedLines.RunAfterCommitAsync(recorded, "the moderator's removal of rating " + ratingId.ToString("N")).ConfigureAwait(false);
 
         // The checkpoint runs in the background: the answer never waits for it.
         RatingsCheckpoint.RequestAfter(_store, _logger, "the moderator's removal of rating " + ratingId.ToString("N"));
 
         _logger.LogInformation(
-            "Moderation: {Action} on rating {RatingId} of user {UserId} on item {ItemId} by {ActorId} (log {LogId})",
+            "Moderation: {Action} on rating {RatingId} of user {UserId} on item {ItemId} by {ActorId} (log {LogId}, reason {Reason})",
             action,
             ratingId,
             row.UserId,
             row.ItemId,
-            adminId?.ToString() ?? "an API key",
-            logId);
+            AdminActor.Of(adminId),
+            logId,
+            reason?.ToString() ?? "none");
         answer.DryRun = false;
         answer.LogId = logId;
         answer.SafetySnapshot = snapshot;
@@ -408,7 +399,11 @@ internal sealed partial class RatingsModeration
     private static bool Matches(RatingRecord row, string? author, string search)
         => Contains(author, search) || Contains(row.Identity.Name, search) || Contains(row.Identity.SeriesName, search) || Contains(row.ReviewText, search);
 
-    private static bool Contains(string? text, string search) => text is not null && text.Contains(search, StringComparison.CurrentCultureIgnoreCase);
+    /// <summary>Gets whether a name, title or review holds the search, in any case and whatever the server's culture.</summary>
+    /// <param name="text">The text, or null.</param>
+    /// <param name="search">The search term.</param>
+    /// <returns>Whether it holds it.</returns>
+    internal static bool Contains(string? text, string search) => text is not null && text.Contains(search, StringComparison.OrdinalIgnoreCase);
 
     private static UserRatingsAdminEntryDto Entry(RatingRecord row, AuthorBook authors)
     {

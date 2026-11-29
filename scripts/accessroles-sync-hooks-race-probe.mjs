@@ -37,6 +37,11 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor, sandboxLine } from './plugin-build.mjs';
+
+// The probes change Access Roles' settings through Jellyfin's plugin configuration endpoint on purpose; the plugin logs each
+// such change (a Warning when it switches a protection off), which is expected here, not a finding.
+const SETTINGS_WATCH_LINE = /AccessRolesSettingsWatch: Access Roles' settings were changed outside its Settings tab/;
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -77,7 +82,9 @@ const baseUrl = (state.BaseUrl || '').replace(/\/+$/, '');
 const credentials = readJson(path.join(sandboxRoot, 'credentials.json')).users || {};
 if (!credentials.admin || !credentials.admin.token) throw new Error('no admin in credentials.json; run Initialize-Sandbox.ps1');
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
+// The Jellyfin the sandbox's line runs (dev-server.ps1's -JellyfinDir): 12.4.0 for the 12 line, 10.11.5 for 10.11.
+const JELLYFIN = sandboxLine(sandboxRoot) === '12' ? '12.4.0' : '10.11.5';
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid'), version: scalar('version') };
 const CONFIGURATION_PATH = `/Plugins/${plugin.guid}/Configuration`;
@@ -134,7 +141,7 @@ function request(method, p, user = 'admin', body = null, deviceId = undefined) {
 // One request of the walkthrough, as curl would send it (the token as <admin>, never its value).
 async function step(label, method, p, body = null) {
     const r = await request(method, p, 'admin', body);
-    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<admin>"${body !== null ? ` -d '${JSON.stringify(body)}'` : ''}`, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<admin>"${body !== null ? ` -d '${JSON.stringify(body)}'` : ''}`, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 
@@ -397,10 +404,10 @@ let configurationToRestore = null;
 
 async function main() {
     const info = await request('GET', '/System/Info/Public', null);
-    check('the sandbox answers, Jellyfin 10.11.5', info.status === 200 && info.json && info.json.Version === '10.11.5', { status: info.status, version: info.json && info.json.Version });
+    check(`the sandbox answers, Jellyfin ${JELLYFIN}`, info.status === 200 && info.json && info.json.Version === JELLYFIN, { status: info.status, version: info.json && info.json.Version });
     const installed = (await request('GET', '/Plugins', 'admin')).json || [];
     const ours = installed.find((p) => idN(p.Id) === idN(plugin.guid));
-    check('Access Roles is loaded and Active, at the build.yaml version', !!ours && ours.Version === plugin.version && ours.Status === 'Active', ours ? { version: ours.Version, status: ours.Status } : 'not listed');
+    check('Access Roles is loaded and Active, at the version its build file gives for the Jellyfin this sandbox runs', !!ours && ours.Version === plugin.version && ours.Status === 'Active', ours ? { version: ours.Version, status: ours.Status } : 'not listed');
 
     const configuration = await getConfiguration();
     configurationToRestore = { EnforcementEnabled: configuration.EnforcementEnabled, LibrarySyncEnabled: configuration.LibrarySyncEnabled, DriftPolicy: configuration.DriftPolicy };
@@ -600,14 +607,14 @@ async function main() {
     const dryRow = dryRun.json && (dryRun.json.Users || []).find((u) => idN(u.UserId) === idN(held.Id));
     const noted = fs.existsSync(holdFile) && /DryRunUtc/.test(fs.readFileSync(holdFile, 'utf8'));
     const seqConfirm = await lastSeq();
-    // The confirmation names the plan seen (0.9.16.0, the pre-1.0 review): the dry run's PlanToken as ifPlan.
+    // The confirmation names the plan seen: the dry run's PlanToken as ifPlan.
     const confirmed = await sync('?confirmRestore=true&ifPlan=' + encodeURIComponent((dryRun.json || {}).PlanToken || ''));
     const heldBack = await until('the held user written back', async () => sameAccess(await policyOf(held), false, [libA.ItemId]), 15000);
     const resumed = (await auditSince(seqConfirm, 'LibrarySyncResumed')).length;
     const afterSignIn = await signIn(held);
-    evidence.confirm = { early: { status: early.status, code: early.json && early.json.Code, stillHeld }, dryRun: { status: dryRun.status, paused: dryRun.json && dryRun.json.Paused, row: dryRow && `${dryRow.Action}/${dryRow.Reason}`, noted }, confirmed: { status: confirmed.status, paused: confirmed.json && confirmed.json.Paused, holdFile: fs.existsSync(holdFile), ms: heldBack.ms, resumed }, signIn: afterSignIn.status };
+    evidence.confirm = { early: { status: early.status, code: early.json && early.json.code, stillHeld }, dryRun: { status: dryRun.status, paused: dryRun.json && dryRun.json.Paused, row: dryRow && `${dryRow.Action}/${dryRow.Reason}`, noted }, confirmed: { status: confirmed.status, paused: confirmed.json && confirmed.json.Paused, holdFile: fs.existsSync(holdFile), ms: heldBack.ms, resumed }, signIn: afterSignIn.status };
     check('confirmRestore before a dry run: 409 DryRunRequired, still held; the dry run (noted in the hold file) shows the user\'s write; the confirmation lifts the hold (its file gone, LibrarySyncResumed) and writes the user back; they sign in',
-        early.status === 409 && early.json && early.json.Code === 'DryRunRequired' && stillHeld && dryRun.status === 200 && (dryRun.json || {}).Paused === 'StoreRestored' && !!dryRow && noted
+        early.status === 409 && early.json && early.json.code === 'DryRunRequired' && stillHeld && dryRun.status === 200 && (dryRun.json || {}).Paused === 'StoreRestored' && !!dryRow && noted
             && confirmed.status === 200 && !(confirmed.json || {}).Paused && !fs.existsSync(holdFile) && heldBack.ok && resumed >= 1 && afterSignIn.status === 200,
         evidence.confirm);
 
@@ -657,7 +664,7 @@ try {
         const left = cleanupResult.probeLeft || {};
         check('afterwards nothing of the probe\'s is left (roles, managed users, users, default roles, the hold file), the sync not held, the settings as before',
             left.roles === 0 && left.managed === 0 && left.users === 0 && left.defaultRoles === 0 && !left.holdFile && left.paused !== 'StoreRestored' && cleanupResult.configurationRestored, cleanupResult);
-        const log = logSinceStart().filter((l) => /Jellyfin\.Plugin\.AccessRoles/.test(l.text) && (l.level === 'WRN' || l.level === 'ERR' || l.level === 'FTL'));
+        const log = logSinceStart().filter((l) => /Jellyfin\.Plugin\.AccessRoles/.test(l.text) && (l.level === 'WRN' || l.level === 'ERR' || l.level === 'FTL') && !SETTINGS_WATCH_LINE.test(l.text));
         // Expected: the 10.11.5 race both ways (a post-write check's finding; a failed save written again from the stored row,
         // or that row written back, seen in earlier runs of the sync probe), the hold's refused sign-in, and the
         // early confirmation; and since 0.9.13 the recovery probe's Release all locks, and since 0.9.15 the data probe's imports, restore and

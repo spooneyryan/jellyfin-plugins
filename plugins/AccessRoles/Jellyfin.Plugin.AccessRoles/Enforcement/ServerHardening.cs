@@ -366,7 +366,7 @@ internal sealed class ServerHardening
 
                 return null;
             default:
-                // BackstopExempt; the Strict kinds (Access Roles 1.1).
+                // BackstopExempt. (The Strict kinds never get here: their owner is RuleOwner.Strict.)
                 return null;
         }
     }
@@ -440,8 +440,8 @@ internal sealed class ServerHardening
         };
     }
 
-    // GET /System/Info for every signed-in non-admin under LibraryHardening Standard, and under AdminSurfaces whatever it is
-    // (since 0.9.9): the obsolete server-path fields blanked on a shallow copy of the per-call DTO
+    // GET /System/Info for every signed-in non-admin under LibraryHardening Standard, and under AdminSurfaces whatever it is:
+    // the obsolete server-path fields blanked on a shallow copy of the per-call DTO
     // (SystemInfo.cs:79-122).
     private static void BlankSystemInfo(ActionExecutedContext executed)
     {

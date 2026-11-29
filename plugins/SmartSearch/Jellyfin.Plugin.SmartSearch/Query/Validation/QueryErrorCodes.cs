@@ -91,7 +91,7 @@ internal static class QueryErrorCodes
     /// <summary>A <c>Matches</c> pattern doesn't compile.</summary>
     public const string InvalidRegex = "InvalidRegex";
 
-    /// <summary><c>Matches</c> is turned off (setting <c>EnableRegex</c>).</summary>
+    /// <summary><c>Matches</c> is refused: it is not reachable yet (<c>QueryOperators.Dormant</c>).</summary>
     public const string RegexDisabled = "RegexDisabled";
 
     /// <summary>The field doesn't take the option.</summary>

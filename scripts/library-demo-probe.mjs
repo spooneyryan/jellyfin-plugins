@@ -22,8 +22,8 @@
 //      Verifier, Detached and Maintenance entries (none with an owner or step that can't be created)
 //      and the startup sweep has run;
 //   2. a movie removed and put back: its record detaches (Removed) and reattaches to the same id (Exact, media source kept);
-//   3. the two-season series folder renamed: the episode records detach (container ids; a record without them through the
-//      verify sweep of the removed folder) and relink by the series' TVDb id plus season and episode numbers (Strong, the
+//   3. the two-season series folder renamed: the episode records detach (on Jellyfin 10.11 by container ids, a record
+//      without them through the verify sweep of the removed folder; on Jellyfin 12 each by its episode's own event) and relink by the series' TVDb id plus season and episode numbers (Strong, the
 //      media source cleared) in the same scan, and the series record by its TVDb id; then Season 02 held out: its records
 //      detach and Season 01's stay; renamed back: every record ends on its original item;
 //   4. the edition pair: the 60 s copy's record stays detached as Ambiguous (Bookmarks' runtime check), in Diagnostics too;
@@ -413,7 +413,20 @@ async function setUserData(itemId, data) {
 
 const stored = (d) => ({ IsFavorite: d.IsFavorite, Played: d.Played, PlayCount: d.PlayCount, PlaybackPositionTicks: d.PlaybackPositionTicks });
 
+// The server's version (GET /System/Info/Public): Jellyfin 10.11 raises ItemRemoved for a removed series or season folder
+// alone, Jellyfin 12 also for each season and episode in it, so on 12 an episode's record detaches by its own event
+// (Removed) where on 10.11 it detaches by its container ids (Container) or the verify sweep.
+let serverVersion = null;
+let serverMajor = 0;
+
 async function run(context) {
+    const info = await call('anonymous', 'GET', '/System/Info/Public');
+    serverVersion = info.json && info.json.Version;
+    serverMajor = Number(String(serverVersion || '').split('.')[0]) || 0;
+    if (info.status !== 200 || !serverMajor) throw new Error(`GET /System/Info/Public: ${info.status}, version ${serverVersion}`);
+    evidence.serverVersion = serverVersion;
+    const childEvents = serverMajor >= 12;
+
     // ---- 1. the demo, the task, Diagnostics
     const off = await call('admin', 'GET', `${DEMO}/Records`);
     context.saved = await getConfig();
@@ -497,16 +510,27 @@ async function run(context) {
         return list.length === expected.size && list.every((r) => !r.DetachedUtc && expected.get(guid(r.Id)) === guid(r.ItemId)) ? list : null;
     }, 30);
     const renameText = logSince(renameLog);
-    const detachLine = lineIndex(renameText, 'Library demo: 1 records detached whose item was removed, 4 whose series, season or album was');
-    // Since Bookmarks 1.1 the sweep covers the bookmarks too, so bookmarks on the series' episodes count in its line.
-    const sweepLine = lineIndex(renameText, /Verify sweep \("?RemovedFolders"?\): [1-9]\d* records detached/);
-    // The relinks follow the sweep, in the same full pass or in batches right after it (the log's lines are summed).
     const renameLines = renameText.split('\n');
     const relinkLineUnquoted = lineIndex(renameText, /detached records of "?library-demo"? were relinked/);
-    const relinkedCount = renameLines.slice(Math.max(0, sweepLine)).map((l) => /(\d+) detached records of "?library-demo"? were relinked/.exec(l)).filter(Boolean).reduce((n, x) => n + Number(x[1]), 0);
-    check('renamed, in one scan: the series record detached by its own event and the 4 episode records by their container ids, then the record without container ids by the verify sweep of the removed folder, then all 6 relinked',
-        detachLine >= 0 && sweepLine > detachLine && relinkLineUnquoted > sweepLine && relinkedCount === 6,
-        { detachLine, sweepLine, relinkLine: relinkLineUnquoted, relinkedCount, lines: renameLines.filter((l) => /Library demo:|Verify sweep|were relinked/.test(l)).map((l) => l.replace(/^\[[^\]]*\] /, '').trim()) });
+    const renameLinesSeen = renameLines.filter((l) => /Library demo:|Verify sweep|were relinked/.test(l)).map((l) => l.replace(/^\[[^\]]*\] /, '').trim());
+    if (childEvents) {
+        // Jellyfin 12: every episode's own ItemRemoved detaches its records, the one without container ids too; the
+        // relinks follow (the log's lines are summed).
+        const detachLine = lineIndex(renameText, 'Library demo: 6 records detached whose item was removed, 0 whose series, season or album was');
+        const relinkedCount = renameLines.slice(Math.max(0, detachLine)).map((l) => /(\d+) detached records of "?library-demo"? were relinked/.exec(l)).filter(Boolean).reduce((n, x) => n + Number(x[1]), 0);
+        check('renamed, in one scan: the series record and the 5 episode records (the one without container ids too) detached by their own events (Jellyfin 12), then all 6 relinked',
+            detachLine >= 0 && relinkLineUnquoted > detachLine && relinkedCount === 6,
+            { serverVersion, detachLine, relinkLine: relinkLineUnquoted, relinkedCount, lines: renameLinesSeen });
+    } else {
+        const detachLine = lineIndex(renameText, 'Library demo: 1 records detached whose item was removed, 4 whose series, season or album was');
+        // Since Bookmarks 1.1 the sweep covers the bookmarks too, so bookmarks on the series' episodes count in its line.
+        const sweepLine = lineIndex(renameText, /Verify sweep \("?RemovedFolders"?\): [1-9]\d* records detached/);
+        // The relinks follow the sweep, in the same full pass or in batches right after it (the log's lines are summed).
+        const relinkedCount = renameLines.slice(Math.max(0, sweepLine)).map((l) => /(\d+) detached records of "?library-demo"? were relinked/.exec(l)).filter(Boolean).reduce((n, x) => n + Number(x[1]), 0);
+        check('renamed, in one scan: the series record detached by its own event and the 4 episode records by their container ids, then the record without container ids by the verify sweep of the removed folder, then all 6 relinked (Jellyfin 10.11)',
+            detachLine >= 0 && sweepLine > detachLine && relinkLineUnquoted > sweepLine && relinkedCount === 6,
+            { serverVersion, detachLine, sweepLine, relinkLine: relinkLineUnquoted, relinkedCount, lines: renameLinesSeen });
+    }
     check('renamed: each episode record relinked by the series TVDb id plus season and episode (Strong: the media source cleared, marked), the series record by its TVDb id',
         relinked.every((r) => r.RelinkStrength === 'Strong' && !r.MediaSourceId && r.RelinkedUtc), relinked.map(describeRecord));
     const verifier = (await diagnostics()).Verifier;
@@ -520,8 +544,11 @@ async function run(context) {
         const list = (await records()).Records.filter((r) => expected.has(guid(r.Id)));
         return list.filter((r) => season2Ids.has(guid(r.Id))).every((r) => r.DetachedUtc) ? list : null;
     });
-    check('Season 02 deleted: its three records detach (container ids), Season 01\'s and the series record stay attached',
-        afterSeason.filter((r) => season2Ids.has(guid(r.Id))).every((r) => r.DetachedBy === 'Container') && afterSeason.filter((r) => !season2Ids.has(guid(r.Id))).every((r) => !r.DetachedUtc),
+    const season2By = childEvents ? 'Removed' : 'Container';
+    check(childEvents
+        ? 'Season 02 deleted: its three records detach (each episode\'s own event, Jellyfin 12), Season 01\'s and the series record stay attached'
+        : 'Season 02 deleted: its three records detach (container ids, Jellyfin 10.11), Season 01\'s and the series record stay attached',
+        afterSeason.filter((r) => season2Ids.has(guid(r.Id))).every((r) => r.DetachedBy === season2By) && afterSeason.filter((r) => !season2Ids.has(guid(r.Id))).every((r) => !r.DetachedUtc),
         afterSeason.map(describeRecord));
     undoMoves(seriesMoves);
     await scan('series folder renamed back, Season 02 put back');
@@ -596,7 +623,7 @@ async function run(context) {
     const sweepStep = (daily.Steps || []).find((s) => s.Name === 'VerifySweep');
     check('the daily "Bookmarks: Maintenance" runs its steps in order, none failing, and its verify sweep detaches the record (Sweep)',
         longGone.DetachedBy === 'Sweep' && daily.Failed === 0 && sweepStep && sweepStep.Result.Detached === 1 && sweepStep.Result.Reasons.includes('Daily')
-        && (daily.Steps || []).map((s) => s.Name).join() === 'Snapshots,Archive,Users,VerifySweep,ResolveDetached,Reattach,ClipFiles',
+        && (daily.Steps || []).map((s) => s.Name).join() === 'Snapshots,Archive,Users,VerifySweep,ResolveDetached,Reattach,ClipFiles,MissingClips,ClipArtwork',
         { record: describeRecord(longGone), steps: (daily.Steps || []).map((s) => ({ Name: s.Name, Outcome: s.Outcome, Milliseconds: s.Milliseconds })) });
     undoMoves(moves);
     await scan('Long Test Movie put back');

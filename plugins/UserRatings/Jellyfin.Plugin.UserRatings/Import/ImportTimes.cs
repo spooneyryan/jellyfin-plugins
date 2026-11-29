@@ -1,4 +1,5 @@
 using System;
+using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.UserRatings.Services;
 using Jellyfin.Plugin.UserRatings.Storage;
 
@@ -33,15 +34,7 @@ internal static class ImportTimes
     /// <param name="value">The source's time.</param>
     /// <param name="ceiling">The ceiling.</param>
     /// <returns>Whether it is clamped.</returns>
-    public static bool IsAhead(DateTime value, DateTime ceiling) => Utc(value) > ceiling;
-
-    // A time in UTC: one with an offset converted, one without taken as UTC (as RatingsService.ToMilliseconds).
-    private static DateTime Utc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-    };
+    public static bool IsAhead(DateTime value, DateTime ceiling) => KitTime.ToUtc(value) > ceiling;
 
     /// <summary>
     /// The time the import a ledger entry records wrote: the source's time, or the import's own when the source's was ahead.

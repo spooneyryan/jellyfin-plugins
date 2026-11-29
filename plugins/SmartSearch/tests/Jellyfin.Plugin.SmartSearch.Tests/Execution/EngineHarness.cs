@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.SmartSearch.Api.Models;
 using Jellyfin.Plugin.SmartSearch.Query;
 using Jellyfin.Plugin.SmartSearch.Query.Evaluation;
@@ -48,7 +49,8 @@ internal sealed class EngineHarness : IDisposable
             Slots,
             () => Settings,
             () => new EvaluationEnvironment { NowUtc = Clock.GetUtcNow().UtcDateTime, TimeZone = zone, RatingScore = ratingScore },
-            Clock);
+            Clock,
+            Log);
     }
 
     public EngineHarness(PlannerWorld world, FieldRegistry? registry = null, IEnumerable<IItemFactsSource>? facts = null, int slots = 2, TimeSpan? slotWait = null, ManualTimeProvider? clock = null, IScopedLookups? lookups = null)
@@ -57,6 +59,9 @@ internal sealed class EngineHarness : IDisposable
     }
 
     public FakeCore Core { get; }
+
+    /// <summary>Gets what the engine logged.</summary>
+    public ListLogger<SmartSearchEngine> Log { get; } = new();
 
     public User Admin { get; }
 

@@ -72,7 +72,7 @@ internal sealed class AutoCollectionStoreConformance : StoreConformance<AutoColl
         ILogger logger,
         TimeProvider timeProvider)
         => currentVersion == CurrentVersion && migrations.Count == 0
-            ? AutoCollectionStore.CreateStore(file, logger, timeProvider)
+            ? AutoCollectionStore.CreateStore(file, logger, timeProvider, recoveryPage: true)
             : base.CreateStore(file, currentVersion, createEmpty, migrations, logger, timeProvider);
 
     public override bool AddUnknownRecordField(JsonObject root, string name, JsonNode value)

@@ -29,7 +29,7 @@ public sealed class BookmarkCreateRequest
     public long? EndTicks { get; set; }
 
     /// <summary>
-    /// Gets or sets the bookmark's name, or <c>null</c> (or white space) for an unnamed bookmark (new in 1.1):
+    /// Gets or sets the bookmark's name, or <c>null</c> (or white space) for an unnamed bookmark:
     /// one line of at most 100 characters once normalised (line breaks and tabs become spaces, other control characters
     /// are dropped, runs of spaces become one); a longer one is a 400.
     /// </summary>

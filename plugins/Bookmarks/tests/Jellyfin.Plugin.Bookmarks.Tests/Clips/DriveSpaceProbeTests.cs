@@ -129,6 +129,28 @@ public sealed class DriveSpaceProbeTests : IDisposable
     public void TheGoneErrors_AreThePathOrVolumeGoneErrors()
         => Assert.Equal([2, 3, 15, 21, 53, 55, 67, 1231, 1920, 2250], DriveSpaceProbe.GoneErrors.Order());
 
+    [Theory]
+    [InlineData(2, 3)] // ENOENT
+    [InlineData(19, 3)] // ENODEV: a mount whose device went away
+    [InlineData(107, 3)] // ENOTCONN: a FUSE or network mount that lost its server
+    [InlineData(116, 3)] // ESTALE: an NFS share the server no longer knows
+    [InlineData(13, 13)] // EACCES stays as it came: Unknown, the guard off
+    [InlineData(5, 5)] // EIO
+    public void OnLinux_AnErrnoSayingTheMountIsGone_IsAGoneError(int errno, int reported)
+    {
+        Assert.Equal(reported, DriveSpaceProbe.FromErrno(errno));
+        Assert.Equal(reported == 3, DriveSpaceProbe.GoneErrors.Contains(DriveSpaceProbe.FromErrno(errno)));
+    }
+
+    [Theory]
+    [InlineData("/clips/alice", "/clips")]
+    [InlineData("/clips", "/clips")]
+    [InlineData("/clipsold/alice", "/")]
+    [InlineData("/media/usb/clips/bob", "/media/usb")]
+    [InlineData("/srv", "/")]
+    public void OnLinux_TheVolumeIsTheMountPointTheFolderIsOn_NeverThePerUserFolder(string folder, string volume)
+        => Assert.Equal(volume, DriveSpaceProbe.MountPointOf(folder, ["/", "/proc", "/clips", "/media/usb/", "/media"]));
+
     [Fact]
     public void AUncPath_IsProbedWithATrailingBackslash()
     {

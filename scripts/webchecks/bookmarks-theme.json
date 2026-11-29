@@ -50,7 +50,7 @@
     { "screenshot": "bookmarks-theme-appletv.png" },
     { "name": "close it (Apple TV)", "key": "Escape" },
 
-    { "name": "Bookmarks' settings page on the dashboard (user theme Apple TV)", "goto": "/web/index.html#/configurationpage?name=Bookmarks" },
+    { "name": "Bookmarks' settings page on the dashboard (user theme Apple TV)", "goto": "/web/index.html#/configurationpage?name=Bookmarks%20And%20Clips" },
     { "name": "the settings form and its Diagnostics section", "waitFor": "(() => { const p = document.querySelector('#BookmarksConfigPage:not(.hide)'); return !!p && !!p.querySelector('#BookmarksConfigForm .button-submit') && document.querySelector('#BookmarksDiagnosticsSummary').textContent.length > 0; })()", "timeout": 20000 },
     { "sleep": 500 },
     {

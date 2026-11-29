@@ -10,11 +10,9 @@ namespace Jellyfin.Plugin.AccessRoles.Configuration;
 /// lockout checks.
 /// </summary>
 /// <remarks>
-/// Development builds 0.9.1 to 0.9.4 store these settings and show none of them on the settings page
-/// yet; since 0.9.3 the library sync reads <see cref="EnforcementEnabled"/>, <see cref="LibrarySyncEnabled"/>,
-/// <see cref="ReconcileIntervalMinutes"/> and <see cref="DriftPolicy"/> at every run, and since 0.9.4 so do the pre-merge of
-/// an admin's policy save and the sign-in hook; the other enforcement settings wait
-/// for their builds (0.9.5 settings locks, 0.9.7 admin surfaces and hardening, 0.9.13 recovery). Settings whose values are names (<see cref="DriftPolicy"/> and the like) are strings, so a
+/// The library sync reads <see cref="EnforcementEnabled"/>, <see cref="LibrarySyncEnabled"/>,
+/// <see cref="ReconcileIntervalMinutes"/> and <see cref="DriftPolicy"/> at every run, and so do the pre-merge of an admin's
+/// policy save and the sign-in hook. Settings whose values are names (<see cref="DriftPolicy"/> and the like) are strings, so a
 /// value a newer build wrote never stops the file from loading; each reader takes them with its default for anything it
 /// doesn't know.
 /// </remarks>
@@ -63,7 +61,7 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>
     /// Gets or sets the server-wide library leak hardening: <c>Off</c>, <c>Standard</c> or <c>Strict</c>
-    /// (Strict arrives in 1.1).
+    /// (Strict isn't built yet: it applies as <c>Standard</c>, and the Settings API doesn't set it).
     /// </summary>
     public string LibraryHardening { get; set; } = "Standard";
 

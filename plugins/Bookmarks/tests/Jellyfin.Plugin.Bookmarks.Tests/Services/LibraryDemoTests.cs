@@ -355,7 +355,7 @@ public sealed class LibraryDemoTests : IDisposable
     }
 
     [Fact]
-    public void TheDeveloperClock_MovesTheTimeOn_WithinLimits_InDebugBuildsOnly()
+    public void TheDeveloperClock_MovesTheTimeOn_WithinLimits()
     {
         var now = DateTimeOffset.UtcNow;
         Assert.InRange(new DeveloperClock(() => 2).GetUtcNow() - now, TimeSpan.FromDays(2), TimeSpan.FromDays(2) + TimeSpan.FromMinutes(1));
@@ -364,66 +364,8 @@ public sealed class LibraryDemoTests : IDisposable
 
         var services = new ServiceCollection().AddSingleton(TestData.ConfigurationProvider(new PluginConfiguration { DeveloperClockOffsetDays = 3 })).BuildServiceProvider();
         var clock = BookmarksKit.Options.Clock(services);
-#if DEBUG
         Assert.True(DeveloperClock.IsHonoured);
         Assert.IsType<DeveloperClock>(clock);
-#else
-        Assert.False(DeveloperClock.IsHonoured);
-        Assert.Same(TimeProvider.System, clock);
-#endif
-    }
-
-    [Fact]
-    public async Task TheMaintenanceTask_IsBookmarksAt0310_AndRunsTheKitsSteps()
-    {
-        var task = new BookmarksMaintenanceTask(new ServiceCollection().BuildServiceProvider());
-        Assert.Equal(("Bookmarks: Maintenance", "BookmarksMaintenance", "Bookmarks"), (task.Name, task.Key, task.Category));
-        var trigger = Assert.Single(task.GetDefaultTriggers());
-        Assert.Equal((TaskTriggerInfoType.DailyTrigger, new TimeSpan(3, 10, 0).Ticks), (trigger.Type, trigger.TimeOfDayTicks));
-
-        // With the registrator's services: every step runs, and with the demos off none fails.
-        _host.SetupGet(h => h.ApplicationVersion).Returns(JellyfinLine.Server);
-        var paths = new Mock<IApplicationPaths>();
-        paths.SetupGet(p => p.DataPath).Returns(_directory.Path);
-        var services = new ServiceCollection();
-        new PluginServiceRegistrator().RegisterServices(services, _host.Object);
-        services.AddSingleton(_host.Object)
-            .AddSingleton(paths.Object)
-            .AddSingleton(_library.Object)
-            .AddSingleton(_users.Object)
-            .AddSingleton(Mock.Of<IUserDataManager>())
-            .AddSingleton(Mock.Of<MediaBrowser.Controller.Providers.IProviderManager>())
-            .AddSingleton(Mock.Of<MediaBrowser.Model.IO.IFileSystem>())
-            .AddSingleton(TestData.ConfigurationProvider(new PluginConfiguration()))
-            .AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance)
-            .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
-        await using var provider = services.BuildServiceProvider();
-
-        await new BookmarksMaintenanceTask(provider).ExecuteAsync(new Progress<double>(), Ct);
-
-        var run = (IDictionary<string, object?>)provider.GetRequiredService<KitMaintenance>().Describe()["LastRun"]!;
-        var steps = (IEnumerable<IDictionary<string, object?>>)run["Steps"]!;
-        Assert.True(Equals(0, run["Failed"]), string.Join("; ", steps.Select(s => string.Join(", ", s.Select(e => $"{e.Key}={e.Value}")))));
-        Assert.Equal(
-            new[] { "Snapshots", "Archive", "Users", "VerifySweep", "ResolveDetached", "Reattach", "ClipFiles", "MissingClips", "ClipArtwork" },
-            ((IEnumerable<IDictionary<string, object?>>)run["Steps"]!).Select(s => (string)s["Name"]!));
-
-        // The missing-clip sweep, the last step, ran on the registrator's services, and Diagnostics' ClipSweep entry has
-        // its run; ClipRoots describes the facade (not answering here: its hosted service didn't start).
-        var sources = provider.GetServices<Kit.Diagnostics.IKitDiagnosticsSource>().ToDictionary(s => s.Key, StringComparer.Ordinal);
-        var sweep = Assert.IsAssignableFrom<IDictionary<string, object?>>(sources["ClipSweep"].Describe());
-        Assert.Equal((30, 0), ((int)sweep["RetentionDays"]!, (int)sweep["MarkedMissing"]!));
-        Assert.Null(((IDictionary<string, object?>)sweep["LastRun"]!)["Skipped"]);
-        var facade = Assert.IsAssignableFrom<IDictionary<string, object?>>(sources["ClipRoots"].Describe());
-        Assert.Equal("Jellyfin.Plugin.Bookmarks.Integration.ClipRootsV1.Get", facade["Facade"]);
-
-        // Every owner, the bookmarks' among them, could be created.
-        var created = KitComponents.CreateAll<Kit.Library.IAttachedRecordOwner>(provider, NullLogger.Instance);
-        Assert.True(created.Count == 2, string.Join("; ", KitComponents.Problems<Kit.Library.IAttachedRecordOwner>(provider).Select(p => $"{p["Name"]}: {p["Problem"]}")));
-        var owners = KitComponents.CreateAll<Kit.Users.IUserDataOwner>(provider, NullLogger.Instance);
-        Assert.True(owners.Count == 2, string.Join("; ", KitComponents.Problems<Kit.Users.IUserDataOwner>(provider).Select(p => $"{p["Name"]}: {p["Problem"]}")));
-        Assert.Empty(Kit.Hosting.KitComponents.Problems<Kit.Library.IAttachedRecordOwner>(provider));
-        Assert.Empty(Kit.Hosting.KitComponents.Problems<Kit.Users.IUserDataOwner>(provider));
     }
 
     private static User User(string name) => new(name, "DefaultAuthenticationProvider", "DefaultPasswordResetProvider") { Id = Guid.NewGuid() };
@@ -464,7 +406,7 @@ public sealed class LibraryDemoTests : IDisposable
             () => [_records],
             logger,
             _clock);
-        _records = new LibraryDemoRecords(configuration, library, () => _verifier, () => _detached, _directory.Combine("library-demo.json"), _directory.Combine("snapshots"), logger, _clock);
+        _records = new LibraryDemoRecords(configuration, library, () => _verifier, () => _detached, _directory.Combine("library-demo.json"), logger, _clock);
         _disposables.Add(_verifier);
         _disposables.Add(_records);
         return new BookmarkLibraryDemo(

@@ -20,7 +20,7 @@ const HEAD_SCRIPT = /<script data-jfkt-head>([\s\S]*?)<\/script>/.exec(HEAD_FRAG
 // script), the drawer, LibraryMenu and CustomElements. `hash` is the location before the script runs.
 function setup(options) {
     options = options || {};
-    const page = createPage();
+    const page = createPage({ noReplaceChildren: options.noReplaceChildren });
     page.context.location.hash = options.hash || '#/home';
     if (options.headScript) {
         page.run(HEAD_SCRIPT, 'head-fragment.js');
@@ -418,6 +418,80 @@ test('a render that throws shows a note and is reported', async () => {
     assert.ok(s.page.warnings.some((w) => w.includes('boom')));
 });
 
+test('context.reload() renders the page again: a new context, the count raised, the shell asked again; a stale context does nothing', async () => {
+    const s = setup({ hash: '#/jfkt-alpha?x=1' });
+    const contexts = [];
+    s.kit.pages.register({
+        key: 'alpha',
+        title: 'Alpha',
+        icon: 'video_library',
+        idSuffix: 'AlphaPage',
+        render: (body, params, context) => {
+            contexts.push(context);
+            // The first render fails to load and offers Retry, as a page does after a failed request.
+            body.append(contexts.length === 1
+                ? s.kit.notice({ kind: 'error', text: 'The server could not be reached.', action: { label: 'Retry', onClick: () => context.reload() } })
+                : s.kit.h('p', { class: 'content', text: 'Alpha content ' + params.x }));
+        }
+    });
+    s.kit.start();
+    s.page.installApiClient({ userId: 'user-1' });
+    await s.page.advance(40);
+    showFallbackPage(s.page);
+    await s.page.advance(80);
+    assert.equal(typeof contexts[0].reload, 'function');
+    assert.equal(contexts[0].render, 1);
+    const shells = () => s.page.fetchLog.filter((r) => r.path === '/Fx/Pages/alpha').length;
+    const before = shells();
+
+    root(s.page).querySelector('.jfkt-notice-action').click();
+    assert.equal(root(s.page).querySelector('.jfkt-notice'), null, 'the body is emptied at once');
+    await s.page.advance(80);
+
+    assert.equal(contexts.length, 2);
+    assert.equal(contexts[1].render, 2);
+    assert.equal(contexts[1].reason, 'reload');
+    assert.deepEqual(plain(contexts[1].params), { x: '1' });
+    assert.equal(root(s.page).getAttribute('data-jfkt-render'), '2');
+    assert.equal(root(s.page).getAttribute('data-jfkt-reason'), 'reload');
+    assert.equal(root(s.page).querySelector('.content').textContent, 'Alpha content 1');
+    assert.equal(shells(), before + 1, 'the server is asked again whether the page is on');
+    assert.equal(contexts[0].isCurrent(), false);
+    assert.equal(contexts[1].isCurrent(), true);
+
+    assert.equal(contexts[0].reload(), false, 'the context of an earlier render renders nothing');
+    await s.page.advance(80);
+    assert.equal(contexts.length, 2);
+    assert.equal(contexts[1].reload(), true);
+    await s.page.advance(80);
+    assert.equal(contexts.length, 3);
+    assert.deepEqual(s.page.errors, []);
+});
+
+test('on a browser without replaceChildren (Chrome before 86, as on many TVs) a page that renders again is emptied first', async () => {
+    const s = setup({ hash: '#/jfkt-alpha', noReplaceChildren: true });
+    let context = null;
+    s.kit.pages.register({
+        key: 'alpha',
+        title: 'Alpha',
+        icon: 'video_library',
+        idSuffix: 'AlphaPage',
+        render: (body, params, c) => {
+            context = c;
+            body.append(s.kit.h('p', { class: 'content', text: 'Render ' + c.render }));
+        }
+    });
+    s.kit.start();
+    s.page.installApiClient({ userId: 'user-1' });
+    await s.page.advance(40);
+    showFallbackPage(s.page);
+    await s.page.advance(80);
+    assert.equal(context.reload(), true);
+    await s.page.advance(80);
+    assert.deepEqual(root(s.page).querySelectorAll('.content').map((n) => n.textContent), ['Render 2']);
+    assert.deepEqual(s.page.errors, []);
+});
+
 test('a Plugin Pages link rewritten without .html (Plugin Pages removed or broken) opens in the fallback host', async () => {
     const s = await started({ hash: '#/userpluginsettings?pageUrl=%2FFx%2FPages%2Falpha&tab=deep' });
     const view = showFallbackPage(s.page);
@@ -656,6 +730,15 @@ test('Library tools in the user menu: after Settings, a divider, copies of its i
     assert.equal(list.querySelectorAll('[data-jfkit-nav]').length, 1);
 });
 
+test('Library tools in the user menu on a browser without replaceChildren: each copy gets our icon in place of the one copied from Settings', async () => {
+    const s = await started({ head: { off: [] }, noReplaceChildren: true });
+    const { list } = userMenu(s.page);
+    await s.page.advance(400);
+    const icon = list.querySelector('[data-jfkt-menu="alpha"] .MuiListItemIcon-root');
+    assert.deepEqual(icon.children.map((n) => n.className), ['material-icons video_library']);
+    assert.deepEqual(s.page.errors, []);
+});
+
 test('Library tools in the user menu: turned-off pages left out, nothing signed out or with ShowFallbackNav off', async () => {
     const s = await started({ head: { off: ['beta'] } });
     const { list } = userMenu(s.page);
@@ -748,6 +831,13 @@ test('kit.pages.link is a plain emby-linkbutton to the page, with no click handl
     assert.equal(link.getAttribute('data-test'), 'x');
     assert.equal(link.textContent, 'Open Beta');
     assert.equal(link._listeners.length, 0);
+});
+
+test('kit.pages.absoluteHref is the page\'s link with the web client\'s address before it', async () => {
+    const s = await started();
+    s.page.context.location.href = 'http://127.0.0.1:8097/web/index.html#/home';
+    assert.equal(s.kit.pages.absoluteHref('alpha', { q: 'a b' }), 'http://127.0.0.1:8097/web/index.html' + s.kit.pages.href('alpha', { q: 'a b' }));
+    assert.match(s.kit.pages.absoluteHref('alpha'), /^http:\/\/127\.0\.0\.1:8097\/web\/index\.html#\/jfkt-alpha$/);
 });
 
 test('page bodies are upgraded after render, so in-page links work', async () => {

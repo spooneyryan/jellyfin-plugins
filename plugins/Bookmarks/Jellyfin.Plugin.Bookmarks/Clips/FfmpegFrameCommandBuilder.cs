@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// Builds the ffmpeg arguments that take a clip file's very first frame as a JPEG (since 1.7.0 / 2.5.0,
-/// <see cref="ClipFrameExtractor"/>), returned as a list for <see cref="System.Diagnostics.ProcessStartInfo.ArgumentList"/>.
+/// Builds the ffmpeg arguments that take a clip file's very first frame as a JPEG
+/// (<see cref="ClipFrameExtractor"/>), returned as a list for <see cref="System.Diagnostics.ProcessStartInfo.ArgumentList"/>.
 /// </summary>
 /// <remarks>
 /// <para>The first video stream's first decoded frame (<c>-map 0:v:0 -frames:v 1</c>, no seek), with square pixels

@@ -21,6 +21,12 @@ internal sealed class KitMaintenance : IDisposable
     /// <summary>The logger component, <c>Jellyfin.Plugin.&lt;X&gt;.Kit.Maintenance</c>.</summary>
     public const string LoggerComponent = "Maintenance";
 
+    /// <summary>The 503 of <see cref="QueueNow"/> while the server's task manager isn't available.</summary>
+    public const string TasksUnavailableMessage = "The server's scheduled tasks aren't available right now.";
+
+    // The run the calling code is part of: set by RunAsync for its steps, so a step can say a thing once per run.
+    private static readonly AsyncLocal<object?> _currentRun = new();
+
     private readonly Func<IEnumerable<IKitMaintenanceStep>> _steps;
     private readonly IReadOnlyList<(string Name, Func<CancellationToken, Task<IDisposable?>> Hold)> _gates;
     private readonly ILogger _logger;
@@ -56,9 +62,41 @@ internal sealed class KitMaintenance : IDisposable
     }
 
     /// <summary>
+    /// Gets an object that stands for the maintenance run the calling step is part of (the same object for every step of
+    /// one run), or <c>null</c> outside a run: for a step that logs something shared by several steps once per run.
+    /// </summary>
+    public static object? CurrentRun => _currentRun.Value;
+
+    /// <summary>
     /// Gets the steps that could be created, in the order they run.
     /// </summary>
     public IReadOnlyList<IKitMaintenanceStep> Steps => _steps().Where(s => s is not null).OrderBy(s => s.Order).ThenBy(s => s.Name, StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// <i>Run maintenance now</i> (<c>POST /&lt;Route&gt;/Admin/Maintenance/Run</c>): queues the plugin's daily
+    /// maintenance task with the server's task manager, which runs it like any scheduled task, and logs that an admin
+    /// asked.
+    /// </summary>
+    /// <typeparam name="TTask">The plugin's maintenance task.</typeparam>
+    /// <param name="taskManager">The server's task manager, or <c>null</c> while it isn't available.</param>
+    /// <param name="logger">The logger of the admin service that was asked.</param>
+    /// <returns><c>Queued</c> and <c>Task</c>: the task's name as the Scheduled Tasks page shows it, read from the
+    /// task the server lists (so it has one source), or <c>null</c> when the server doesn't list it.</returns>
+    /// <exception cref="Api.PluginException">503: the task manager isn't available.</exception>
+    public static IDictionary<string, object?> QueueNow<TTask>(MediaBrowser.Model.Tasks.ITaskManager? taskManager, ILogger logger)
+        where TTask : KitMaintenanceTaskBase
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        var tasks = taskManager ?? throw new Api.PluginException(Api.PluginErrorKind.Unavailable, TasksUnavailableMessage);
+        tasks.QueueScheduledTask<TTask>();
+        var name = tasks.ScheduledTasks?.FirstOrDefault(worker => worker.ScheduledTask is TTask)?.Name;
+        logger.LogInformation("An admin queued the daily maintenance to run now ({Task})", name ?? typeof(TTask).Name);
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["Queued"] = true,
+            ["Task"] = name
+        };
+    }
 
     /// <summary>
     /// Runs every step, after a run in progress has finished and the plugin's gates let it (a gate that gives no hold skips
@@ -99,9 +137,16 @@ internal sealed class KitMaintenance : IDisposable
 
             var steps = Steps;
             var results = new List<IDictionary<string, object?>>();
+            _currentRun.Value = new object();
+            _logger.LogDebug("Maintenance started: {Steps} steps", steps.Count);
             for (var i = 0; i < steps.Count; i++)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    _logger.LogInformation("Maintenance cancelled after {Done} of {Steps} steps", results.Count, steps.Count);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
                 var step = steps[i];
                 var stepClock = Stopwatch.StartNew();
                 var entry = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = step.Name, ["Order"] = step.Order };
@@ -112,6 +157,7 @@ internal sealed class KitMaintenance : IDisposable
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
+                    _logger.LogInformation("Maintenance cancelled during the step {Step}, after {Done} of {Steps} steps", step.Name, results.Count, steps.Count);
                     throw;
                 }
                 catch (Exception ex)
@@ -122,6 +168,7 @@ internal sealed class KitMaintenance : IDisposable
                 }
 
                 entry["Milliseconds"] = stepClock.ElapsedMilliseconds;
+                _logger.LogDebug("Maintenance step {Step}: {Outcome} in {ElapsedMs} ms", step.Name, entry["Outcome"], stepClock.ElapsedMilliseconds);
                 results.Add(entry);
                 progress?.Report(100.0 * (i + 1) / steps.Count);
             }
@@ -139,11 +186,22 @@ internal sealed class KitMaintenance : IDisposable
                 _runs++;
             }
 
-            _logger.LogInformation(
-                "Maintenance finished: {Steps} steps in {Milliseconds} ms, {Failed} failed",
-                results.Count,
-                clock.ElapsedMilliseconds,
-                run["Failed"]);
+            var failedSteps = results.Where(r => Equals(r["Outcome"], "Failed")).Select(r => r["Name"]).ToList();
+            if (failedSteps.Count == 0)
+            {
+                _logger.LogInformation("Maintenance finished: {Steps} steps in {Milliseconds} ms, none failed", results.Count, clock.ElapsedMilliseconds);
+            }
+            else
+            {
+                // Each failed step logged its own error; this line names them together.
+                _logger.LogInformation(
+                    "Maintenance finished: {Steps} steps in {Milliseconds} ms, {Failed} failed: {FailedSteps:l}",
+                    results.Count,
+                    clock.ElapsedMilliseconds,
+                    failedSteps.Count,
+                    string.Join(", ", failedSteps));
+            }
+
             progress?.Report(100);
             return run;
         }

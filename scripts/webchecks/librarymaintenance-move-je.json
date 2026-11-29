@@ -71,7 +71,7 @@
     },
     {
       "name": "9. the dialog is the card's item, with no Move button",
-      "assert": "__lmm.key(__lmm.log('/LibraryMaintenance/Move/Source').slice(-1)[0].query.itemId) === __lmm.key(__vars.resumed.id) && __lmm.q('.jflm-move-run').classList.contains('hide')"
+      "assert": "__lmm.key(__lmm.log('/LibraryMaintenance/Move/Source').slice(-1)[0].query.itemId) === __lmm.key(__vars.resumed.id) && !__lmm.q('.jflm-move-run')"
     },
     {
       "screenshot": "lm-move-je-dialog.png"

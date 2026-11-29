@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// An enum value of the auto-collection files, read leniently: a name this version doesn't know becomes the enum's
+/// An enum value of the dynamic collection files, read leniently: a name this version doesn't know becomes the enum's
 /// <c>Unknown</c> member (0) instead of failing the whole file, and keeps its text, which is written back as it was. A
 /// newer Smart Search's value (a new sort, a new membership mode) therefore survives an older build's writes, and the
 /// older build sees <see cref="IsUnknown"/> and leaves that definition alone.

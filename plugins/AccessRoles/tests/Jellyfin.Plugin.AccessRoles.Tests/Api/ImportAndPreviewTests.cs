@@ -227,7 +227,7 @@ public sealed class ImportAndPreviewTests : IDisposable
 
         var (again, problem) = await api.JsonAsync(HttpMethod.Post, "/AccessRoles/Admin/ImportExisting?dryRun=true");
         Assert.Equal(409, again);
-        Assert.Equal(AccessRolesException.AlreadyManaging, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.AlreadyManaging, (string?)problem!["code"]);
         api.VerifyNoUserWritten();
     }
 

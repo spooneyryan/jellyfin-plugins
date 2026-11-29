@@ -7,9 +7,13 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Kit.Api;
 using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.Tests.TestHosting;
+using Jellyfin.Plugin.Kit.TestSupport.Api;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.Kit.Users;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Jellyfin.Plugin.Kit.Tests.Storage;
@@ -150,6 +154,22 @@ public sealed class ExportEnvelopeTests
         Assert.StartsWith("application/json", result.ContentType, StringComparison.Ordinal);
         Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
         Assert.Equal(3, ExportEnvelope.Parse(result.FileContents).SchemaVersion);
+    }
+
+    [Fact]
+    public void ToFileResult_LogsWhoExportedWhat()
+    {
+        var logger = new ListLogger();
+        using var services = new ServiceCollection().AddSingleton(WebKit.Options()).AddSingleton(WebKit.LoggerFactory(logger)).BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services, User = JellyfinAuth.CreatePrincipal(Alex, isAdministrator: true) };
+
+        Sample().ToFileResult(context, "kittest");
+
+        var line = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Information, line.Level);
+        Assert.Matches(
+            "^The admin 5f0c4a1e-?0000-?4000-?8000-?000000000001 exported the Kit Test data: Notes 1, 3 users, 2 archived records, schema 3, [0-9]+ bytes as kittest-export-20261001-180000[.]json$",
+            line.Message);
     }
 
     [Fact]

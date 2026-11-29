@@ -1,7 +1,7 @@
 /* User Ratings' own styles, appended to the kit's KIT_CSS. Layout only: text
    colour inherits, the stars' fill is the kit's accent (darker in the Light and Apple TV themes, where the accent on white
    is under 3:1), outlines are currentColor, so they keep the text's contrast in every theme and in forced colours.
-   The star widget of 30-stars.js and the details page's section of 40-details.js.
+   The star widget of 30-stars.js and the details page's section of 40- to 46-details*.js.
    Every class here is User Ratings' own (jfur-). */
 :root{--jfur-star-on:var(--jfur-accent)}
 html[data-theme="light"],html[data-theme="appletv"]{--jfur-star-on:#00739a}
@@ -39,7 +39,7 @@ html[data-theme="light"],html[data-theme="appletv"]{--jfur-star-on:#00739a}
 .jfur-stars-display .jfur-star{display:block}
 .jfur-stars-display-value{line-height:normal;font-variant-numeric:tabular-nums}
 
-/* The details page's section (40-details.js), in jellyfin-web's section frame (kit.section). Its title is
+/* The details page's section (40- to 46-details*.js), in jellyfin-web's section frame (kit.section). Its title is
    a disclosure button styled as the title; on the TV layout it is no tab stop and the section stays open. */
 .jfur-section-toggle{display:inline-flex;align-items:center;gap:.25em;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
 .jfur-section-tv .jfur-section-toggle{cursor:default}

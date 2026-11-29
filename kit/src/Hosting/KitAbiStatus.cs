@@ -5,7 +5,7 @@ namespace Jellyfin.Plugin.Kit.Hosting;
 /// <summary>
 /// The outcome of <see cref="KitAbiGuard"/>: whether this build runs on the server's Jellyfin version. Registered as a
 /// singleton in every case, and the only service an inert build registers. Shown in the
-/// <see cref="Api.KitAbiGateAttribute"/> 503 body and, later, on the Diagnostics tab (<c>Abi:{Target, Server, Active}</c>).
+/// <see cref="Api.KitAbiGateAttribute"/> 503 body and in Diagnostics (<c>Abi:{Target, Server, Active}</c>).
 /// </summary>
 internal sealed class KitAbiStatus
 {

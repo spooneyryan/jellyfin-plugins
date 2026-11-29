@@ -1,7 +1,8 @@
 namespace Jellyfin.Plugin.UserRatings.Api.Models;
 
 /// <summary>
-/// The poster badges' settings (<c>Display.Posters</c>; the badges come with 1.1).
+/// The poster badges' settings (<c>Display.Posters</c>). Reserved: poster badges aren't built; the values are the
+/// reserved settings' and stay in <c>Capabilities</c> so clients that read them keep working.
 /// </summary>
 public sealed class UserRatingsPostersDto
 {

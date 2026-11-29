@@ -90,6 +90,15 @@ public sealed class ClipFolderInLibraryTests : IDisposable
         Assert.EndsWith(System.IO.Path.Combine("bookmarks", "clips"), (string)_check.Check(null, _admin.Id)["Path"]!, StringComparison.OrdinalIgnoreCase);
         var invalid = _check.Check("clips" + (char)0 + "folder", _admin.Id);
         Assert.Equal((false, null), ((bool)invalid["Valid"]!, invalid["Path"]));
+
+        // A relative folder is not valid either, and says why: it would land under the server's working directory.
+        foreach (var relative in new[] { "clips", "media/clips", OperatingSystem.IsWindows() ? "\\clips" : "D:\\Clips" })
+        {
+            var check = _check.Check(relative, _admin.Id);
+            Assert.Equal((false, null), ((bool)check["Valid"]!, check["Path"]));
+            var warning = Assert.Single(Warnings(check));
+            Assert.Equal((ClipFolderInLibrary.NotAFullPathCode, ClipFolderInLibrary.NotAFullPathMessage), ((string)warning["Code"]!, (string)warning["Message"]!));
+        }
     }
 
     [Fact]

@@ -16,11 +16,11 @@ internal sealed class MoveFeature
     public const string DisabledMessage = "Moving media is turned off in Library Maintenance's settings.";
 
     /// <summary>The 503's message on a host that isn't Windows.</summary>
-    public const string UnsupportedOsMessage = "Moving media is only supported on Windows in this version.";
+    public const string UnsupportedOsMessage = "Moving media needs a Windows server.";
 
     /// <summary>
-    /// Whether this build runs move jobs: false until the job side exists, so 1.1.0.N development builds only
-    /// plan. <c>POST /Jobs</c> comes with it.
+    /// Whether this build runs move jobs: false, since the job side isn't built; every build of this plugin only plans.
+    /// It keeps <see cref="CanMove"/> false, which the dialog reads to say "Preview only".
     /// </summary>
     public const bool HasJobs = false;
 
@@ -61,7 +61,8 @@ internal sealed class MoveFeature
 
     /// <summary>
     /// Gets a value indicating whether a planned move can run (<c>Capabilities.CanMove</c>): moves can be
-    /// planned, the build has the job side and isn't the plan-only build. The dialog hides its Move button otherwise.
+    /// planned, the build has the job side and isn't the plan-only build. Always false here (<see cref="HasJobs"/>); the
+    /// dialog shows its "Preview only" notes while it is.
     /// </summary>
     public bool CanMove => CanPlan && IsMoveBuild(HasJobs, IsPreviewOnlyBuild);
 

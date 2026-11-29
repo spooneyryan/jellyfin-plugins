@@ -10,6 +10,14 @@
       "waitFor": "!!window.ApiClient && !!ApiClient.getCurrentUserId()"
     },
     {
+      "name": "the Home tab the sign-in lands on has its rows (jellyfin-web throws from a Home tab left before its rows and scrollers are done)",
+      "waitFor": "!!document.querySelector('.homePage:not(.hide) .sections .verticalSection')",
+      "timeout": 30000
+    },
+    {
+      "sleep": 1500
+    },
+    {
       "name": "open Access Roles' page",
       "goto": "/web/index.html#/configurationpage?name=AccessRoles"
     },

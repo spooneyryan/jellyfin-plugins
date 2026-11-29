@@ -16,8 +16,9 @@ const MOD_SEARCH_MAX = 200;
 const MOD_REASONS = ['Spoiler', 'Offensive', 'Spam', 'OffTopic', 'Requested', 'Other'];
 // The actions an admin's call writes with its caller: with no actor, an API key's (the others with none are the server's).
 const MOD_ROUTE_ACTIONS = ['RemoveText', 'RemoveEntry', 'Detach'];
-// Every action the server logs (Storage/RatingValues.ModerationAction.All), in its order: the log's filter offers each.
-const MOD_ACTIONS = ['RemoveText', 'RemoveEntry', 'Relink', 'Archive', 'Purge', 'ImportJe', 'ImportNative', 'ImportEnvelope', 'UserDeleted', 'UserAnonymized', 'UserOrphaned', 'UserRemapped', 'MirrorBackfill', 'RestoreSnapshot', 'Detach', 'StartEmpty'];
+// Every action the server writes (Storage/RatingValues.ModerationAction.All without its Reserved ones), in its order: the
+// log's filter offers each.
+const MOD_ACTIONS = ['RemoveText', 'RemoveEntry', 'Relink', 'Archive', 'Purge', 'ImportJe', 'ImportEnvelope', 'UserDeleted', 'UserAnonymized', 'UserOrphaned', 'UserRemapped', 'RestoreSnapshot', 'Detach', 'StartEmpty'];
 
 kit.addStrings({
     'mod.intro': 'Every member\'s rating and review on the titles you can open, including those the Hide settings keep from the members. Remove text only takes a review away and keeps the stars; Remove rating and review takes both, for good. The moderation log below keeps who removed what and why, never the text.',
@@ -89,7 +90,7 @@ kit.addStrings({
     'mod.previewTextDeletes': 'The review goes, and with it the rating, which has no stars.',
     'mod.previewEntry': 'The rating and the review go.',
     'mod.previewArchive': 'Its earlier copies in the archive go too.',
-    'mod.previewSnapshot': 'A snapshot of the ratings database is taken first, kept for 7 days.',
+    'mod.previewSnapshot': 'A snapshot of the ratings database is taken first. Snapshots like this one are kept for up to 7 days, and only the newest 50 of them.',
     'mod.previewFailed': 'What would be removed couldn\'t be checked. {reason}',
     'mod.gone': 'This rating was already removed, or you can\'t remove it.',
     'mod.noReviewLeft': 'This rating has no review any more; Remove rating and review still removes its stars.',
@@ -128,13 +129,11 @@ kit.addStrings({
     'mod.action.Archive': 'Archived',
     'mod.action.Purge': 'Purged',
     'mod.action.ImportJe': 'Imported from Jellyfin Enhanced',
-    'mod.action.ImportNative': 'Imported',
     'mod.action.ImportEnvelope': 'Imported a backup',
     'mod.action.UserDeleted': 'A deleted member\'s ratings deleted',
     'mod.action.UserAnonymized': 'A deleted member\'s ratings anonymized',
     'mod.action.UserOrphaned': 'A deleted member\'s ratings kept',
     'mod.action.UserRemapped': 'A member\'s ratings moved to a new account',
-    'mod.action.MirrorBackfill': 'Ratings copied to Jellyfin',
     'mod.action.RestoreSnapshot': 'Restored a snapshot',
     'mod.action.Detach': 'Detached a rating kept on a title that is gone',
     'mod.action.StartEmpty': 'Started the ratings empty (the database was damaged)',
@@ -151,10 +150,6 @@ kit.addStrings({
 });
 
 // ------------------------------------------------------------------------------------------------- helpers
-
-function modId(value) {
-    return String(value || '').replace(/-/g, '').toLowerCase();
-}
 
 // A member's or a title's words in their own element: dir="auto" and unicode-bidi: isolate, as text.
 function modIsolated(tag, className, value) {
@@ -206,25 +201,6 @@ function modItemName(entry) {
     return year && name.indexOf(year) < 0 ? name + ' ' + year : name;
 }
 
-function modWhen(utc) {
-    const date = new Date(utc);
-    return utc && !isNaN(date.getTime()) ? date.toLocaleString() : '';
-}
-
-function modFocus(node) {
-    if (!node || !node.isConnected || node.disabled) {
-        return false;
-    }
-
-    try {
-        node.focus();
-    } catch (e) {
-        return false;
-    }
-
-    return document.activeElement === node;
-}
-
 function modProblem(error, preview) {
     const status = error && error.status;
     if (status === 404) {
@@ -251,7 +227,7 @@ function mountModeration(view, params) {
         filters: { searchTerm: '', state: '', hasText: '', since: '', userId: null, userName: null, itemId: null, itemName: null },
         log: { startIndex: 0, total: 0, action: '', generation: 0 }
     };
-    const n = 'jfur-mod-' + Math.floor(Math.random() * 1e9).toString(36);
+    const n = kit.nextId('mod');
 
     // The filters.
     const search = kit.searchBox({ placeholder: kit.t('mod.search'), label: kit.t('mod.search'), maxLength: MOD_SEARCH_MAX, onSearch: function (text) {
@@ -346,7 +322,7 @@ function mountModeration(view, params) {
         kit.h('div', { class: 'jfur-mod-scroll' }, [logTable]),
         logPager
     ]);
-    view.replaceChildren(root);
+    kit.clear(view).append(root);
     [table, pager, logTable, logPager, message, logMessage].forEach(function (node) {
         kit.setHidden(node, true);
     });
@@ -377,7 +353,7 @@ function mountModeration(view, params) {
             }));
         }
 
-        chips.replaceChildren.apply(chips, list);
+        chips.append.apply(kit.clear(chips), list);
         kit.setHidden(chips, list.length === 0);
     }
 
@@ -471,7 +447,7 @@ function mountModeration(view, params) {
             }
 
             status.textContent = '';
-            message.replaceChildren(kit.notice({ kind: 'error', text: kit.t('mod.loadFailed', { reason: e && e.message ? e.message : '' }), action: { label: kit.t('mod.retry'), onClick: function () { load(); } } }));
+            kit.clear(message).append(kit.notice({ kind: 'error', text: kit.t('mod.loadFailed', { reason: e && e.message ? e.message : '' }), action: { label: kit.t('mod.retry'), onClick: function () { load(); } } }));
             kit.setHidden(message, false);
             kit.setHidden(table, true);
             kit.setHidden(pager, true);
@@ -481,10 +457,10 @@ function mountModeration(view, params) {
     function renderRows(focusAfter, removed) {
         const active = document.activeElement;
         const hadFocus = !!active && root.contains(active);
-        body.replaceChildren.apply(body, state.rows.map(row));
+        body.append.apply(kit.clear(body), state.rows.map(row));
         const empty = state.rows.length === 0;
         kit.setHidden(table, empty);
-        message.replaceChildren();
+        kit.clear(message);
         if (empty) {
             message.append(kit.notice({ kind: 'empty', text: filtered() ? kit.t('mod.empty') : kit.t('mod.emptyAll') }));
         }
@@ -506,17 +482,17 @@ function mountModeration(view, params) {
     function focusRow(removed, focusAfter) {
         const buttons = body.querySelectorAll('.jfur-mod-remove');
         if (removed) {
-            const same = body.querySelector('[data-jfur-rating="' + modId(removed.id) + '"] .jfur-mod-remove');
-            if (modFocus(same) || modFocus(buttons[Math.min(removed.index, buttons.length - 1)])) {
+            const same = body.querySelector('[data-jfur-rating="' + kit.id(removed.id) + '"] .jfur-mod-remove');
+            if (kit.focus.to(same) || kit.focus.to(buttons[Math.min(removed.index, buttons.length - 1)])) {
                 return;
             }
         }
 
-        if (modFocus(focusAfter) || modFocus(buttons[0])) {
+        if (kit.focus.to(focusAfter) || kit.focus.to(buttons[0])) {
             return;
         }
 
-        modFocus(search);
+        kit.focus.to(search);
     }
 
     function row(entry, index) {
@@ -534,9 +510,9 @@ function mountModeration(view, params) {
         const memberCell = kit.h('td', { class: 'jfur-mod-member', 'data-label': kit.t('mod.colMember') }, [
             modIsolated('span', 'jfur-mod-name', author),
             flags.length ? kit.h('span', { class: 'jfur-mod-flags', text: ' (' + flags.join(', ') + ')' }) : null,
-            entry.AuthorKind === 'Member' && entry.UserId && state.filters.userId !== modId(entry.UserId)
+            entry.AuthorKind === 'Member' && entry.UserId && state.filters.userId !== kit.id(entry.UserId)
                 ? filterButton(kit.t('mod.onlyMember', { name: author }), function () {
-                    state.filters.userId = modId(entry.UserId);
+                    state.filters.userId = kit.id(entry.UserId);
                     state.filters.userName = author;
                 })
                 : null
@@ -545,9 +521,9 @@ function mountModeration(view, params) {
         const itemCell = kit.h('td', { class: 'jfur-mod-item', 'data-label': kit.t('mod.colItem') }, [
             modIsolated('span', 'jfur-mod-title', item),
             detached ? kit.h('span', { class: 'jfur-mod-detached', text: ' ' + kit.t('mod.detached', { reason: kit.t('mod.reason' + (entry.DetachReason || 'Removed')) }) }) : null,
-            !detached && entry.ItemId && state.filters.itemId !== modId(entry.ItemId)
+            !detached && entry.ItemId && state.filters.itemId !== kit.id(entry.ItemId)
                 ? filterButton(kit.t('mod.onlyItem'), function () {
-                    state.filters.itemId = modId(entry.ItemId);
+                    state.filters.itemId = kit.id(entry.ItemId);
                     state.filters.itemName = item;
                 })
                 : null
@@ -563,7 +539,7 @@ function mountModeration(view, params) {
                 : kit.h('div', { class: 'jfur-mod-none', text: kit.t('mod.noReview') })
         ]);
         const changedCell = kit.h('td', { class: 'jfur-mod-changed', 'data-label': kit.t('mod.colChanged') }, [
-            kit.h('time', { datetime: String(entry.UpdatedUtc || ''), text: modWhen(entry.UpdatedUtc) }),
+            kit.h('time', { datetime: String(entry.UpdatedUtc || ''), text: kit.format.dateTime(entry.UpdatedUtc) }),
             entry.Edited ? kit.h('span', { text: ' ' + kit.t('mod.edited') }) : null
         ]);
         const remove = kit.button(kit.t('mod.remove'), { className: 'jfur-mod-remove' });
@@ -571,7 +547,7 @@ function mountModeration(view, params) {
         remove.addEventListener('click', function () {
             openRemove(entry, index, remove, author, item);
         });
-        return kit.h('tr', { class: 'jfur-mod-row', 'data-jfur-rating': modId(entry.RatingId) }, [memberCell, itemCell, ratingCell, changedCell, kit.h('td', { class: 'jfur-mod-actions', 'data-label': kit.t('mod.colActions') }, [remove])]);
+        return kit.h('tr', { class: 'jfur-mod-row', 'data-jfur-rating': kit.id(entry.RatingId) }, [memberCell, itemCell, ratingCell, changedCell, kit.h('td', { class: 'jfur-mod-actions', 'data-label': kit.t('mod.colActions') }, [remove])]);
     }
 
     function filterButton(label, set) {
@@ -585,6 +561,9 @@ function mountModeration(view, params) {
 
     // ------------------------------------------------------------------------------------------- the dialog
 
+    // The details page has the same dialog (Web/js/42-details-moderate.js, openModeration, its strings moderate.*): the
+    // AdminScript and the ClientScript are separate bundles, so the two can't share the code yet. A change to the flow
+    // (the dry run, the token, the reasons, the 409 Changed, the focus) goes to both.
     function openRemove(entry, index, opener, author, item) {
         const hasText = !!entry.Text;
         const dialogState = { textOnly: hasText, token: null, seq: 0, busy: false, closed: false };
@@ -651,16 +630,16 @@ function mountModeration(view, params) {
             kit.h('div', { class: 'jfur-mod-field' }, [kit.h('label', { for: reasonId, text: kit.t('mod.reason') }), reason]),
             preview,
             problem,
-            kit.h('div', { class: kit.cls('actions') }, [cancel, confirm]));
+            kit.actions([cancel, confirm]));
 
         const say = function (text) {
-            problem.replaceChildren();
+            kit.clear(problem);
             kit.setHidden(problem, !text);
             if (text) {
                 problem.append(kit.notice({ kind: 'error', text: text }));
             }
         };
-        const path = 'UserRatings/Admin/Reviews/' + encodeURIComponent(modId(entry.RatingId));
+        const path = 'UserRatings/Admin/Reviews/' + encodeURIComponent(kit.id(entry.RatingId));
 
         function check(note) {
             const seq = ++dialogState.seq;
@@ -734,8 +713,8 @@ function mountModeration(view, params) {
 
                 say(modProblem(e, false));
                 confirm.disabled = !dialogState.token;
-                if (!modFocus(confirm)) {
-                    modFocus(cancel);
+                if (!kit.focus.to(confirm)) {
+                    kit.focus.to(cancel);
                 }
             });
         }
@@ -749,24 +728,24 @@ function mountModeration(view, params) {
             confirm.disabled = true;
             say(null);
             preview.textContent = kit.t('mod.reloading');
-            modFocus(cancel);
-            kit.api('GET', 'UserRatings/Admin/Reviews', { query: { userId: modId(current.UserId), itemId: modId(current.ItemId), limit: 200 } }).then(function (page) {
+            kit.focus.to(cancel);
+            kit.api('GET', 'UserRatings/Admin/Reviews', { query: { userId: kit.id(current.UserId), itemId: kit.id(current.ItemId), limit: 200 } }).then(function (page) {
                 if (seq !== dialogState.seq || dialogState.closed) {
                     return;
                 }
 
-                const fresh = ((page && page.Items) || []).filter(function (r) { return modId(r.RatingId) === modId(entry.RatingId); })[0];
+                const fresh = ((page && page.Items) || []).filter(function (r) { return kit.id(r.RatingId) === kit.id(entry.RatingId); })[0];
                 if (!fresh) {
                     preview.textContent = '';
                     kit.setHidden(now, true);
                     say(kit.t('mod.changedGone'));
-                    modFocus(cancel);
+                    kit.focus.to(cancel);
                     return;
                 }
 
                 current = fresh;
                 const stars = modStars(fresh.Stars);
-                now.replaceChildren(
+                kit.clear(now).append(
                     kit.h('p', { class: 'jfur-mod-now-stars', text: stars ? kit.t('mod.now', { stars: stars }) : kit.t('mod.nowNoStars') }),
                     fresh.Text ? modIsolated('p', 'jfur-mod-now-text', fresh.Text) : kit.h('p', { class: 'jfur-mod-now-text jfur-mod-now-none', text: kit.t('mod.nowNoReview') }));
                 kit.setHidden(now, false);
@@ -781,7 +760,7 @@ function mountModeration(view, params) {
                 }
 
                 check(kit.t('mod.changed'));
-                modFocus(cancel);
+                kit.focus.to(cancel);
             }, function (e) {
                 if (seq !== dialogState.seq || dialogState.closed) {
                     return;
@@ -789,7 +768,7 @@ function mountModeration(view, params) {
 
                 preview.textContent = '';
                 say(modProblem(e, true));
-                modFocus(cancel);
+                kit.focus.to(cancel);
             });
         }
 
@@ -823,10 +802,10 @@ function mountModeration(view, params) {
             const items = (page && page.Items) || [];
             state.log.total = Math.max(items.length, Number(page && page.TotalRecordCount) || 0);
             const hadFocus = !!document.activeElement && logPager.contains(document.activeElement);
-            logBody.replaceChildren.apply(logBody, items.map(logRow));
+            logBody.append.apply(kit.clear(logBody), items.map(logRow));
             const empty = items.length === 0;
             kit.setHidden(logTable, empty);
-            logMessage.replaceChildren();
+            kit.clear(logMessage);
             if (empty) {
                 logMessage.append(kit.notice({ kind: 'empty', text: kit.t('mod.logEmpty') }));
             }
@@ -839,14 +818,14 @@ function mountModeration(view, params) {
             logNext.disabled = to >= state.log.total;
             kit.setHidden(logPager, state.log.total <= MOD_LOG_PAGE_SIZE && state.log.startIndex === 0);
             if (hadFocus && focusAfter && focusAfter.disabled) {
-                modFocus(focusAfter === logNext ? logPrevious : logNext) || modFocus(logAction);
+                kit.focus.to(focusAfter === logNext ? logPrevious : logNext) || kit.focus.to(logAction);
             }
         }, function (e) {
             if (generation !== state.log.generation) {
                 return;
             }
 
-            logMessage.replaceChildren(kit.notice({ kind: 'error', text: kit.t('mod.logFailed', { reason: e && e.message ? e.message : '' }), action: { label: kit.t('mod.retry'), onClick: function () { loadLog(); } } }));
+            kit.clear(logMessage).append(kit.notice({ kind: 'error', text: kit.t('mod.logFailed', { reason: e && e.message ? e.message : '' }), action: { label: kit.t('mod.retry'), onClick: function () { loadLog(); } } }));
             kit.setHidden(logMessage, false);
             kit.setHidden(logTable, true);
             kit.setHidden(logPager, true);
@@ -861,7 +840,7 @@ function mountModeration(view, params) {
         const item = entry.ItemName ? modIsolated('span', 'jfur-mod-title', entry.ItemName)
             : kit.h('span', { text: entry.ItemId ? kit.t('mod.logItemHidden') : '' });
         return kit.h('tr', { class: 'jfur-mod-log-row' }, [
-            kit.h('td', { 'data-label': kit.t('mod.logWhen') }, [kit.h('time', { datetime: String(entry.AtUtc || ''), text: modWhen(entry.AtUtc) })]),
+            kit.h('td', { 'data-label': kit.t('mod.logWhen') }, [kit.h('time', { datetime: String(entry.AtUtc || ''), text: kit.format.dateTime(entry.AtUtc) })]),
             kit.h('td', { 'data-label': kit.t('mod.logWho') }, [who]),
             kit.h('td', { 'data-label': kit.t('mod.logWhat'), text: logCode('mod.action.', entry.Action) }),
             kit.h('td', { 'data-label': kit.t('mod.logTarget') }, [target]),

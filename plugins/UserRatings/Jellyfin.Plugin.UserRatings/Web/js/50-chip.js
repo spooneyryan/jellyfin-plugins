@@ -1,6 +1,6 @@
 /*
  * The member-average chip and the Rate button on the details page, both for
- * the item of the section (40-details.js) and only while its section is shown.
+ * the item of the section (40- to 46-details*.js) and only while its section is shown.
  *
  * The chip, at the end of jellyfin-web's media-info row (10-selectors.js, chipRow): the group icon, "Members" (hidden below
  * 600 px) and "4.2/5 (7)", so it never reads as a poor /10 score beside the community ★7.3. Its title and what a screen
@@ -71,7 +71,7 @@ function rateWanted(mode, entry) {
 }
 
 // The item's type for ShowDetailButton Auto (decided by the type, not by the child list), read through
-// jellyfin-web's ApiClient as Bookmarks' details button reads it (getItem, one GET of the item, once per section): null
+// jellyfin-web's ApiClient (getItem, one GET of the item, once per section): null
 // until it is known, or when it can't be read; the scan runs again with the answer.
 function detailsItemType(entry) {
     if (!entry.typeAsked) {
@@ -165,7 +165,7 @@ function placeChip(chip, row) {
     }
 }
 
-// A restored view reads its item again (onDetailsViewShow, 40-details.js): the chip its shown section had stays, saying
+// A restored view reads its item again (onDetailsViewShow, 46-details-list.js): the chip its shown section had stays, saying
 // what it said, while the new section of the same item loads or failed for a reason of its own (busy, no answer, with
 // Retry), so it doesn't blink. The new section's answer takes it over, to update or remove it; a 403
 // or 404, another item, another view or a sign-out removes it.
@@ -196,7 +196,7 @@ function keptChipFor(entry, live) {
 
     if (!entry) {
         const page = shownDetailPage();
-        if (page && page === kept.page && detailsId(kit.hashParams().get('id')) === kept.itemId) {
+        if (page && page === kept.page && kit.id(kit.hashParams().get('id')) === kept.itemId) {
             return kept;
         }
     } else if (!entry.dead && entry.page === kept.page && entry.itemId === kept.itemId) {

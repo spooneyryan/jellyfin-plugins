@@ -1,17 +1,18 @@
-# User Ratings
+# User Ratings And Reviews
 
 A Jellyfin plugin for five-star ratings with half stars and optional text reviews on any rateable item, server-wide:
 every member sees every member's ratings and reviews on the items they can open. An admin setting, `WhoCanRate`, can
 limit who may rate, down to a single user; everyone still reads. This is its technical documentation; the user guide is
-[README.md](README.md).
+[README.md](README.md). In prose below it is "User Ratings".
 
-**Version 1.0.2.0** for Jellyfin 10.11.5 (`net9.0`). Members rate and review on an item's details page ("Member ratings
-& reviews"), see the members' average beside the item's other scores, and the ratings follow their items through the
-library. A deleted member's ratings follow `DeletedUserPolicy`. Admins moderate; the settings page has every setting
-(Settings tab), and its Data tab exports, imports and restores, imports Jellyfin Enhanced's user reviews and exports the
-ratings back in JE's format. The release notes are in [build.yaml](build.yaml)'s `changelog`.
+**Released: 2.x for Jellyfin 12.4** (`net10.0`, [build.12.yaml](build.12.yaml), whose `changelog` has the release
+notes). The **1.x line for Jellyfin 10.11** (`net9.0`, [build.yaml](build.yaml)) still builds and passes the same tests,
+but isn't released. Members rate and review on an item's details page ("Member ratings & reviews"), see the members'
+average beside the item's other scores, and the ratings follow their items through the library. A deleted member's
+ratings follow `DeletedUserPolicy`. Admins moderate; the settings page has the settings (Settings tab), and its Data tab
+exports, imports and restores, imports Jellyfin Enhanced's user reviews and exports the ratings back in JE's format.
 
-Contents: [Installing, upgrading and going back](#installing-upgrading-and-going-back) ·
+Contents: [Building, testing and installing](#building-testing-and-installing) · [Logging](#logging) ·
 [Architecture](#architecture) · [The database](#the-database) · [The library lifecycle](#the-library-lifecycle) ·
 [Deleted and unknown users](#deleted-and-unknown-users) · [Privacy: what goes when](#privacy-what-goes-when) ·
 [Settings](#settings) · [The member API](#the-member-api) · [The admin API](#the-admin-api) ·
@@ -19,78 +20,81 @@ Contents: [Installing, upgrading and going back](#installing-upgrading-and-going
 [Moving from Jellyfin Enhanced's reviews](#moving-from-jellyfin-enhanceds-reviews) ·
 [Known limitations](#known-limitations) · [Tests](#tests) · [In a sandbox](#in-a-sandbox)
 
-## Installing, upgrading and going back
+## Building, testing and installing
 
-The user README has the short version. This is the careful way for a server that already has members and, often,
-Jellyfin Enhanced (JE) with its user reviews. Nothing here runs by itself. Paths are Jellyfin's Windows defaults
-(`C:\ProgramData\Jellyfin\Server`); use your server's own.
+From the repository root, one `dotnet` command at a time:
 
-### Installing
+```sh
+# Jellyfin 12.4 (the released 2.x line, net10.0)
+dotnet build plugins/UserRatings/Jellyfin.Plugin.UserRatings/Jellyfin.Plugin.UserRatings.csproj -c Release -p:JellyfinTarget=12
+dotnet test plugins/UserRatings/tests/Jellyfin.Plugin.UserRatings.Tests/Jellyfin.Plugin.UserRatings.Tests.csproj -c Release -p:JellyfinTarget=12
 
-1. **JE is 12.14**, if you use it: User Ratings reads JE 12.14's `reviews.json` and settings and exports in its format;
-   with another version, read the import's dry run closely.
-2. **Back up**: Dashboard → **Backups**, create one. Stop Jellyfin (a running server's database copy isn't reliable)
-   and copy `plugins\configurations` (JE's settings among them) aside.
-3. **Install**, Jellyfin stopped: extract the release zip into `plugins\User Ratings_<version>`, or from a clone run
-   `scripts\Install-RealServer.ps1 -Plugin UserRatings -Version 1.0.2` (first with `-WhatIf`). It builds the tag
-   `userratings/v<x.y.z>` in Release, takes a cold backup under
-   `$HOME\JellyfinBackups\<yyyyMMdd-HHmmss>-before-UserRatings-<version>` (JE's settings and `reviews.json` included,
-   with `RESTORE.txt`, the two ways back) and installs the folder checked by SHA-256; it writes no plugin setting and
-   nothing of JE's ([scripts/README.md, "Install-RealServer.ps1"](../../scripts/README.md#install-realserverps1)).
-4. **Mount every library drive before starting Jellyfin.** A start with one missing lets Jellyfin's own clean-up remove
-   what it takes to be gone (collections, for example); User Ratings keeps such ratings, Jellyfin doesn't keep its data.
-5. **Start Jellyfin**, reload every web client tab with **Ctrl+F5**, and check as an administrator: *User Ratings* at the
-   new version, *Active*; Diagnostics' *Ratings database* `...\data\userratings\userratings.db (schema 4, Ok)`; the log's
-   `Loaded plugin: "User Ratings" "<version>"` and no `[ERR]` from `Jellyfin.Plugin.UserRatings`; the Data tab's tools
-   (only a note about every library means your account's libraries are ticked one by one: tick **Enable access to all
-   libraries** on its **Access** tab); **Member ratings & reviews** before the cast on a film's page. Rate nothing before
-   the JE import: a rating made and deleted now makes the import skip that member's JE review ("Skipped: deleted here").
-6. **The switch-over from JE's reviews**: [Moving from Jellyfin Enhanced's reviews](#moving-from-jellyfin-enhanceds-reviews)
-   (a dry run and its report, Import, then the checklist until "Every required step is done: Jellyfin Enhanced's user
-   reviews are off."). JE's `reviews.json` stays as it was.
-7. **Rate something**, then sign in as another member: your rating and review, the chip and the histogram.
-8. **Back up after the switch**: Data → **Export** (`userratings-export-<time>.json`) and **Export for Jellyfin
-   Enhanced** (`reviews.json`); keep both with the backup folder.
+# Jellyfin 10.11 (the 1.x line, net9.0; the default target)
+dotnet build plugins/UserRatings/Jellyfin.Plugin.UserRatings/Jellyfin.Plugin.UserRatings.csproj -c Release
+dotnet test plugins/UserRatings/tests/Jellyfin.Plugin.UserRatings.Tests/Jellyfin.Plugin.UserRatings.Tests.csproj -c Release
+```
 
-Two points matter before anyone is deleted or anything disabled: **deleting a Jellyfin user deletes their ratings and
-reviews for good** under the default policy (choose *Keep them as a former member's* first if you'd rather keep them),
-and **don't use *Disable*** on the Plugins page (on 10.11.5 the next start deletes the folder; untick *Add User Ratings to
-the web client* instead). The switch from JE makes nothing more visible (JE showed every review to any signed-in user);
-going back is the other way round ([Going back to Jellyfin Enhanced](#going-back-to-jellyfin-enhanced)).
+The output is one `Jellyfin.Plugin.UserRatings.dll` plus `meta.json`; there is no SQLite file to ship (see
+[Architecture](#architecture)). To install by hand, stop Jellyfin, put both in a folder
+`plugins/User Ratings And Reviews_<version>` under the server's data directory (one User Ratings folder only), start
+Jellyfin and reload every web client tab. A build for one line is inert on the other (the kit's ABI guard: no service,
+no web part, endpoints 503 with the reason).
 
-### Upgrading 1.0.0 to 1.0.1
+Before installing on a server with members:
+- **Back up** (Dashboard → **Backups**), and after the first import Data → **Export**.
+- **Mount every library drive before starting Jellyfin.** A start with one missing lets Jellyfin's own clean-up remove
+  what it takes to be gone (collections, for example); User Ratings keeps such ratings, Jellyfin doesn't keep its data.
+- **Deleting a Jellyfin user deletes their ratings and reviews for good** under the default policy (choose *Keep them
+  as a former member's* first if you'd rather keep them).
+- **On 10.11, don't use *Disable*** on the Plugins page: the next start can delete the plugin's folder (12.4 keeps a
+  disabled plugin's folder). To take User Ratings out of the web client, untick *Add User Ratings to the web client*.
+- Coming from Jellyfin Enhanced's reviews: [Moving from Jellyfin Enhanced's reviews](#moving-from-jellyfin-enhanceds-reviews).
+  Rate nothing before the JE import: a rating made and deleted now makes the import skip that member's JE review
+  ("Skipped: deleted here").
 
-No data change: schema 4, the snapshots, the archive and the settings stay 1.0.0's; nothing of JE's is read or written.
-Note the Diagnostics *Ratings* line and the *Snapshots*, take a Jellyfin backup and stop Jellyfin. Replace
-`User Ratings_1.0.0.0` with `User Ratings_1.0.1.0` (one User Ratings folder only), or run `Install-RealServer.ps1` with
-`-Version 1.0.1` (it prints `Removed User Ratings_1.0.0.0`). Mount every drive, start, Ctrl+F5, and check the version,
-the same *Ratings* line and snapshots (none taken: no schema change), the settings, a rated film and the log.
+Check as an administrator: *User Ratings And Reviews* at the new version, *Active*; Diagnostics' *Ratings database*
+`.../data/userratings/userratings.db (schema 4, Ok)`; no `[ERR]` from `Jellyfin.Plugin.UserRatings` in the log.
 
-### Going back
+**Going back to an older build**: a build opens a newer schema read-only. To go back across a schema change, put the
+upgrade's `userratings-migrate-*.db` (in `data/userratings/snapshots/pre-op`, kept 7 days) back as
+`data/userratings/userratings.db` with the server stopped, delete `userratings.db-wal` and `-shm`, and install the
+older build; ratings made since are lost (export first). **Removing the plugin**: *Uninstall* plus a restart leaves
+`data/userratings` and `plugins/configurations/Jellyfin.Plugin.UserRatings.xml` for a later install; delete both to
+remove everything.
 
-- **To 1.0.0**: nothing to undo. Stop Jellyfin, delete `plugins\User Ratings_1.0.1.0`, put `User Ratings_1.0.0.0` back
-  (the release zip or the script's backup), start. `RESTORE.txt`'s way A also restores the data and settings as before the
-  upgrade (ratings made since are lost); way B puts the whole server back. Neither is needed for a plain downgrade.
-- **To a build older than schema 4** (0.3.19 and older open it read-only): stop the server, put the upgrade's
-  `userratings-migrate-*.db` (in `data/userratings/snapshots/pre-op`, kept 7 days) back as
-  `data/userratings/userratings.db`, delete `userratings.db-wal` and `-shm`, install the older build, start. Ratings
-  made since are lost (export first).
-- **Undo only the JE import**: Data → *Snapshots*, *Restore…* the newest *Before an import*, then turn JE's reviews on.
-- **Back to JE's reviews, keeping what was rated here**: [Going back to Jellyfin
-  Enhanced](#going-back-to-jellyfin-enhanced).
-- **Remove User Ratings**: export first (step 8). With `RESTORE.txt`, way A, Jellyfin stopped: delete the plugin folder;
-  move `data\userratings` aside (renamed `userratings.removed-<yyyyMMdd-HHmmss>`, never deleted); delete
-  `plugins\configurations\Jellyfin.Plugin.UserRatings.xml`; start and turn JE's user reviews back on. Way B (the whole
-  server, losing everything since) is only for a broken server. *Uninstall* on the Plugins page plus a restart leaves
-  `data\userratings` and the settings for a later install.
+## Logging
+
+Every logger category starts with the plugin's namespace, `Jellyfin.Plugin.UserRatings` (the kit's parts log under
+`Jellyfin.Plugin.UserRatings.Kit.*`). At the default level the log has, with ids only (never names, review text or
+paths):
+- one Information summary per lifecycle pass (detached, moved, archived ratings, with counts and up to 20 rating ids)
+  and one per library change batch (`Library change batch: ...`, Debug when it changed no rating);
+- every admin action that changes data, with who did it (the admin's user id, or "an API key"): data jobs (a start and
+  an end line with the elapsed time; a refused job at Warning with its `code`), exports, imports (a Replace at Warning
+  with how many ratings it removed), restores, Start empty, settings saves (each field's old and new value; the raters
+  counted, not listed), moderation removals, Relink, Purge, Detach now, Remap by name and the deleted-user policy;
+- Warnings for what needs an admin (Ambiguous ratings, the mass-detach guard, failed lookups in a pass, an unreadable
+  archive) and Errors for failed steps.
+
+Each rating's own line ("Rating <id> moved from item <old> to item <new>", "... needs a manual relink: <reason>"),
+each member's write (`User <id> SetStars rating <id> on item <id>`) and each fallback are at **Debug**. To see them,
+add the namespace to `Serilog:MinimumLevel:Override` in the server's `config/logging.json` and restart:
+
+```json
+{ "Serilog": { "MinimumLevel": { "Override": { "Jellyfin.Plugin.UserRatings": "Debug" } } } }
+```
+
+(merge the `Override` entry into the file's existing `Serilog` section). `Jellyfin.Plugin.UserRatings.Lifecycle` alone
+limits it to the library lifecycle.
 
 ## Architecture
 
 - **Identity**: GUID `f53c7c34-8cba-4846-b43b-956816b2f6ae`, assembly `Jellyfin.Plugin.UserRatings`, routes
-  `/UserRatings`, web prefix `jfur`, schema prefix `UserRatings`, data folder `data/userratings`, `targetAbi` 10.11.5.0.
-  On another Jellyfin (12.x) the kit's ABI guard leaves it inert: no service, no web part, endpoints 503 with the reason.
+  `/UserRatings`, web prefix `jfur`, schema prefix `UserRatings`, data folder `data/userratings`, `targetAbi` 12.4.0.0
+  (the 1.x line: 10.11.5.0). On another Jellyfin line the kit's ABI guard leaves it inert: no service, no web part,
+  endpoints 503 with the reason.
 - **SQLite through the server's own copy**: `KitUseSqlite` compiles the kit's `SqliteDatabase` in against
-  `Microsoft.Data.Sqlite.Core` 9.0.11 with `ExcludeAssets=runtime` and `PrivateAssets=all`, so the plugin uses the
+  `Microsoft.Data.Sqlite.Core` (10.0.14 for 12.4, 9.0.11 for 10.11: the server's own, `Directory.Packages.props`) with `ExcludeAssets=runtime` and `PrivateAssets=all`, so the plugin uses the
   server's Microsoft.Data.Sqlite and SQLitePCLRaw and ships no SQLite file. Deploy's allowlist refuses any other DLL and a
   Microsoft.Data.Sqlite newer than the server's. The tests get the full package, in their output only. See
   [kit/README.md, "SQLite"](../../kit/README.md#sqlite-sqlite-kitusesqlite).
@@ -101,7 +105,7 @@ the same *Ratings* line and snapshots (none taken: no schema change), the settin
 | Component | What it does |
 |---|---|
 | `Storage/SqliteRatingsStore` | Units of work, lookups, the moderation log, the import ledger, meta, counts ([The database](#the-database)). |
-| `Domain/StarValue`, `Domain/ReviewText` | 0.5 to 5 in halves (400 otherwise; native `UserData.Rating` both ways). Text normalised: line endings, control characters and NUL out, lone surrogates replaced, over 3 blank lines collapsed to 2; the limit in UTF-16 units, as browsers count. |
+| `Domain/StarValue`, `Domain/ReviewText` | 0.5 to 5 in halves (400 otherwise). Text normalised: line endings, control characters and NUL out, lone surrogates replaced, over 3 blank lines collapsed to 2; the limit in UTF-16 units, as browsers count. |
 | `Services/VisibilityPolicy` | Hidden or disabled authors (under the Hide settings) and orphaned ids count nowhere and show only to their author and moderation; former members count; summaries are the same for every viewer. |
 | `Services/SummaryCache` | Per-item rows; a fill inserts only while the generation it read is unchanged; a write drops the items it touched. |
 | `Services/ItemAccess` | `GetItemById<BaseItem>(id, user)`, lists through the kit's `EligibleIds`; one 404 for "not visible" and "not rateable"; cache ghosts 404 on writes. |
@@ -121,7 +125,7 @@ the job runner throughout (a job meanwhile is `409 JobRunning`, "A daily mainten
 skipped (`LastRun.Skipped` `"DataJobs"`) until the next day.
 
 **Diagnostics** (`GET /UserRatings/Admin/Diagnostics`): `Store` (file, schema, status, snapshots, quarantines,
-`Checkpoint`), `Records` (counts, `DetachedJeWithKeySuffix`), `Maintenance`, `Lifecycle`, `Users`, `JellyfinEnhanced`
+`Checkpoint`), `Records` (counts), `Maintenance`, `Lifecycle`, `Users`, `JellyfinEnhanced`
 and the web client problems browsers reported.
 
 ## The database
@@ -177,8 +181,8 @@ reads"](../../kit/README.md#record-lifecycle-and-library-reads-library-hosting).
 
 - **Removed**: ratings on a removed item (or an episode, season or track of a removed container) detach as `Removed`,
   never deleted, with their identity snapshot; what a removed folder took silently the sweep detaches as `Missing`.
-  10.11.5's item cache still answers for an album whose artist folder is gone (a **cache ghost**), so every look-up walks
-  the parents (`Kit/Library/LibraryPresence`): nothing relinks onto a ghost, a write on one is the one 404, and its read
+  Jellyfin's item cache can still answer for an album whose artist folder is gone (a **cache ghost**, seen on 10.11; the
+  check costs nothing on 12.4), so every look-up walks the parents (`kit/src/Library/LibraryPresence.cs`): nothing relinks onto a ghost, a write on one is the one 404, and its read
   has `Can.Reason` `NotInLibrary`.
 - **Added and Updated**: an update refreshes snapshots (nothing new, nothing written); a version merged into another
   moves its ratings to the primary (`Relink`). New or updated items take back detached ratings through the kit's
@@ -197,8 +201,8 @@ reads"](../../kit/README.md#record-lifecycle-and-library-reads-library-hosting).
   can't be read (`LibraryFolderUnavailable`), while its file is still on disk (`StillOnDisk`), or while no library folder
   is known (`NoLibraryFolders`). The **mass-detach guard** holds a pass that would detach every rated item of a library
   folder at once (at least 2, none left) as `MassDetach`, with a warning: the folder may hold another drive's contents. A
-  removal split across two passes isn't guarded, by design. This also covers 10.11.5's
-  `ValidateTopLibraryFolders(removeRoot: true)` and an offline junction. Each sweep looks again. A held rating follows a
+  removal split across two passes isn't guarded, by design. This also covers Jellyfin's
+  `ValidateTopLibraryFolders(removeRoot: true)` (10.11 and 12.4) and an offline junction. Each sweep looks again. A held rating follows a
   rename only within the library folder it was held in, never through the conflict rule (if its member rated the target,
   nothing changes). A hold never expires.
 - **Detach now** (`POST Admin/Held/Detach`, `{"ItemIds": [...]}`, 1 to 1000): held items' ratings detach as `Missing`,
@@ -214,8 +218,8 @@ reads"](../../kit/README.md#record-lifecycle-and-library-reads-library-hosting).
   followed to the end, 16 links at most (a cycle or longer chain stays, logged once), here and in every relink.
 - **Ambiguous**: a pass that makes new ones writes one Activity Log entry (Warning, `UserRatingsAmbiguous`) and a banner
   until the Data tab is opened (`POST Admin/Detached/Seen`).
-- Every automatic change is logged at Information with ids only (never names, text or paths); nothing happens while
-  read-only. `Lifecycle` in Diagnostics: the catch-up, the last batch, the held ratings, `HeldCheckedUtc` (null until the
+- Every automatic change is logged with ids only (never names, text or paths): a summary per pass at Information, each
+  rating at Debug ([Logging](#logging)); nothing happens while read-only. `Lifecycle` in Diagnostics: the catch-up, the last batch, the held ratings, `HeldCheckedUtc` (null until the
   startup sweep: holds are kept in memory), counts by reason, the journal position.
 
 ## Deleted and unknown users
@@ -273,7 +277,7 @@ Every write that takes text away (a member's delete, clear or edit to other word
 ## Settings
 
 The settings live in `plugins\configurations\Jellyfin.Plugin.UserRatings.xml`. Names are strings, not enums: Jellyfin
-10.11.5 replaces the whole file with defaults when it can't read one value, so a value a newer build wrote never stops
+(10.11 and 12.4, `BasePlugin<T>`) replaces the whole file with defaults when it can't read one value, so a value a newer build wrote never stops
 the file from loading. `Configuration/RatingsSettings` reads each name in any case, with a safe fallback for an unknown
 or blank one (logged once), and holds numbers to their ranges. Changes apply on the next request, except the three
 marked "restart".
@@ -299,12 +303,12 @@ marked "restart".
 | `ModerationLogDays` | 365 | 0 to 3650; 0 keeps all. The daily step deletes older rows (but every row a restore of a kept snapshot reads, and all of those when the snapshots can't be listed), then checkpoints. |
 | `DeletedUserPolicy` | `Delete` | `Delete`, `Anonymize`, `KeepAsOrphan` ([Deleted and unknown users](#deleted-and-unknown-users)); unknown or blank: `KeepAsOrphan`, which deletes nothing. |
 | `ShowJellyfinEnhancedBanner` | on | JE's banner while JE's user reviews are on. |
-| `ShowOnPosters`, `PosterBadgeContent`, `PosterBadgePosition`, `EnableTopRatedPage` (restart), `RegisterPluginPages` (restart), `PageHostMode` (restart), `ShowFallbackNav`, `MirrorToUserData` | off, `Average`, `top-start`, on, on, `FallbackOnly`, on, off | *Coming with version 1.1*: kept, changing nothing yet. `MirrorToUserData` can't be turned on. |
+| `ShowOnPosters`, `PosterBadgeContent`, `PosterBadgePosition`, `EnableTopRatedPage`, `RegisterPluginPages`, `PageHostMode`, `ShowFallbackNav`, `MirrorToUserData` | off, `Average`, `top-start`, on, on, `FallbackOnly`, on, off | **Reserved** for features that aren't built: kept in the file and the Settings API so a value saved now survives, not on the settings page, changing nothing. `MirrorToUserData` can't be turned on. |
 
-An unused key an earlier build wrote (`ModerationSnapshotDays`) loads, is ignored and is dropped at the next save.
+A key the plugin doesn't know loads, is ignored and is dropped at the next save.
 
-**The Settings tab** (`Web/admin/js/20-settings.js`, `Web/admin/css/settings.css`) has every setting in its group with
-label, help, "Default: …" and, where needed, "Takes effect after a restart.": switches, choice buttons (no `<select>`, so
+**The Settings tab** (`Web/admin/js/20-settings.js`, `Web/admin/css/settings.css`) has every setting but the reserved ones, each
+in its group with label, help, "Default: …" and, where needed, "Takes effect after a restart.": switches, choice buttons (no `<select>`, so
 the TV D-pad works), number fields, kind check buttons and a users picker (a gone user shows as "A user no longer on the
 server"). Values are checked as they change; **Undo changes** resets. **Save** sends what changed as a dry run with the
 settings' version, asks first when the server names consequences (Cancel focused), then saves; a 409 offers **Reload**.
@@ -312,7 +316,7 @@ settings' version, asks first when the server names consequences (Cancel focused
 **The Settings API** (admins and API keys; `no-store`):
 - `GET /UserRatings/Admin/Settings`: `Settings`, `Defaults`, `Version` (16 hex digits, a hash), `Users` (`Id` without
   hyphens, `Name`, `Missing`), `ItemKinds`, `RestartFields`, `Problems` (saved values not usable as they are, and what
-  is used instead).
+  is used instead; never a reserved setting's, which changes nothing).
 - `POST /UserRatings/Admin/Settings?version&dryRun` with the settings to change: a dry run by default; `dryRun=false`
   needs `version`. It answers `Changes` (`Field`, `Label`, `From`, `To`, `RestartNeeded`) and `Consequences`: counts
   only, and **the whole server's**, whoever asks ("… on the whole server"), since settings are server-wide.
@@ -328,7 +332,7 @@ ProblemDetails; null fields are left out.
 
 | Route | What it does |
 |---|---|
-| `GET /UserRatings/Capabilities` | `Enabled`, `IsAdmin`, `CanRate`, `CanReview`, `RequirePlayedToRate`, `MaxReviewLength`, `AllowSpoilerFlag`, `RateableItemTypes`, `Display`, `TopRatedPageEnabled` (false before 1.1), `StoreReadOnly`. 200 with `Enabled` false while ratings are off. |
+| `GET /UserRatings/Capabilities` | `Enabled`, `IsAdmin`, `CanRate`, `CanReview`, `RequirePlayedToRate`, `MaxReviewLength`, `AllowSpoilerFlag`, `RateableItemTypes`, `Display`, `TopRatedPageEnabled` (reserved, always false), `StoreReadOnly`. 200 with `Enabled` false while ratings are off. |
 | `GET /UserRatings/Items/{itemId}?startIndex&limit&sort` | `Summary` (`Average`, `Count`, `ReviewCount`, ten-bucket `Distribution`; the same for everyone), `Mine`, `Reviews` (a `QueryResult` of the others' rows), `OtherCopies` (only copies the user can open) and `Can` (`Rate`, `Review`, `Moderate`, and `Reason` while `Rate` is false: `ReadOnly`, `NotARater`, `NeedsPlay`, `NotInLibrary`). |
 | `GET /UserRatings/Items/{itemId}/Reviews?startIndex&limit&sort` | The others' rows; `sort` `Newest` (default), `Oldest`, `Highest`, `Lowest`, by name only (`sort=1` is 400); `limit` 1 to 200. 403 while reviews are off. |
 | `PUT /UserRatings/Items/{itemId}/Mine/Rating` | `{"Stars": 3.5}`; answers the item. Two at once: the last write wins. |
@@ -353,8 +357,7 @@ ProblemDetails; null fields are left out.
 - Answers holding a review or rating are `Cache-Control: no-store`, errors too.
 
 **Deleting your own ratings after losing access** (a library taken away, a kind made unrateable, ratings off): they still
-count for members who can open the item. List and delete them with your own session's token (1.1's Top Rated page will
-list them):
+count for members who can open the item. List and delete them with your own session's token:
 
 ```sh
 curl -s -H 'Authorization: MediaBrowser Token="<your token>"' http://<server>/UserRatings/Mine/Inaccessible
@@ -407,7 +410,7 @@ Admins moderate rows on items they can open (detached rows only with every libra
 ## The Data tab
 
 `Services/RatingsData.cs`, `Import/AdminJobRunner.cs`, `Import/RatingsEnvelope.cs`, `Import/ImportRowRules.cs`,
-`Web/admin/js/30-data.js`. Export, import, jobs, snapshots, Restore, Start empty and the unknown users' tools need every
+`Web/admin/js/30-data.js` to `33-data-detached.js`. Export, import, jobs, snapshots, Restore, Start empty and the unknown users' tools need every
 library ([The admin API](#the-admin-api)); for another admin the tab hides them and says why. Every answer that holds
 data is `no-store`.
 
@@ -457,10 +460,10 @@ data is `no-store`.
 
 ## The web client
 
-The kit's `index.html` middleware adds one `<script data-jfur-plugin="1.0.2.0"
-src="../UserRatings/ClientScript?v=1.0.2.0-<mvid8>" defer>` per page ([kit/README.md, "Web
+The kit's `index.html` middleware adds one `<script data-jfur-plugin="<version>"
+src="../UserRatings/ClientScript?v=<version>-<mvid8>" defer>` per page ([kit/README.md, "Web
 client"](../../kit/README.md#web-client-web-webembeddedscript)). The script is `kit.js` plus `Web/js/` `00-strings.js`
-(every word, the kit's `t()` table), `10-selectors.js`, `20-api.js`, `30-stars.js`, `40-details.js`, `50-chip.js`,
+(every word, the kit's `t()` table), `10-selectors.js`, `20-api.js`, `30-stars.js`, `40-details.js` to `46-details-list.js`, `50-chip.js`,
 `90-main.js` and `Web/css/userratings.css`, and starts `window.__jfkit.jfur`. Every review, user and library name is set
 as text in its own element with `dir="auto"` and `unicode-bidi: isolate`. Classes are `jfur-`; no JE 12.14 style rule
 or id touches ours.
@@ -470,7 +473,7 @@ section), `sectionBefore` (the cast or similar section; else appended), and the 
 `detailButtons` and `detailButtonsBefore` (the Rate button). JE's Reviews section is the kit's presence probe
 `kit.je.reviews`.
 
-**The details section** (`40-details.js`) goes before the cast (below the child list on Series, Season and MusicAlbum
+**The details section** (`40-details.js` to `46-details-list.js`) goes before the cast (below the child list on Series, Season and MusicAlbum
 pages) on an item the member can open and rate. It reads Capabilities (kept 30 s per user) and `Items/{id}`; a 404, a
 403 or `Enabled` false shows nothing until the next view.
 - A disclosure title (`SectionExpandedByDefault`; on TV always open); the summary (the average to one decimal, counts, a
@@ -495,7 +498,7 @@ pages) on an item the member can open and rate. It reads Capabilities (kept 30 s
 rewrites the row. The Rate button (`kit.detailButton`) goes before More: `Always`, `Never`, or `Auto` (default) on
 Series, Season and MusicAlbum pages and where JE draws its Reviews section; it expands the section and focuses the
 slider. On TV, JE 12.14's closed Reviews section kept the D-pad in the buttons row: the kit's `kit.je.tvSectionJump` is
-registered for its focus half only, as in Bookmarks 1.2.
+registered for its focus half only.
 
 **The star widget** (`30-stars.js`, `createStarSlider`): one tab stop, `role="slider"`, `aria-valuetext` "3.5 out of 5
 stars" or "Not rated"; 0.5 to 5 in halves, 0 only through Clear. A click sets the half star under the pointer; Right/Up
@@ -505,7 +508,7 @@ pinch-zoom`); on TV Left/Right are always consumed, Up/Down never, OK saves. It 
 save in flight ("Saving…", "Saved: 3.5 stars"). The accent fill is darker in the Light and Apple TV themes, for 3:1;
 forced colours and `prefers-reduced-motion` are honoured.
 
-**The settings page** (Dashboard → Plugins → *User Ratings*; not in the menu): **Settings | Moderation | Data |
+**The settings page** (Dashboard → Plugins → *User Ratings And Reviews*; not in the menu): **Settings | Moderation | Data |
 Diagnostics**, the kit's warning banners above (read-only, restored or started-empty database, Ambiguous ratings, JE's
 reviews on). It reads Diagnostics each time it is shown; the Settings and Moderation tabs come from the `AdminScript`.
 
@@ -578,12 +581,12 @@ dry run, map members, Import, check a few titles, turn off each *To do* in JE; t
 > **before step 3, while the server still runs**, and keep the default *Leave out* choice unless every member may read
 > every review.
 
-**To go back** (Windows default paths):
+**To go back**:
 1. Data → *Import from Jellyfin Enhanced*: dry run and Import, to bring in what was written in JE since the switch.
 2. **Export for Jellyfin Enhanced**, read what it left out, keep `reviews.json`. While the server runs, set and save
    JE's two hiding rules.
 3. Stop the server.
-4. In `C:\ProgramData\Jellyfin\Server\plugins\configurations\Jellyfin.Plugin.JellyfinEnhanced\`, keep JE's
+4. In the server's `plugins/configurations/Jellyfin.Plugin.JellyfinEnhanced/` folder, keep JE's
    `reviews.json` (say as `reviews.before-user-ratings.json`) and put the exported file in its place.
 5. Start the server; turn **Enable User Written Reviews** back on, with whatever else the checklist turned off.
 6. Uninstall User Ratings (and restart), or untick *Add User Ratings to the web client*. Kept as it is, both review
@@ -596,7 +599,7 @@ whole keys and a rating made only here.
 
 ## Known limitations
 
-Decisions a review accepted as they are:
+Known and accepted:
 - **Moderation**: the reasons are six fixed codes (no free text, so the log holds nobody's words); a removal writes no
   Activity Log entry (the Activity Log is readable by every admin whatever their libraries); a 409 `Changed` found inside
   the write leaves its `moderate` snapshot (it expires in 7 days); `searchTerm` is in the query string, so a reverse
@@ -616,19 +619,20 @@ Decisions a review accepted as they are:
 - **JE import**: the dry run plans under the database's writer lock, as the real run does, so members' writes wait (at
   most 5 s, then a 503). Measured: 5,000 entries about 0.7 s, 20,000 about 3 s; the real run about twice as long. With a
   very large `reviews.json`, run both when few members are rating.
-- **10.11.5**: *Disable* on the Plugins page deletes the plugin's folder at the next start.
+- **10.11 only**: *Disable* on the Plugins page can delete the plugin's folder at the next start.
 
 ## Tests
 
-`dotnet test plugins/UserRatings/tests/Jellyfin.Plugin.UserRatings.Tests` (and Repo.Tests over every plugin). It also runs
-the node tests (`Web/*.test.mjs`) in the kit's fake page against the built scripts; `WebTests` pins each suite's test
-count.
+The commands are in [Building, testing and installing](#building-testing-and-installing); run both lines, then
+`tests/Repo.Tests` (every plugin) on both. The test project also runs the node tests
+(`tests/Jellyfin.Plugin.UserRatings.Tests/Web/*.test.mjs`, Node.js on the path) in the kit's fake page against the built
+scripts; `WebTests` pins each suite's test count and the scripts' file order.
 
 | Area | Tests | Covers |
 |---|---|---|
-| Identity, API surface | `PluginIdentityTests`, `Api/ApiConventionTests`, `Api/PublicBoundaryTests` | build.yaml, project and assembly agree; `KitUseSqlite` and Microsoft.Data.Sqlite 9.0.11.0; the pinned schema ids and routes; only the scripts anonymous; no SQLite type in the plugin's own code. |
+| Identity, API surface | `PluginIdentityTests`, `Api/ApiConventionTests`, `Api/PublicBoundaryTests` | build.yaml, project and assembly agree; `KitUseSqlite` and each line's Microsoft.Data.Sqlite; the pinned schema ids and routes; only the scripts anonymous; no SQLite type in the plugin's own code. |
 | Member API | `Api/UserRatingsApiTests` | The controller behind Jellyfin's pipeline (the kit's `WebHostHarness`) on the real services and database: API keys, the one 404, preconditions and time forms, `IsPartial`, read-only and busy 503s, the switches. |
-| Registration | `PluginServiceRegistratorTests` | The ABI guard first; services, hosted database, maintenance steps and gate; only the ABI status on 12.x. |
+| Registration | `PluginServiceRegistratorTests` | The ABI guard first; services, hosted database, maintenance steps and gate; only the ABI status on another Jellyfin line. |
 | Store, schema | `Storage/*Tests` | Round trips, the 409, tombstones and ledger; every migration to version 4; read-only on a newer schema; snapshots, damage and recovery with a hot WAL; units of work under concurrency; 100 items' summaries on 50,000 ratings under 50 ms. |
 | Domain, services | `Domain/*`, `Services/*` (not Data) | Star and text rules; the visibility matrix; cache races through deterministic hooks; the order of checks; cache ghosts. |
 | Settings | `ConfigurationTests`, `RatingsSettingsTests`, `Api/UserRatingsSettingsTests`, `ModerationLogRetentionTests` | Defaults, the XML round trip, fallbacks, the Settings API, retention. |

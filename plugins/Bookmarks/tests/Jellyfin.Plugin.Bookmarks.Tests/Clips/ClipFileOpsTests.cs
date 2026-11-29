@@ -413,8 +413,8 @@ public sealed class ClipFileOpsTests : IDisposable
         Assert.True(File.Exists(outside));
         Assert.Equal([deletable, held], _fileSystem.Deletes);
         Assert.Contains(
-            "Retried the clip files waiting to be deleted: 1 deleted, 1 already gone, 1 outside the clip folders and 1 in use by a clip again (dropped), 1 still waiting",
-            _logger.At(LogLevel.Information).Select(e => e.Message));
+            _logger.At(LogLevel.Information),
+            e => e.Message.StartsWith("Retried the clip files waiting to be deleted: 1 deleted, 1 already gone, 1 outside the clip folders and 1 in use by a clip again (dropped), 1 still waiting, in ", StringComparison.Ordinal) && e.Message.EndsWith(" ms", StringComparison.Ordinal));
 
         // Once the file is free, the next pass deletes it and the list is empty.
         _fileSystem.Release();
@@ -519,7 +519,7 @@ public sealed class ClipFileOpsTests : IDisposable
     [Fact]
     public async Task Move_OfAFileInUse_TriesThreeTimes_ThenIsInUse()
     {
-        // The rename of Rename file (since 1.2.0) goes through here too: a clip being watched can't be renamed (409).
+        // The rename of Rename file goes through here too: a clip being watched can't be renamed (409).
         var file = Clip("a.mp4");
         _fileSystem.HoldOpen(file);
 

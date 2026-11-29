@@ -7,7 +7,7 @@
     { "name": "read-only, with the reason", "assert": "(c => c.StoreReadOnly === true && ['NewerVersion', 'MigrationFailed', 'DataMissing', 'DataUnreadable'].includes(c.StoreReadOnlyReason))(__vars.capabilities)" },
     { "name": "GET /Bookmarks/Admin/Diagnostics", "eval": "await ApiClient.getJSON(ApiClient.getUrl('Bookmarks/Admin/Diagnostics'))", "save": "diagnostics" },
     { "name": "the Store entry: read-only, with its sentence", "assert": "(s => !!s && s.ReadOnly === true && /^ReadOnly(NewerVersion|MigrationFailed|DataMissing|DataUnreadable)$/.test(s.Status) && typeof s.Message === 'string' && s.Message.length > 0 && Array.isArray(s.KeptFiles))(__vars.diagnostics.Store)" },
-    { "name": "open Bookmarks' settings page", "goto": "/web/index.html#/configurationpage?name=Bookmarks" },
+    { "name": "open Bookmarks' settings page", "goto": "/web/index.html#/configurationpage?name=Bookmarks%20And%20Clips" },
     { "name": "the page has the store banner, and Diagnostics loaded", "waitFor": "(() => { const p = document.querySelector('#BookmarksConfigPage:not(.hide)'); return !!p && !!p.querySelector('#BookmarksBanners .bookmarksStoreBanner') && p.querySelector('#BookmarksDiagnosticsSummary').textContent.length > 0; })()", "timeout": 20000 },
     { "name": "the summary", "eval": "document.querySelector('#BookmarksConfigPage:not(.hide) #BookmarksDiagnosticsSummary').textContent", "save": "summary", "full": true },
     { "name": "the banner is the store's sentence, as plain text, an alert", "assert": "(b => b.textContent === __vars.diagnostics.Store.Message && b.children.length === 0 && b.getAttribute('role') === 'alert')(document.querySelector('#BookmarksConfigPage:not(.hide) .bookmarksStoreBanner'))" },

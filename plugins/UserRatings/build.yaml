@@ -1,7 +1,7 @@
 ---
 name: "User Ratings And Reviews"
 guid: "f53c7c34-8cba-4846-b43b-956816b2f6ae"
-version: "1.0.4.0"
+version: "1.1.0.0"
 targetAbi: "10.11.5.0"
 framework: "net9.0"
 overview: "Lets everyone on your server rate and review what they watch, from half a star to five stars"
@@ -21,6 +21,19 @@ owner: "NoRepine"
 artifacts:
 - "Jellyfin.Plugin.UserRatings.dll"
 changelog: |
+  1.1.0
+  - The Settings tab no longer lists eight "Coming later" settings
+    that did nothing.
+  - Importing a backup with Replace now says that it also replaces the
+    archived ratings and the moderation log, and how to undo it.
+  - Detach now, for ratings on titles that are gone, needs an admin
+    who can see every library. Other admins are told so on the page.
+  - The detached list tells an admin without access to every library
+    why it is empty and how to get access.
+  - If part of Diagnostics can't be read, the rest is still shown and
+    that part says so.
+  - The server log names the admin who ran each export, import,
+    restore, settings save and review removal.
   1.0.4
   - After updating from a version installed under the old name,
     User Ratings, Jellyfin could fail to start. This is fixed.

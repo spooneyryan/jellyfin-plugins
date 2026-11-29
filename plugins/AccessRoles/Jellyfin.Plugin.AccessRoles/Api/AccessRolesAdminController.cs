@@ -30,7 +30,6 @@ namespace Jellyfin.Plugin.AccessRoles.Api;
 [KitAbiGate]
 [AccessRolesInertGate]
 [PluginExceptionFilter]
-[AccessRolesProblemFilter]
 [StrictEnumQuery]
 public class AccessRolesAdminController : ControllerBase
 {
@@ -126,7 +125,7 @@ public class AccessRolesAdminController : ControllerBase
 
     /// <summary>
     /// Purges a deleted library's references: its grants, from the <i>Only…</i> roles' lists, the
-    /// users' <c>Add</c>, the ledger's original access and pending releases. Since 1.0.1 its exclusions stay (an
+    /// users' <c>Add</c>, the ledger's original access and pending releases. Its exclusions stay (an
     /// <i>All except…</i> role's list, a user's <c>Remove</c>), and the known library with them, so a library created again
     /// under its id is re-created and stays left out; with no exclusion left the known library goes too.
     /// </summary>
@@ -135,7 +134,7 @@ public class AccessRolesAdminController : ControllerBase
     /// <param name="cancellationToken">Cancels waiting for the store.</param>
     /// <response code="200">The change, with its preview.</response>
     /// <response code="404">Nothing refers to the library.</response>
-    /// <response code="409">The server still lists the library, or only its exclusions refer to it (1.0.1): nothing to purge.</response>
+    /// <response code="409">The server still lists the library, or only its exclusions refer to it: nothing to purge.</response>
     /// <response code="503">The data is read-only.</response>
     /// <returns>The change.</returns>
     [HttpPost("Libraries/{libraryId}/Purge")]
@@ -415,6 +414,7 @@ public class AccessRolesAdminController : ControllerBase
     /// <response code="413">The body is over 100 MB.</response>
     /// <returns>The report.</returns>
     [HttpPost("Import")]
+    [RawBody]
     [RequestSizeLimit(ExportEnvelope.MaxImportBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

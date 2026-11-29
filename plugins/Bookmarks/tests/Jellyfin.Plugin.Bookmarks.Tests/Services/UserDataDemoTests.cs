@@ -312,6 +312,16 @@ public sealed class UserDataDemoTests : IDisposable
             using var import = await Send(host, HttpMethod.Post, "Import?dryRun=true&mode=Replace", body);
             Assert.Equal(HttpStatusCode.OK, import.StatusCode);
             Assert.Contains("\"Unchanged\":1", await import.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+
+            // Sent as a form (curl -d @file), the body still reaches the import as the bytes it is ([RawBody]).
+            using var asForm = await host.SendAsync(HttpMethod.Post, "/Bookmarks/Admin/UserDataDemo/Import?dryRun=true&mode=Replace", r =>
+            {
+                r.Headers.Add(JellyfinAuth.CallerHeader, "admin");
+                r.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body + new string(' ', 4096)));
+                r.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/x-www-form-urlencoded");
+            });
+            Assert.Equal(HttpStatusCode.OK, asForm.StatusCode);
+            Assert.Contains("\"Unchanged\":1", await asForm.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
         }
 
         using (var notAnExport = await Send(host, HttpMethod.Post, "Import", "{ \"Format\": \"other\" }"))
@@ -396,7 +406,7 @@ public sealed class UserDataDemoTests : IDisposable
     private (BookmarkUserDataDemo Demo, UserDataDemoOwner Owner, UserReconciler Reconciler) Create()
     {
         var configuration = TestData.ConfigurationProvider(_configuration);
-        var owner = new UserDataDemoOwner(configuration, StoreFile, Snapshots, _logger, _clock);
+        var owner = new UserDataDemoOwner(configuration, StoreFile, _logger, _clock);
         var marks = new KitUserMarks(_data.Combine("bookmarks", KitUsersDocument.FileName), _logger, _clock);
         var userManager = UserManager();
         var reconciler = new UserReconciler(

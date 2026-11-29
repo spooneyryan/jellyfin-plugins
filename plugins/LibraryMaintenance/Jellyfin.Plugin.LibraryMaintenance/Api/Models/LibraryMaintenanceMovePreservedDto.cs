@@ -54,17 +54,19 @@ public sealed class LibraryMaintenanceMovePreservedDto
     public int InternalImages { get; set; }
 
     /// <summary>
-    /// Gets or sets how many downloaded subtitles live in Jellyfin's data; null until the job's snapshot counts them.
+    /// Gets or sets how many downloaded subtitles live in Jellyfin's data; null until the job's snapshot counts them, so
+    /// always null here (the move job isn't built).
     /// </summary>
     public int? InternalSubtitles { get; set; }
 
     /// <summary>
-    /// Gets or sets how many trickplay resolutions it has; null until the job's snapshot counts them.
+    /// Gets or sets how many trickplay resolutions it has; null until the job's snapshot counts them, so always null here
+    /// (the move job isn't built).
     /// </summary>
     public int? TrickplayResolutions { get; set; }
 
     /// <summary>
-    /// Gets or sets the installed plugins Move updates (none yet).
+    /// Gets or sets the installed plugins a move would update; always empty here (the move job isn't built).
     /// </summary>
     public IReadOnlyList<string> HookConsumers { get; set; } = [];
 }

@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.SmartSearch.Tests.AutoCollections;
 
-/// <summary>Definitions, saved queries and stores for the auto-collection tests.</summary>
+/// <summary>Definitions, saved queries and stores for the dynamic collection tests.</summary>
 internal static class AutoCollectionTestData
 {
     public static readonly DateTime Created = new(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc);
@@ -96,8 +96,8 @@ internal static class AutoCollectionTestData
     }
 
     public static AutoCollectionStore Store(string folder)
-        => new(Path.Combine(folder, AutoCollectionStore.FileName), Path.Combine(folder, "snapshots"), NullLogger.Instance);
+        => new(Path.Combine(folder, AutoCollectionStore.FileName), NullLogger.Instance);
 
     public static AutoCollectionStateStore StateStore(string folder)
-        => new(Path.Combine(folder, AutoCollectionStateStore.FileName), Path.Combine(folder, "snapshots"), NullLogger.Instance);
+        => new(Path.Combine(folder, AutoCollectionStateStore.FileName), NullLogger.Instance);
 }

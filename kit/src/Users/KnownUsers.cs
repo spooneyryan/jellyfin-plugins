@@ -27,7 +27,7 @@ namespace Jellyfin.Plugin.Kit.Users;
 /// value that isn't a non-blank string are dropped (it is a cache of names, never worth quarantining a store for).</para>
 /// </remarks>
 [JsonConverter(typeof(KnownUsersJsonConverter))]
-[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Not a collection suffix: the plan's field name.")]
+[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Not a collection suffix: the name of the stored KnownUsers field it is.")]
 internal sealed class KnownUsers : IReadOnlyDictionary<Guid, string>, IEquatable<KnownUsers>
 {
     private readonly ImmutableSortedDictionary<Guid, string> _names;

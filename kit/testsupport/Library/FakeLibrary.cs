@@ -17,11 +17,11 @@ namespace Jellyfin.Plugin.Kit.TestSupport.Library;
 /// <c>GetItemById</c>, <c>FindByPath</c> and <c>GetItemList</c> answer from the items added, with the filters the kit's
 /// resolver uses (kinds, <c>HasAnyProviderId</c>, <c>AncestorIds</c>, season and episode numbers, name, years, virtual
 /// items, limit), and <c>GetItemById&lt;BaseItem&gt;(id, user)</c> hides the items <see cref="Hide"/> hid from a user.
-/// Like Jellyfin 10.11.5, <c>GetItemById(Guid.Empty)</c> and <c>FindByPath</c> of an empty path throw, so do both
+/// Like Jellyfin 10.11.5 (12.4 differs where said), <c>GetItemById(Guid.Empty)</c> and <c>FindByPath</c> of an empty path throw, so do both
 /// <c>GetItemById</c> overloads for <see cref="PlaceholderId"/> (the server's row of type <c>PLACEHOLDER</c>), <c>FindByPath</c>
 /// of a white-space path puts no path filter on its query and answers with the newest item (<c>LibraryManager.cs:938-955</c>,
 /// <c>BaseItemRepository.cs:1788</c>), and removing a folder removes its descendants but raises <c>ItemRemoved</c> once,
-/// for the folder only (<c>LibraryManager.cs:409-466</c>). For the library-change monitor it raises <c>ItemAdded</c>
+/// for the folder only (<c>LibraryManager.cs:409-466</c>; 12.4 raises it for each descendant too). For the library-change monitor it raises <c>ItemAdded</c>
 /// and <c>ItemUpdated</c> on request and answers <c>IsScanRunning</c> with <see cref="IsScanRunning"/>. For the kit's
 /// <c>LibraryAccess</c> and <c>VersionSets</c> its <c>GetItemList</c> also filters <c>ItemIds</c> and <c>TopParentIds</c>
 /// (an item's top parent is set with <see cref="SetTopParent"/>; an item without one, like an owned extra, matches no
@@ -30,7 +30,7 @@ namespace Jellyfin.Plugin.Kit.TestSupport.Library;
 /// (<c>BaseItemRepository.cs:1510-1543</c>): one member of each key is kept.
 /// <para>A hidden item stands for one that fails core's <c>IsVisible(user)</c> on its own (a parental rating, an unrated
 /// item, a blocked tag, a library the user can't open). Like 10.11.5, <c>GetItemList</c> drops only the hidden items
-/// themselves (<c>LibraryManager.cs:1408-1431</c>), while <c>GetItemById&lt;BaseItem&gt;(id, user)</c> also refuses an item
+/// themselves (<c>LibraryManager.cs:1408-1431</c>; 12.4 drops none after the SQL query), while <c>GetItemById&lt;BaseItem&gt;(id, user)</c> also refuses an item
 /// under a hidden parent, as <c>IsVisibleStandalone</c> does (<c>BaseItem.cs:1330-1351</c>).
 /// <see cref="IsVisible"/> is that per-item check, for <c>LibraryAccess</c>'s parent check.</para>
 /// </summary>
@@ -205,7 +205,7 @@ public sealed class FakeLibrary
     }
 
     /// <summary>
-    /// Removes an item and all its descendants, then raises <c>ItemRemoved</c> once, for the item only, as
+    /// Removes an item and all its descendants, then raises <c>ItemRemoved</c> once, for the item only, as Jellyfin 10.11's
     /// <c>LibraryManager.DeleteItem</c> does: with the parent it had, after cutting the item's own parent link
     /// (<c>item.SetParent(null)</c>, <c>v10.11.5:Emby.Server.Implementations/Library/LibraryManager.cs:451, 466</c>), so a
     /// removed music artist folder says <c>IsFolder == false</c> in the handler, as on the server.

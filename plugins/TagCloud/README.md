@@ -10,7 +10,7 @@ glance, and to find something to watch you'd forgotten about.
   libraries or just the ones you pick.
 - Click a word to see its titles as posters, then filter, sort or keep only what you haven't watched.
 - Hold a word down to see its titles as a cloud of their own. Click one to open it.
-- Right-click words to narrow the cloud to the titles they share.
+- Right-click words, or add them from their titles, to narrow the cloud to the titles they share.
 - Rest the mouse on an actor, director or writer to see their photo.
 - Change the layout, shape, font, sizes, colours and backdrop to your taste.
 - Save the clouds you like, then rename, copy, share or delete them, or show one full screen.
@@ -37,8 +37,8 @@ No other plugin is needed.
   minimum resolution or tick **Unwatched only**.
 - **See a word's titles as a cloud.** Hold a word down. Its titles show as a cloud of their own; rest the mouse on one
   to see its poster, or click it to open it. Press **Esc** to go back.
-- **Narrow it down.** Right-click a word to add it as a filter. The cloud then keeps only the words that share titles
-  with it. **Show all** clears the filters.
+- **Narrow it down.** Right-click a word to add it as a filter, or use **Add to the filters** beside its titles (on a
+  phone or a TV too). The cloud then keeps only the words that share titles with it. **Show all** clears the filters.
 - **Change the look.** Open **Settings** in the toolbar. Changes show as you make them, and **Reset to defaults**
   puts them back. With the **Cloud** layout, **New arrangement** shuffles the words.
 - **Show it full screen.** Use **Full screen** in the toolbar.

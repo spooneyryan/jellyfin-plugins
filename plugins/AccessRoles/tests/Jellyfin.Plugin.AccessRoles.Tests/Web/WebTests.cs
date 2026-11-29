@@ -57,12 +57,13 @@ public sealed class WebTests
     [Fact]
     public void TheDashboardPage_IsTheAdminScriptsSkeleton_WithNoScriptOfItsOwn()
     {
-        // The kit's dashboard page rules: the page's controller is the AccessRolesJs stub; the page is the build note, the loading note
-        // and the root the module mounts into.
+        // The kit's dashboard page rules: the page's controller is the AccessRolesJs stub; the page is the loading note and the
+        // root the module mounts into (no build note claiming what is enforced: the Overview says what is in effect).
         var html = PageHtml();
 
         Assert.Contains("id=\"AccessRolesConfigPage\" data-role=\"page\" class=\"page type-interior pluginConfigurationPage\" data-controller=\"__plugin/AccessRolesJs\"", html, StringComparison.Ordinal);
-        Assert.Contains("Settings locks, the admin surfaces and the server-wide hardening are enforced, and library roles are written to users' library access.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("AccessRolesBuildNote", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("are enforced", html, StringComparison.Ordinal);
         Assert.Contains("<p id=\"AccessRolesScriptNote\">Loading the page…</p>", html, StringComparison.Ordinal);
         Assert.Contains("<div id=\"AccessRolesRoot\"></div>", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<script", html, StringComparison.Ordinal);
@@ -104,13 +105,13 @@ public sealed class WebTests
         // page never calls POST Preview.
         Assert.DoesNotContain("'Preview'", script, StringComparison.Ordinal);
         Assert.Contains("return arApi('POST', 'Users/Bulk', { body: body, query: query });", script, StringComparison.Ordinal);
-        Assert.Contains("return arApi('POST', 'Users/' + arId(userId) + '/Unmanage', { body: body, query: query });", script, StringComparison.Ordinal);
+        Assert.Contains("return arApi('POST', 'Users/' + kit.id(userId) + '/Unmanage', { body: body, query: query });", script, StringComparison.Ordinal);
         Assert.Contains("return arApi('PUT', 'DefaultRoles', { body: { RoleIds: roleIds }, query: query });", script, StringComparison.Ordinal);
 
         // The other tabs: the library lifecycle's two writes, the audit and its export, the settings' save (each previewed as its
         // own dry run too) and the per-user sync.
-        Assert.Contains("return arApi('POST', 'Libraries/' + arId(libraryId) + '/GrantAgain', { body: {}, query: query });", script, StringComparison.Ordinal);
-        Assert.Contains("return arApi('POST', 'Libraries/' + arId(libraryId) + '/Purge', { body: {}, query: query });", script, StringComparison.Ordinal);
+        Assert.Contains("return arApi('POST', 'Libraries/' + kit.id(libraryId) + '/GrantAgain', { body: {}, query: query });", script, StringComparison.Ordinal);
+        Assert.Contains("return arApi('POST', 'Libraries/' + kit.id(libraryId) + '/Purge', { body: {}, query: query });", script, StringComparison.Ordinal);
         Assert.Contains("return arApi('GET', 'Audit', { query: query });", script, StringComparison.Ordinal);
         Assert.Contains("return arApi('GET', 'Audit/Export', { query: query, raw: true });", script, StringComparison.Ordinal);
         Assert.Contains("return arApi('PUT', 'Settings', { body: body, query: query });", script, StringComparison.Ordinal);
@@ -337,6 +338,24 @@ public sealed class WebTests
         services.AddSingleton(_ => AccessRolesStore.Create(paths.StoreFile, NullLogger.Instance));
         services.AddSingleton(s => new EffectiveRulesCache(s.GetRequiredService<AccessRolesStore>()));
         return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public void TheAuditTabsActionFilter_ListsEveryAuditAction()
+    {
+        // The Audit tab's action filter (AR_AUDIT_ACTIONS in 80-audit.js) offers each action the server writes, no other.
+        var script = Scripts.Value.AdminScriptText!;
+        var list = script[script.IndexOf("const AR_AUDIT_ACTIONS = [", StringComparison.Ordinal)..];
+        list = list[..list.IndexOf("];", StringComparison.Ordinal)];
+        var offered = Regex.Matches(list, @"\['([A-Za-z]+)',").Select(m => m.Groups[1].Value).Order(StringComparer.Ordinal).ToList();
+        var written = typeof(Jellyfin.Plugin.AccessRoles.Audit.AuditActions)
+            .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Equal(written, offered);
     }
 
     private static string PageHtml() => Resource("Jellyfin.Plugin.AccessRoles.Configuration.configPage.html");

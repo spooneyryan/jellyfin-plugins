@@ -18,7 +18,7 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// <c>GetItemById</c> and calls <see cref="DetachAsync"/> with the ids the library no longer has. Neither is called
 /// while <see cref="IsReadOnly"/> is true (every read-only status is inert).</para>
 /// <para>Records that never had a library item (<see cref="Guid.Empty"/>, Bookmarks' adopted clips) are the owner's to
-/// leave out; the kit never looks up the empty GUID, which throws on 10.11.5.</para>
+/// leave out; the kit never looks up the empty GUID, which throws (10.11.5 and 12.4).</para>
 /// </remarks>
 internal interface IAttachedRecordOwner
 {

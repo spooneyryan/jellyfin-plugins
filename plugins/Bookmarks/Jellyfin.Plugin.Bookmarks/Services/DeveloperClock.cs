@@ -5,10 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Jellyfin.Plugin.Bookmarks.Services;
 
 /// <summary>
-/// The clock of the kit's record lifecycle in Bookmarks (<c>KitOptions.Clock</c>): the system clock, moved on
-/// by the setting <c>DeveloperClockOffsetDays</c> in a Debug build only, so a sandbox can check that detached records
-/// move to the archive after <c>DetachedRetentionDays</c> without waiting days. A Release build always runs on the
-/// system clock.
+/// The clock of the kit's record lifecycle in a build with the developer demos (<c>KitOptions.Clock</c>): the system
+/// clock, moved on by the setting <c>DeveloperClockOffsetDays</c>, so a sandbox can check that detached records move to
+/// the archive after <c>DetachedRetentionDays</c> without waiting days. Compiled only with <c>IncludeKitDemos</c>
+/// (<c>KitDemos.props</c>); a build without the demos runs on the kit's default, the system clock.
 /// </summary>
 internal sealed class DeveloperClock : TimeProvider
 {
@@ -28,29 +28,19 @@ internal sealed class DeveloperClock : TimeProvider
     }
 
     /// <summary>
-    /// Gets a value indicating whether this build honours the offset (a Debug build).
+    /// Gets a value indicating whether this build honours the offset: always, since only a build with the developer demos
+    /// has this class. The library demo reports it (<c>ClockOffsetHonoured</c>) for its sandbox probe.
     /// </summary>
-    public static bool IsHonoured =>
-#if DEBUG
-        true;
-#else
-        false;
-#endif
+    public static bool IsHonoured => true;
 
     /// <summary>
-    /// Creates the lifecycle's clock for the plugin's services: a <see cref="DeveloperClock"/> over the setting in a Debug
-    /// build, the system clock otherwise.
+    /// Creates the lifecycle's clock for the plugin's services: a <see cref="DeveloperClock"/> over the setting.
     /// </summary>
     /// <param name="services">The server's services.</param>
     /// <returns>The clock.</returns>
     public static TimeProvider For(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (!IsHonoured)
-        {
-            return TimeProvider.System;
-        }
-
         var configuration = services.GetRequiredService<IPluginConfigurationProvider>();
         return new DeveloperClock(() => configuration.GetConfiguration().DeveloperClockOffsetDays);
     }

@@ -13,20 +13,20 @@ namespace Jellyfin.Plugin.Kit.Users;
 /// <remarks>
 /// <para>Jellyfin 10.11.5 exposes the list as the property <c>IUserManager.Users</c>; 10.11.9 replaced it with the
 /// method <c>GetUsers()</c> (and <c>UsersIds</c> with <c>GetUsersIds()</c>;
-/// <c>v10.11.9:MediaBrowser.Controller/Library/IUserManager.cs:28</c>). A plugin compiled against 10.11.5 that reads
+/// Jellyfin 12 has only the methods). A plugin compiled against 10.11.5 that reads
 /// <c>Users</c> directly throws <see cref="MissingMethodException"/> on 10.11.9 and later. <see cref="GetAll"/> looks
 /// the member up on the server's own <see cref="IUserManager"/> once, preferring <c>GetUsers()</c> and falling back to
 /// the <c>Users</c> property, and calls it through a delegate. Repo.Tests checks that no plugin (kit included) reads
 /// <c>IUserManager.Users</c> or <c>UsersIds</c> any other way.</para>
-/// <para><c>GetUserById</c> and <c>GetUserByName</c> have the same shape on every 10.11 release; use them directly, or
-/// <see cref="Find"/>, which never passes <see cref="Guid.Empty"/> (10.11.5 documents an <see cref="ArgumentException"/>).</para>
+/// <para><c>GetUserById</c> and <c>GetUserByName</c> have the same shape on every 10.11 release and on 12; use them directly, or
+/// <see cref="Find"/>, which never passes <see cref="Guid.Empty"/> (Jellyfin documents an <see cref="ArgumentException"/> for it, on 10.11 and 12).</para>
 /// </remarks>
 internal static class KitUsers
 {
-    /// <summary>The 10.11.9 and later method.</summary>
+    /// <summary>The method of Jellyfin 10.11.9 and later, 12 included.</summary>
     public const string GetUsersMethod = "GetUsers";
 
-    /// <summary>The 10.11.5 property.</summary>
+    /// <summary>The property of Jellyfin 10.11.0 to 10.11.8.</summary>
     public const string UsersProperty = "Users";
 
     /// <summary>
@@ -36,6 +36,19 @@ internal static class KitUsers
     /// <returns>A copy of the list, in the order the server gives.</returns>
     /// <exception cref="InvalidOperationException">The server's <see cref="IUserManager"/> has neither member.</exception>
     public static IReadOnlyList<User> GetAll(IUserManager userManager) => GetAll<IUserManager>(userManager);
+
+    /// <summary>
+    /// Gets the server's users as a map from id to name: what stored user ids are matched against (the names an admin
+    /// sees beside records, an export's user list, an import's and <i>Remap by name</i>'s matching).
+    /// </summary>
+    /// <remarks>
+    /// A server can list one id twice; the first entry wins. Building the map with a plain <c>ToDictionary</c> throws
+    /// on such a server, which is why every caller gets it here.
+    /// </remarks>
+    /// <param name="userManager">The server's user manager.</param>
+    /// <returns>User id to user name; a new dictionary at every call.</returns>
+    public static Dictionary<Guid, string> NamesById(IUserManager userManager)
+        => GetAll(userManager).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Username);
 
     /// <summary>
     /// Finds a user by id, or <c>null</c>; <see cref="Guid.Empty"/> finds nothing without asking the server.

@@ -1,13 +1,12 @@
 // The bookmark editor, the delete confirmation and the clip preview.
 
-// The sentences under "Also delete its clip" when it is unticked: until the My Clips page is there
-// (Capabilities.Pages.Clips, 1.2.0), a kept clip is listed nowhere, so the dialog says where it will be.
-const CLIP_KEPT_UNTIL_CLIPS_PAGE = 'The clip file stays on the server. You\'ll be able to see, download and delete it on the My Clips page, which arrives in the next update.';
+// The sentences under "Also delete its clip" when it is unticked: where the kept clip is listed. While the server has
+// the My Clips page turned off (Capabilities.Pages.Clips false), a kept clip is listed nowhere for its owner.
+const CLIP_KEPT_WITHOUT_CLIPS_PAGE = 'The clip file stays on the server, but the My Clips page is turned off on this server, so you won\'t be able to see or delete it yourself.';
 const CLIP_KEPT_IN_CLIPS_PAGE = 'The clip stays in My Clips.';
 const CONFLICT_STATUS = 409;
 
-// The hint under Note (since 1.2.0): what a clip file's name is made of. An admin sees
-// clip paths, so the note stays out of them.
+// The hint under Note: what a clip file's name is made of. An admin sees clip paths, so the note stays out of them.
 const CLIP_FILE_NAME_HINT = 'A clip\'s file name is made from the video\'s name, this bookmark\'s name and its range; the note isn\'t part of it.';
 
 // options: { bookmark } to edit one, or { itemId, startTicks, endTicks, mediaSourceId, audioStreamIndex } for a new one;
@@ -16,9 +15,8 @@ const CLIP_FILE_NAME_HINT = 'A clip\'s file name is made from the video\'s name,
 // resumes playback then), except when Reload closes it to open the editor again on the latest, which takes onClose with
 // it (otherwise playback stayed paused under the reloaded editor). The fields are Name, Start, End, Note and the clip
 // mode; Name comes first and has the focus. Under Note, while this user can make clips or the bookmark has one, a hint
-// says what a clip file's name is made of (never the note, since 1.2.0). Like every Bookmarks dialog since 1.1.0, the
-// editor has the kit's scopedKeys on: a key pressed inside it never reaches Jellyfin Enhanced's or jellyfin-web's
-// player shortcuts, and
+// says what a clip file's name is made of (never the note). Like every Bookmarks dialog, the editor has the kit's
+// scopedKeys on: a key pressed inside it never reaches Jellyfin Enhanced's or jellyfin-web's player shortcuts, and
 // Enter in a one-line field submits the form (the browser's own implicit submission; the kit leaves every key its
 // default action), Escape closes.
 async function openEditor(options) {
@@ -54,10 +52,10 @@ async function openEditor(options) {
         rows: '3',
         placeholder: 'Optional'
     });
-    const error = h('div', { class: kit.cls('error'), role: 'alert' });
+    const error = kit.errorLine();
     const lengthHint = h('div', { class: kit.cls('hint') });
     const clipNameHint = capabilities.CanCreateClips === true || !!(current && current.Clip)
-        ? h('div', { class: kit.cls('hint') + ' jfbm-editor-clip-name-hint', text: CLIP_FILE_NAME_HINT })
+        ? kit.hint(CLIP_FILE_NAME_HINT, 'jfbm-editor-clip-name-hint')
         : null;
 
     const nowButton = function (input) {
@@ -137,7 +135,7 @@ async function openEditor(options) {
         notifyChanged(latest.ItemId);
         openEditor({ bookmark: latest, onClose: options.onClose });
     };
-    const reloadButton = linkButton('Reload', reload, { class: kit.cls('link') + ' jfbm-reload' });
+    const reloadButton = kit.linkButton('Reload', reload, { class: kit.cls('link') + ' jfbm-reload' });
     kit.setHidden(reloadButton, true);
     const showError = function (message, conflict) {
         error.textContent = message;
@@ -259,7 +257,7 @@ async function openEditor(options) {
         kit.field('Note', noteInput),
         clipNameHint,
         h('div', { class: 'jfbm-error-row' }, [error, reloadButton]),
-        h('div', { class: kit.cls('actions') }, [
+        kit.actions([
             deleteButton,
             cancelButton,
             saveButton,
@@ -271,19 +269,19 @@ async function openEditor(options) {
     (options.focus === 'end' ? endInput : nameInput).focus();
 }
 
-// "Also delete its clip": ticked while no page lists kept clips (Capabilities.Pages.Clips false, as in
-// 1.1.0), unticked once My Clips is there; unticked, a hint says where the clip stays. { node, checked() }.
+// "Also delete its clip": ticked while no page lists kept clips (the My Clips page turned off, Capabilities.Pages.Clips
+// false), unticked while My Clips is on; unticked, a hint says where the clip stays. { node, checked() }.
 function clipDeleteChoice(capabilities, label) {
     const clipsPage = offeredPages(capabilities).clips;
     const box = h('input', { type: 'checkbox', checked: !clipsPage });
-    const hint = h('div', { class: 'jfbm-delete-hint', role: 'status', text: clipsPage ? CLIP_KEPT_IN_CLIPS_PAGE : CLIP_KEPT_UNTIL_CLIPS_PAGE });
+    const hint = h('div', { class: 'jfbm-delete-hint', role: 'status', text: clipsPage ? CLIP_KEPT_IN_CLIPS_PAGE : CLIP_KEPT_WITHOUT_CLIPS_PAGE });
     const update = function () {
         kit.setHidden(hint, box.checked);
     };
     box.addEventListener('change', update);
     update();
     return {
-        node: h('div', { class: 'jfbm-delete-clip' }, [h('label', { class: kit.cls('checkbox') }, [box, h('span', { text: label })]), hint]),
+        node: h('div', { class: 'jfbm-delete-clip' }, [kit.checkLabel(box, label), hint]),
         checked: function () {
             return box.checked;
         }
@@ -304,24 +302,24 @@ async function confirmDelete(bookmark) {
     });
     const hasClipFile = !!(bookmark.Clip && bookmark.Clip.FileName);
     const choice = hasClipFile ? clipDeleteChoice(capabilities, 'Also delete its clip (' + bookmark.Clip.FileName + ')') : null;
-    const error = h('div', { class: kit.cls('error'), role: 'alert' });
+    const error = kit.errorLine();
     const title = displayTitle(bookmark);
     const description = hasOwnTitle(bookmark)
         ? '"' + title + '" at ' + formatTime(bookmark.StartTicks) + ' will be deleted.'
         : title + ' will be deleted.';
     // Without the box (no clip file when the dialog opened) the delete still sends the box's default, so a clip that
-    // finishes while the dialog is open goes with the bookmark in 1.1.0 instead of staying in a
-    // tombstone that nothing lists before My Clips; from 1.2.0 it stays, listed there.
+    // finishes while the dialog is open stays, listed in My Clips, or goes with the bookmark while My Clips is turned
+    // off (nothing would list it).
     const alsoDeleteClip = function () {
         return choice ? choice.checked() : !offeredPages(capabilities).clips;
     };
-    // kit.append skips the missing checkbox; 1.0's append(null) showed the text "null" here.
+    // kit.append skips the missing checkbox.
     cancel = kit.button('Cancel', { onClick: dialog.close });
     kit.append(dialog.body,
         h('p', { text: description }),
         choice ? choice.node : null,
         error,
-        h('div', { class: kit.cls('actions') }, [
+        kit.actions([
             cancel,
             kit.button('Delete', {
                 variant: 'primary',
@@ -341,7 +339,7 @@ async function confirmDelete(bookmark) {
 
 // The preview's sentences: as measured, Chrome, Edge and Firefox play Matroska, so what fails is
 // a codec (HEVC without hardware decoding, here headless Firefox), which the <video> reports with its error event; a sound
-// format the browser lacks (AC-3 in Chrome and Firefox) plays silently, without one. Since 1.2.0 a failure that isn't
+// format the browser lacks (AC-3 in Chrome and Firefox) plays silently, without one. A failure that isn't
 // the browser's own (the clip deleted in another tab, its folder offline, the session expired: the file route's 404, 503 or
 // 401) says that instead, without a Download that would fail too.
 const CLIP_PREVIEW_FAST_FAILED = 'Your browser can\'t play this clip: a Fast clip keeps the video\'s own format, and this browser doesn\'t play it. Download it instead.';
@@ -384,7 +382,7 @@ async function probeClipFile(url) {
 
 // A clip file in our dialog (a bookmark's, a kept one's, or a My Clips row's: anything with Id and Clip.FileName): a plain
 // <video> of GET /Bookmarks/{id}/Clip/File?download=false with the token in the URL, as Jellyfin's own media URLs carry it,
-// an MP4 and since 1.2 an MKV alike, with Download and Close under it; the focus starts on Close. When the browser can't
+// an MP4 and an MKV alike, with Download and Close under it; the focus starts on Close. When the browser can't
 // play it (the video's error event: a decode error, or any other while the file route still serves the file) the
 // picture gives way to a sentence, and the focus goes to Download; when the route refuses it (the page open in two
 // tabs: deleted elsewhere, its folder offline, the session expired), its own sentence without Download, and the clip's rows are read again (options.onUnavailable, else notifyChanged for the video). A Fast clip's
@@ -457,7 +455,7 @@ function openPreview(record, options) {
         }
     });
     close = kit.button('Close', { onClick: dialog.close });
-    kit.append(dialog.body, frame, message, hint, h('div', { class: kit.cls('actions') }, [download, close]));
+    kit.append(dialog.body, frame, message, hint, kit.actions([download, close]));
     dialog.onClose(function () {
         closed = true;
         if (typeof video.pause === 'function') {

@@ -17,7 +17,7 @@ function arInertView(inert) {
     const result = arEl('div', { id: 'AccessRolesInertResult', 'aria-live': 'polite' });
     let turnOn = null;
     // What an inert plugin leaves behind, and that uninstalling it now releases nothing.
-    const leftBehind = arBanner('What Access Roles wrote to users\' own policies stays as it was last written: the native preference access its optional mirror turned off and the library access its roles gave. Uninstalling it while it is inert puts nothing back. Turn it back on and restart first, then use Release all locks on the Overview, or put the flags back by hand as the README says.');
+    const leftBehind = arBanner('What Access Roles wrote to users\' own policies stays as it was last written: the native preference access its optional mirror turned off and the library access its roles gave. Uninstalling it while it is inert puts nothing back. Turn it back on and restart first, then use Release all locks on the Overview, or put the flags back by hand as the Access Roles README says ("Lockout and recovery").');
     leftBehind.id = 'AccessRolesInertLeftBehind';
     const children = [
         arHeading(2, 'Access Roles is stopped'),
@@ -55,7 +55,7 @@ function arInertView(inert) {
                 return null;
             }
 
-            arClear(result);
+            kit.clear(result);
             const path = 'Plugins/' + AR_PLUGIN_ID + '/Configuration';
             return kit.api('GET', path).then(function (configuration) {
                 const changed = Object.assign({}, configuration || {}, { EnforcementEnabled: true });
@@ -64,11 +64,11 @@ function arInertView(inert) {
                 result.appendChild(arEl('p', { text: 'Saved: EnforcementEnabled is true. Restart the server (Dashboard, Restart) for Access Roles to enforce again' + (inert.SafeMode ? '; delete the SAFE-MODE file first, with the server stopped.' : '.') }));
             }, function (error) {
                 result.appendChild(arBanner('The setting couldn\'t be saved: ' + arErrorText(error) + ' You can set EnforcementEnabled to true in the configuration file with the server stopped.', 'error'));
-                arFocusIfLost(turnOn);
+                kit.focus.ifLost(turnOn);
             });
         });
     }
 
-    children.push(arHint('Until then nothing of Access Roles runs but this page. See the plugin\'s README, "Lockout and recovery": "The emergency stop" for both switches, and "Recovery after the plugin folder was deleted with the mirror on" to put the flags back by hand.'));
+    children.push(arHint('Until then nothing of Access Roles runs but this page. See the Access Roles README, "Lockout and recovery": "Stopping Access Roles in an emergency" for both switches, and "If Access Roles was deleted with preference access still off" to put the flags back by hand.'));
     return arEl('div', { id: 'AccessRolesInert', class: arClass('inert') }, children);
 }

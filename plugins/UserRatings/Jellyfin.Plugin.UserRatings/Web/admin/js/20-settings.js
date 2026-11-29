@@ -16,11 +16,11 @@ const SET_GROUPS = [
     { key: 'details', fields: ['ShowAverageChip', 'ShowHistogram', 'MinRatingsForAverage', 'SectionExpandedByDefault', 'ShowDetailButton', 'ReviewsPageSize'] },
     { key: 'web', fields: ['EnableWebUi', 'ReportWebAnchorProblems'] },
     { key: 'data', fields: ['SnapshotsToKeep', 'DetachedRetentionDays', 'ModerationLogDays', 'DeletedUserPolicy'] },
-    { key: 'je', fields: ['ShowJellyfinEnhancedBanner'] },
-    { key: 'later', fields: ['ShowOnPosters', 'PosterBadgeContent', 'PosterBadgePosition', 'EnableTopRatedPage', 'RegisterPluginPages', 'PageHostMode', 'ShowFallbackNav', 'MirrorToUserData'], later: true }
+    { key: 'je', fields: ['ShowJellyfinEnhancedBanner'] }
 ];
 
 // Each field's kind, and a number's range or a name's values, as the server checks them (Configuration/RatingsSettingsFields.cs).
+// The server's reserved settings (SettingField.Reserved) aren't here: the tab doesn't show them and never sends them.
 const SET_FIELDS = {
     EnableRatings: { type: 'bool' },
     EnableReviews: { type: 'bool' },
@@ -45,16 +45,7 @@ const SET_FIELDS = {
     DetachedRetentionDays: { type: 'number', min: 0, max: 36500 },
     ModerationLogDays: { type: 'number', min: 0, max: 3650 },
     DeletedUserPolicy: { type: 'one', names: ['Delete', 'Anonymize', 'KeepAsOrphan'] },
-    ShowJellyfinEnhancedBanner: { type: 'bool' },
-    ShowOnPosters: { type: 'bool' },
-    PosterBadgeContent: { type: 'one', names: ['Average', 'Mine', 'Both'] },
-    PosterBadgePosition: { type: 'one', names: ['top-start', 'top-end', 'bottom-start', 'bottom-end'] },
-    EnableTopRatedPage: { type: 'bool' },
-    RegisterPluginPages: { type: 'bool' },
-    PageHostMode: { type: 'one', names: ['FallbackOnly', 'Auto', 'PluginPagesOnly'] },
-    ShowFallbackNav: { type: 'bool' },
-    // It can't be switched on yet; the server refuses it too.
-    MirrorToUserData: { type: 'bool', locked: true }
+    ShowJellyfinEnhancedBanner: { type: 'bool' }
 };
 
 kit.addStrings({
@@ -78,7 +69,6 @@ kit.addStrings({
     'set.default': 'Default: {value}.',
     'set.defaultNobody': 'nobody chosen',
     'set.restartNote': 'Takes effect after a restart.',
-    'set.notUsedYet': 'Not used yet.',
     'set.unknownValue': 'Saved as "{value}", which this version doesn\'t know; it stays until you choose.',
     'set.missingUser': 'A user no longer on the server ({id})',
     'set.noUsers': 'No users.',
@@ -87,7 +77,6 @@ kit.addStrings({
     'set.number': 'Enter a whole number from {min} to {max}.',
     'set.pickUser': 'Choose at least one user: with only chosen users and nobody chosen, nobody could rate or review.',
     'set.pickKind': 'Choose at least one kind: with none, nothing could be rated.',
-    'set.locked': 'This can\'t be turned on yet.',
     'set.confirmTitle': 'Save these settings?',
     'set.confirmChanges': 'What changes',
     'set.confirmMeans': 'What it means',
@@ -100,8 +89,6 @@ kit.addStrings({
     'set.g.web': 'Web client',
     'set.g.data': 'Data and retention',
     'set.g.je': 'Jellyfin Enhanced',
-    'set.g.later': 'Coming later',
-    'set.gn.later': 'Kept for features still to come: rating badges on posters, the Top Rated page, and the copy into Jellyfin\'s own ratings. They change nothing yet.',
     'set.f.EnableRatings': 'Ratings',
     'set.h.EnableRatings': 'Off hides every star, review and average in the web client. Nothing is deleted, and the API keeps working.',
     'set.f.EnableReviews': 'Reviews',
@@ -164,32 +151,6 @@ kit.addStrings({
     'set.n.DeletedUserPolicy.KeepAsOrphan': 'Keep them, counted nowhere, until an admin decides',
     'set.f.ShowJellyfinEnhancedBanner': 'Jellyfin Enhanced banner',
     'set.h.ShowJellyfinEnhancedBanner': 'Warns on this page while Jellyfin Enhanced\'s own reviews are on.',
-    'set.f.ShowOnPosters': 'Rating badges on posters',
-    'set.h.ShowOnPosters': 'Poster cards show a small rating badge.',
-    'set.f.PosterBadgeContent': 'A badge shows',
-    'set.h.PosterBadgeContent': 'What a poster\'s badge shows.',
-    'set.n.PosterBadgeContent.Average': 'The members\' average',
-    'set.n.PosterBadgeContent.Mine': 'The viewer\'s own rating',
-    'set.n.PosterBadgeContent.Both': 'Both',
-    'set.f.PosterBadgePosition': 'Badge corner',
-    'set.h.PosterBadgePosition': 'The start is the left in a left-to-right language, the right in a right-to-left one.',
-    'set.n.PosterBadgePosition.top-start': 'Top, start',
-    'set.n.PosterBadgePosition.top-end': 'Top, end',
-    'set.n.PosterBadgePosition.bottom-start': 'Bottom, start',
-    'set.n.PosterBadgePosition.bottom-end': 'Bottom, end',
-    'set.f.EnableTopRatedPage': 'Top Rated page',
-    'set.h.EnableTopRatedPage': 'A page of the titles the members rated highest.',
-    'set.f.RegisterPluginPages': 'Register with Plugin Pages',
-    'set.h.RegisterPluginPages': 'Lists the pages in the Plugin Pages plugin, when it is installed.',
-    'set.f.PageHostMode': 'Where the pages live',
-    'set.h.PageHostMode': 'Plugin Pages, User Ratings\' own pages, or Plugin Pages when it is installed.',
-    'set.n.PageHostMode.FallbackOnly': 'User Ratings\' own pages',
-    'set.n.PageHostMode.Auto': 'Plugin Pages when installed, else User Ratings\' own',
-    'set.n.PageHostMode.PluginPagesOnly': 'Only in Plugin Pages',
-    'set.f.ShowFallbackNav': 'Library tools links',
-    'set.h.ShowFallbackNav': 'Links to the pages in the drawer\'s Library tools section.',
-    'set.f.MirrorToUserData': 'Copy ratings into Jellyfin\'s own rating',
-    'set.h.MirrorToUserData': 'Writing Jellyfin\'s own rating could reset a member\'s favourite, played and resume state, so this waits until that is checked.',
     'set.kind.Movie': 'Movies',
     'set.kind.Series': 'Series',
     'set.kind.Season': 'Seasons',
@@ -233,30 +194,11 @@ function setIs(value, name) {
     return typeof value === 'string' && value.toLowerCase() === String(name).toLowerCase();
 }
 
-// A Jellyfin id in any form, as one form: the server writes them without hyphens.
-function setId(id) {
-    return String(id || '').replace(/-/g, '').toLowerCase();
-}
-
-function setFocus(node) {
-    if (!node || !node.isConnected || node.disabled) {
-        return false;
-    }
-
-    try {
-        node.focus();
-    } catch (e) {
-        return false;
-    }
-
-    return document.activeElement === node;
-}
-
 // ------------------------------------------------------------------------------------------------- the tab
 
 function mountSettings(view) {
     kit.injectStyles();
-    const n = 'jfur-set-' + Math.floor(Math.random() * 1e9).toString(36);
+    const n = kit.nextId('set');
     const state = { view: null, saved: {}, values: {}, rows: {}, generation: 0, busy: false, restart: null };
 
     const intro = kit.h('p', { class: 'jfur-set-intro', text: kit.t('set.intro') });
@@ -267,19 +209,19 @@ function mountSettings(view) {
     const save = kit.button(kit.t('set.save'), { variant: 'primary', className: 'jfur-set-save', onClick: function () { startSave(); } });
     const undo = kit.button(kit.t('set.undo'), { className: 'jfur-set-undo', onClick: function () { revert(); } });
     const root = kit.h('div', { class: 'jfur-set' }, [intro, problems, message, form, status, kit.h('div', { class: 'jfur-set-actions' }, [save, undo])]);
-    view.replaceChildren(root);
+    kit.clear(view).append(root);
     kit.setHidden(save, true);
     kit.setHidden(undo, true);
 
     function say(text, action) {
-        message.replaceChildren();
+        kit.clear(message);
         if (text) {
             message.append(kit.notice({ kind: 'error', text: text, action: action }));
         }
     }
 
     function sayInfo(text) {
-        message.replaceChildren();
+        kit.clear(message);
         if (text) {
             message.append(kit.notice({ kind: 'info', text: text }));
         }
@@ -307,7 +249,7 @@ function mountSettings(view) {
             }
 
             status.textContent = '';
-            form.replaceChildren();
+            kit.clear(form);
             kit.setHidden(save, true);
             kit.setHidden(undo, true);
             say(kit.t('set.loadFailed', { reason: (e && e.message) || kit.t('set.refused') }), { label: kit.t('set.retry'), onClick: function () { say(null); load(); } });
@@ -325,7 +267,7 @@ function mountSettings(view) {
             state.restart = null;
         }
 
-        problems.replaceChildren();
+        kit.clear(problems);
         const listed = answer.Problems || [];
         if (listed.length > 0) {
             problems.append(kit.h('div', { class: kit.cls('notice') + ' ' + kit.cls('notice-error') + ' jfur-set-problem-list', role: 'alert' }, [
@@ -334,15 +276,11 @@ function mountSettings(view) {
             ]));
         }
 
-        form.replaceChildren();
+        kit.clear(form);
         SET_GROUPS.forEach(function (group) {
             const section = kit.h('section', { class: 'jfur-set-group', 'data-jfur-group': group.key, 'aria-labelledby': n + '-g-' + group.key }, [
                 kit.h('h3', { id: n + '-g-' + group.key, class: 'jfur-set-group-title', text: kit.t('set.g.' + group.key) })
             ]);
-            if (group.later) {
-                section.append(kit.h('p', { class: 'jfur-set-group-note', text: kit.t('set.gn.' + group.key) }));
-            }
-
             group.fields.forEach(function (field) {
                 if (Object.prototype.hasOwnProperty.call(state.saved, field)) {
                     section.append(fieldRow(field));
@@ -365,9 +303,6 @@ function mountSettings(view) {
 
     function helpText(field) {
         const parts = [kit.t('set.h.' + field)];
-        if (SET_FIELDS[field] && SET_FIELDS[field].locked) {
-            parts.push(kit.t('set.locked'));
-        }
 
         const defaults = (state.view && state.view.Defaults) || {};
         if (Object.prototype.hasOwnProperty.call(defaults, field)) {
@@ -425,10 +360,6 @@ function mountSettings(view) {
                 stateText
             ]);
             button.addEventListener('click', function () {
-                if (spec.locked && state.values[field] !== true) {
-                    return;
-                }
-
                 change(field, state.values[field] !== true);
             });
             entry.control = button;
@@ -437,9 +368,6 @@ function mountSettings(view) {
                 const on = state.values[field] === true;
                 button.setAttribute('aria-checked', on ? 'true' : 'false');
                 stateText.textContent = on ? kit.t('set.on') : kit.t('set.off');
-                const locked = !!spec.locked && !on;
-                button.disabled = locked;
-                button.classList.toggle('jfur-set-locked', locked);
             };
             row.append(button, help, note, error);
             return row;
@@ -537,11 +465,11 @@ function mountSettings(view) {
     // The server's users by name, then the ids the settings hold that are no longer users (each name isolated).
     function userOptions() {
         return (state.view.Users || []).map(function (user) {
-            const key = setId(user.Id);
+            const key = kit.id(user.Id);
             return {
                 value: user.Id,
                 missing: user.Missing === true,
-                same: function (v) { return setId(v) === key; },
+                same: function (v) { return kit.id(v) === key; },
                 node: user.Missing === true
                     ? kit.h('span', { class: 'jfur-set-check-text jfur-set-missing', text: kit.t('set.missingUser', { id: key }) })
                     : kit.h('span', { class: 'jfur-isolate jfur-set-check-text', dir: 'auto', text: String(user.Name || '') })
@@ -575,8 +503,8 @@ function mountSettings(view) {
                 return null;
             }
 
-            const current = (state.view.Users || []).filter(function (u) { return u.Missing !== true; }).map(function (u) { return setId(u.Id); });
-            return (value || []).some(function (v) { return current.indexOf(setId(v)) >= 0; }) ? null : kit.t('set.pickUser');
+            const current = (state.view.Users || []).filter(function (u) { return u.Missing !== true; }).map(function (u) { return kit.id(u.Id); });
+            return (value || []).some(function (v) { return current.indexOf(kit.id(v)) >= 0; }) ? null : kit.t('set.pickUser');
         }
 
         if (field === 'RateableItemTypes') {
@@ -654,7 +582,7 @@ function mountSettings(view) {
         status.textContent = '';
         say(null);
         dirty();
-        setFocus(save);
+        kit.focus.to(save);
     }
 
     function busy(on) {
@@ -671,7 +599,7 @@ function mountSettings(view) {
             const field = code.substring('InvalidSetting:'.length);
             showError(field, e.message);
             status.textContent = kit.t('set.invalid');
-            setFocus(state.rows[field].focus);
+            kit.focus.to(state.rows[field].focus);
             return;
         }
 
@@ -700,7 +628,7 @@ function mountSettings(view) {
         });
         if (first) {
             status.textContent = kit.t('set.invalid');
-            setFocus(state.rows[first].focus);
+            kit.focus.to(state.rows[first].focus);
             return;
         }
 
@@ -742,7 +670,7 @@ function mountSettings(view) {
 
         if (spec.type === 'users') {
             const chosen = (state.view.Users || []).filter(function (user) {
-                return (value || []).some(function (v) { return setId(v) === setId(user.Id); });
+                return (value || []).some(function (v) { return kit.id(v) === kit.id(user.Id); });
             });
             if (chosen.length === 0) {
                 return kit.h('span', { text: kit.t('set.nobody') });
@@ -755,7 +683,7 @@ function mountSettings(view) {
                 }
 
                 parts.push(user.Missing === true
-                    ? kit.h('span', { text: kit.t('set.missingUser', { id: setId(user.Id) }) })
+                    ? kit.h('span', { text: kit.t('set.missingUser', { id: kit.id(user.Id) }) })
                     : kit.h('span', { class: 'jfur-isolate', dir: 'auto', text: String(user.Name || '') }));
             });
             return kit.h('span', { class: 'jfur-set-change-users' }, parts);
@@ -772,29 +700,14 @@ function mountSettings(view) {
     // The dry run's report: what changes (in the tab's words, from the values saved to the ones sent) and what it means,
     // Cancel focused; the focus back on Save when it closes.
     function ask(report, body) {
-        return new Promise(function (resolve) {
-            let answered = false;
-            let cancel = null;
-            const dialog = kit.dialog({
-                title: kit.t('set.confirmTitle'),
-                modal: true,
-                scopedKeys: true,
-                initialFocus: function () { return cancel; },
-                returnFocus: function () { return save; }
-            });
-            const answer = function (value) {
-                answered = true;
-                resolve(value);
-                dialog.close();
-            };
-            dialog.onClose(function () {
-                if (!answered) {
-                    resolve(false);
-                }
-            });
-            cancel = kit.button(kit.t('set.cancel'), { className: 'jfur-set-cancel', onClick: function () { answer(false); } });
-            const confirm = kit.button(kit.t('set.confirm'), { variant: 'primary', className: 'jfur-set-confirm', onClick: function () { answer(true); } });
-            kit.append(dialog.body,
+        return kit.confirm({
+            title: kit.t('set.confirmTitle'),
+            confirmLabel: kit.t('set.confirm'),
+            cancelLabel: kit.t('set.cancel'),
+            confirmClass: 'jfur-set-confirm',
+            cancelClass: 'jfur-set-cancel',
+            returnFocus: function () { return save; },
+            body: [
                 kit.h('h4', { class: 'jfur-set-confirm-heading', text: kit.t('set.confirmChanges') }),
                 kit.h('ul', { class: 'jfur-set-changes' }, (report.Changes || []).map(function (c) {
                     const field = String(c.Field || '');
@@ -809,8 +722,8 @@ function mountSettings(view) {
                 kit.h('h4', { class: 'jfur-set-confirm-heading', text: kit.t('set.confirmMeans') }),
                 kit.h('ul', { class: 'jfur-set-consequences' }, (report.Consequences || []).map(function (c) {
                     return kit.h('li', { text: String(c) });
-                })),
-                kit.h('div', { class: kit.cls('actions') }, [cancel, confirm]));
+                }))
+            ]
         });
     }
 

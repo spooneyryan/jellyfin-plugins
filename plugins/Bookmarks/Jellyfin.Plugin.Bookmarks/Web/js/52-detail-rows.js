@@ -1,5 +1,5 @@
-// The details page's Bookmarks and Clips rows (since 1.6.0 / 2.4.0, in place of the "My bookmarks" list): jellyfin-web's
-// own row and card markup (kit.cardRow, kit.rowCard), Bookmarks right after its Cast & Crew row (since 1.6.1 / 2.4.1),
+// The details page's Bookmarks and Clips rows (in place of the "My bookmarks" list): jellyfin-web's
+// own row and card markup (kit.cardRow, kit.rowCard), Bookmarks right after its Cast & Crew row,
 // Clips right after its Scenes row. Each card's image is the video's frame
 // at that moment: the trickplay tile, else the last chapter image before it, else the video's own artwork. Every action
 // the list had is in a card's menu; "Manage" in the heading opens My Bookmarks filtered to the video.
@@ -23,11 +23,11 @@ function trickplayInfo(item, mediaSourceId) {
     }
 
     const ids = Object.keys(all);
-    const wanted = [mediaSourceId, item.Id].filter(Boolean).map(pageItemKey);
+    const wanted = [mediaSourceId, item.Id].filter(Boolean).map(kit.id);
     const sourceId = ids.filter(function (id) {
-        return wanted.indexOf(pageItemKey(id)) >= 0;
+        return wanted.indexOf(kit.id(id)) >= 0;
     }).sort(function (a, b) {
-        return wanted.indexOf(pageItemKey(a)) - wanted.indexOf(pageItemKey(b));
+        return wanted.indexOf(kit.id(a)) - wanted.indexOf(kit.id(b));
     })[0] || ids[0];
     if (!sourceId || !all[sourceId]) {
         return null;
@@ -73,7 +73,7 @@ function trickplayFrame(item, mediaSourceId, ticks) {
         return count > 1 ? Math.round(index / (count - 1) * 100000) / 1000 + '%' : '0%';
     };
     return {
-        url: client.getUrl('Videos/' + pageItemKey(item.Id) + '/Trickplay/' + info.Width + '/' + sheet + '.jpg', { ApiKey: client.accessToken(), MediaSourceId: found.sourceId }),
+        url: client.getUrl('Videos/' + kit.id(item.Id) + '/Trickplay/' + info.Width + '/' + sheet + '.jpg', { ApiKey: client.accessToken(), MediaSourceId: found.sourceId }),
         size: (columns * 100) + '% ' + (rows * 100) + '%',
         position: percent(column, columns) + ' ' + percent(row, rows),
         aspect: info.Width / info.Height
@@ -92,7 +92,7 @@ function chapterFrame(item, ticks) {
     }
 
     return found < 0 || !client ? null : {
-        url: client.getUrl('Items/' + pageItemKey(item.Id) + '/Images/Chapter/' + found, { maxWidth: DETAIL_IMAGE_MAX_WIDTH, tag: chapters[found].ImageTag })
+        url: client.getUrl('Items/' + kit.id(item.Id) + '/Images/Chapter/' + found, { maxWidth: DETAIL_IMAGE_MAX_WIDTH, tag: chapters[found].ImageTag })
     };
 }
 
@@ -112,7 +112,7 @@ function itemArtwork(item) {
         return !!kind.tag;
     });
     return kinds.length === 0 ? null : {
-        url: client.getUrl('Items/' + pageItemKey(item.Id) + '/Images/' + kinds[0].type, { maxWidth: DETAIL_IMAGE_MAX_WIDTH, tag: kinds[0].tag })
+        url: client.getUrl('Items/' + kit.id(item.Id) + '/Images/' + kinds[0].type, { maxWidth: DETAIL_IMAGE_MAX_WIDTH, tag: kinds[0].tag })
     };
 }
 
@@ -185,7 +185,7 @@ function setRowCards(list, cards, signature) {
 
 // The heading's page links, each only while the server offers its page (Capabilities.Pages).
 function setRowLinks(list, links) {
-    list.row.links.replaceChildren.apply(list.row.links, links);
+    kit.clear(list.row.links).append(...links);
     kit.setHidden(list.row.links, links.length === 0);
     kit.upgrade(list.row.links);
 }
@@ -277,7 +277,7 @@ function bookmarkCard(bookmark, list) {
         playTitle: 'Play from here',
         moreTitle: 'More actions',
         className: 'jfbm-bookmark-card' + (relinked ? ' jfbm-bookmark-card-relinked' : ''),
-        attrs: { 'data-jfbm-card': pageItemKey(bookmark.Id), title: bookmark.Note ? bookmark.Note : null },
+        attrs: { 'data-jfbm-card': kit.id(bookmark.Id), title: bookmark.Note ? bookmark.Note : null },
         onPlay: function () {
             if (unavailable) {
                 toast(unavailable.title);
@@ -336,7 +336,7 @@ function bookmarkCardActions(bookmark, list) {
         } });
         if (offeredPages(list.capabilities).clips) {
             items.push({ icon: 'video_library', label: 'View in My Clips', run: function () {
-                window.location.hash = kit.pages.href(CLIPS_PAGE.key, { highlight: pageItemKey(bookmark.Id) });
+                window.location.hash = kit.pages.href(CLIPS_PAGE.key, { highlight: kit.id(bookmark.Id) });
             } });
         }
     }
@@ -434,16 +434,16 @@ async function readDetailClips(list) {
         return clip.Id;
     }).join(',') });
     list.media = new Map((media || []).map(function (m) {
-        return [pageItemKey(m.Id), m];
+        return [kit.id(m.Id), m];
     }));
     list.clips = clips;
     list.page.shown = new Map(clips.map(function (clip) {
-        return [pageItemKey(clip.Id), clip];
+        return [kit.id(clip.Id), clip];
     }));
 }
 
 function clipMedia(list, clip) {
-    return list.media.get(pageItemKey(clip.Id)) || { LibraryItemId: null, Artwork: [] };
+    return list.media.get(kit.id(clip.Id)) || { LibraryItemId: null, Artwork: [] };
 }
 
 function renderClipsRow(list) {
@@ -462,7 +462,7 @@ function renderClipsRow(list) {
     setRowLinks(list, pages.clips ? [kit.pages.link(CLIPS_PAGE.key, null, 'My Clips', { title: 'All your clips on My Clips' })] : []);
 }
 
-// A clip's image: its own artwork beside the file (a thumb, which since 1.7.0 / 2.5.0 is the clip's first frame, else
+// A clip's image: its own artwork beside the file (a thumb, which is the clip's first frame, else
 // fanart, else a poster), else the video's frame at the clip's start.
 function clipCardImage(list, clip) {
     const artwork = clipMedia(list, clip).Artwork || [];
@@ -473,7 +473,7 @@ function clipCardImage(list, clip) {
             return a.Kind === kinds[i];
         })[0];
         if (art && client) {
-            return { url: client.getUrl('Bookmarks/Clips/' + pageItemKey(clip.Id) + '/Artwork/' + art.Kind, { tag: art.Tag, ApiKey: client.accessToken() }) };
+            return { url: client.getUrl('Bookmarks/Clips/' + kit.id(clip.Id) + '/Artwork/' + art.Kind, { tag: art.Tag, ApiKey: client.accessToken() }) };
         }
     }
 
@@ -502,7 +502,7 @@ function clipCard(list, clip) {
         playTitle: 'Play the clip',
         moreTitle: 'More actions',
         className: 'jfbm-clip-card' + (outdated ? ' jfbm-clip-card-outdated' : ''),
-        attrs: { 'data-jfbm-card': pageItemKey(clip.Id) },
+        attrs: { 'data-jfbm-card': kit.id(clip.Id) },
         onPlay: function () {
             playDetailClip(list, clip);
         },
@@ -518,13 +518,13 @@ function playDetailClip(list, clip) {
     const media = clipMedia(list, clip);
     const capabilities = list.capabilities || {};
     if (media.LibraryItemId) {
-        kit.playback.playItem(pageItemKey(media.LibraryItemId)).catch(function (e) {
+        kit.playback.playItem(kit.id(media.LibraryItemId)).catch(function (e) {
             toast(e.message);
         });
     } else if (capabilities.CanDownloadClips === true && clip.Clip.State === 'Ready') {
         openPreview(clip, {
             title: clipTitle(clip),
-            returnFocus: list.page.detail.focusTarget.bind(null, pageItemKey(clip.Id)),
+            returnFocus: list.page.detail.focusTarget.bind(null, kit.id(clip.Id)),
             onUnavailable: function () {
                 refreshDetailClips(list);
             }
@@ -545,7 +545,7 @@ function clipCardActions(list, clip) {
     } }].concat(clipActions(list.page, clip));
     if (offeredPages(list.capabilities).clips) {
         items.push({ icon: 'video_library', label: 'View in My Clips', run: function () {
-            window.location.hash = kit.pages.href(CLIPS_PAGE.key, { highlight: pageItemKey(clip.Id) });
+            window.location.hash = kit.pages.href(CLIPS_PAGE.key, { highlight: kit.id(clip.Id) });
         } });
     }
 

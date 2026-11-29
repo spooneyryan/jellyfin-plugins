@@ -36,7 +36,7 @@ public sealed class UserRatingsDisplayDto
     public int ReviewsPageSize { get; set; }
 
     /// <summary>
-    /// Gets or sets the poster badges' settings (1.1).
+    /// Gets or sets the poster badges' settings. Reserved: not used yet.
     /// </summary>
     public UserRatingsPostersDto Posters { get; set; } = new();
 }

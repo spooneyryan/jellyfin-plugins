@@ -159,7 +159,7 @@ internal sealed class BookmarkStore : IBookmarkStore, IDisposable
     /// as after an admin's <i>Restore snapshot</i>
     /// (<see cref="Services.BookmarkAdminTools.AfterRestore"/>, with no data before it): a clip job the snapshot holds
     /// queued or being made is ended as Failed, to be made again, so the clip worker never resumes it at start (it may
-    /// have finished after the snapshot: a second clip, or a file no record names). Since 1.2.0 a record naming a
+    /// have finished after the snapshot: a second clip, or a file no record names). A record naming a
     /// path its clip file left in a rename since names the renamed file again, from the renames' history in the data folder
     /// (<see cref="ClipRenameRelink"/>; a clip folder that is away now is put right at the next start or daily maintenance).
     /// </summary>
@@ -431,10 +431,14 @@ internal sealed class BookmarkStore : IBookmarkStore, IDisposable
         await _store.UpdateAsync(
             current =>
             {
-                var owners = IndexOf(current).Values.Select(b => b.UserId).Distinct();
-                var refreshed = current.KnownUsers.Refresh(owners, currentNames);
-                changed = !ReferenceEquals(refreshed, current.KnownUsers);
-                return changed ? current with { KnownUsers = refreshed } : current;
+                var next = JsonUserDataOwnerExtensions.RefreshKnownUsers(
+                    current,
+                    document => IndexOf(document).Values.Select(b => b.UserId).Distinct(),
+                    static document => document.KnownUsers,
+                    static (document, known) => document with { KnownUsers = known },
+                    currentNames);
+                changed = !ReferenceEquals(next, current);
+                return next;
             },
             cancellationToken).ConfigureAwait(false);
         return changed;

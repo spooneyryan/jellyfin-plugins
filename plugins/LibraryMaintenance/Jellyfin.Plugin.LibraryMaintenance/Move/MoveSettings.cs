@@ -27,7 +27,7 @@ internal enum LooseFileFolderMode
 /// </summary>
 internal sealed record MoveSettings
 {
-    /// <summary>The item kinds 1.1 can move.</summary>
+    /// <summary>The item kinds Move can move.</summary>
     public static readonly IReadOnlyList<BaseItemKind> SupportedKinds = [BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.MusicVideo];
 
     /// <summary>Gets a value indicating whether Move media is on.</summary>
@@ -36,13 +36,13 @@ internal sealed record MoveSettings
     /// <summary>Gets a value indicating whether the item menu has the entry.</summary>
     public bool ShowInItemMenu { get; init; } = true;
 
-    /// <summary>Gets a value indicating whether the details page has the button.</summary>
+    /// <summary>Gets a value indicating whether the details page has the button (no web client shows one yet).</summary>
     public bool ShowDetailPageButton { get; init; }
 
     /// <summary>Gets a value indicating whether the entry shows in the TV layout.</summary>
     public bool ShowInTvLayout { get; init; }
 
-    /// <summary>Gets the kinds that can be moved: the configured ones that 1.1 supports.</summary>
+    /// <summary>Gets the kinds that can be moved: the configured ones of <see cref="SupportedKinds"/>.</summary>
     public IReadOnlySet<BaseItemKind> AllowedKinds { get; init; } = SupportedKinds.ToHashSet();
 
     /// <summary>Gets a value indicating whether another library of the same type is a destination.</summary>
@@ -53,18 +53,6 @@ internal sealed record MoveSettings
 
     /// <summary>Gets the metadata carry-over mode's name: <c>AllEditableFields</c>, <c>LockedFieldsOnly</c> or <c>None</c>.</summary>
     public string MetadataCarryOver { get; init; } = "AllEditableFields";
-
-    /// <summary>Gets a value indicating whether the date added is kept.</summary>
-    public bool RestoreDateAdded { get; init; } = true;
-
-    /// <summary>Gets a value indicating whether internal data is pre-staged.</summary>
-    public bool PreStageInternalData { get; init; } = true;
-
-    /// <summary>Gets a value indicating whether collections and playlists follow.</summary>
-    public bool RewriteCollectionsAndPlaylists { get; init; } = true;
-
-    /// <summary>Gets a value indicating whether other plugins' relink hooks are called.</summary>
-    public bool CallRelinkHooks { get; init; } = true;
 
     /// <summary>
     /// Reads the settings.
@@ -101,11 +89,7 @@ internal sealed record MoveSettings
                 var m when string.Equals(m, "LockedFieldsOnly", StringComparison.OrdinalIgnoreCase) => "LockedFieldsOnly",
                 var m when string.Equals(m, "None", StringComparison.OrdinalIgnoreCase) => "None",
                 _ => "AllEditableFields"
-            },
-            RestoreDateAdded = configuration.RestoreDateAdded,
-            PreStageInternalData = configuration.PreStageInternalData,
-            RewriteCollectionsAndPlaylists = configuration.RewriteCollectionsAndPlaylists,
-            CallRelinkHooks = configuration.CallRelinkHooks
+            }
         };
     }
 }

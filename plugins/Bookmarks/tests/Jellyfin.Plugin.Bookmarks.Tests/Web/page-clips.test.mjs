@@ -331,7 +331,8 @@ test('a clip\'s own thumbnail (its first frame) replaces the video\'s poster, as
 test('the page is registered as the server declares it and linked after My Bookmarks in "Library tools"', { skip }, async () => {
     const page = await start();
     const kit = page.context.__jfkit.jfbm.instance;
-    assert.deepEqual(plain(kit.pages.state().keys), ['demo-a', 'demo-b', 'bookmarks', 'clips']);
+    // A build with the developer demos also registers the demo's pages (60-pagedemo.js), left out here.
+    assert.deepEqual(plain(kit.pages.state().keys).filter((key) => !key.startsWith('demo-')), ['bookmarks', 'clips']);
     assert.equal(kit.pages.href('clips', { highlight: 'c1' }), '#/jfbm-clips?highlight=c1');
     const container = drawer(page);
     await page.advance(400);
@@ -884,7 +885,7 @@ test('the empty states: how a clip is made, or why this user can\'t; clips turne
 
     // In a plain sentence, as on My Bookmarks; an admin is sent to the settings page.
     const unreadable = await opened({ capabilities: { StoreReadOnly: true, StoreReadOnlyReason: 'DataUnreadable', IsAdmin: true } });
-    assert.equal(root(unreadable).querySelector('.jfbm-clips-notices .jfbm-notice-text').textContent, 'Bookmarks are read-only right now: the bookmark data couldn\'t be read, and no snapshot could take its place. The plugin\'s settings page (Dashboard, Plugins, Bookmarks) says what to do.');
+    assert.equal(root(unreadable).querySelector('.jfbm-clips-notices .jfbm-notice-text').textContent, 'Bookmarks are read-only right now: the bookmark data couldn\'t be read, and no snapshot could take its place. The plugin\'s settings page (Dashboard, Plugins, Bookmarks And Clips) says what to do.');
     const unknown = await opened({ capabilities: { StoreReadOnly: true, StoreReadOnlyReason: 'SomethingNew' } });
     assert.equal(root(unknown).querySelector('.jfbm-clips-notices .jfbm-notice-text').textContent, 'Bookmarks are read-only right now. Ask your server\'s administrator.');
     assert.equal(unreadable.errors.length + unknown.errors.length, 0);
@@ -1136,7 +1137,7 @@ test('the row actions by state: Preview and Download for a file that is there, P
     assert.match(u1.querySelector('.jfbm-clip-note').textContent, / Your server admin can confirm the folder\.$/, 'a member is pointed to their admin');
     const strayAdmin = await opened({ capabilities: { IsAdmin: true }, clips: [clip('u1', { Name: 'Stray' }, { State: 'FolderUnavailable', FileExists: false, RootAvailable: true, MadeAt: null })] });
     assert.match(row(strayAdmin, 'u1').querySelector('.jfbm-clip-note').textContent,
-        / so the file isn't taken for gone\. You can confirm the folder on the Bookmarks settings page's Diagnostics tab \(Dashboard, Plugins, Bookmarks\)\.$/,
+        / so the file isn't taken for gone\. You can confirm the folder on the Bookmarks settings page's Diagnostics tab \(Dashboard, Plugins, Bookmarks And Clips\)\.$/,
         'an admin is told it is their own step');
     assert.equal(strayAdmin.errors.length, 0, strayAdmin.errors.join('\n'));
     assert.deepEqual(actionTitles(u1), [PLAY, 'Edit bookmark', more], 'no Forget, no remake, no delete');

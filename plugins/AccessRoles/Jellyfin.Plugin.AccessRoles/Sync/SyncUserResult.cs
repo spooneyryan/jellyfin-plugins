@@ -35,6 +35,13 @@ internal sealed record SyncUserResult(ServerUser User, SyncActionKind Kind, stri
     /// </summary>
     public DriftDecision? DriftDecision { get; init; }
 
+    /// <summary>
+    /// Gets the error of a data-file save that failed for the user, or <c>null</c>. With <see cref="Wrote"/>, the policy was
+    /// written but what the sync records about it (the ledger's last write, a dropped release) wasn't saved, and the next run
+    /// records it; on a <see cref="SyncActionKind.Skip"/> (<see cref="SyncReasons.WriteFailed"/>), nothing was written.
+    /// </summary>
+    public string? DataFileError { get; init; }
+
     /// <summary>Gets a value indicating whether the action changed the user's native access.</summary>
     public bool Wrote => Outcome == PolicyWriteOutcome.Written;
 }

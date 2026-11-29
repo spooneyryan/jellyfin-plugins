@@ -603,7 +603,7 @@ internal sealed class MissingClipSweep
     private void Log(MissingClipSweepResult result)
     {
         _logger.LogInformation(
-            "Missing clip files: {Checked} clips checked, {Present} with their file, {Missing} missing from their clip folder ({Marked} newly, {Cleared} back); {InProgress} being made, {FolderUnavailable} in clip folders left out, {Unreadable} unreadable and {Refused} outside the clip folders left as they are; {Archived} deleted bookmarks' clips missing for {Days} days or more moved to the archive, {Forgotten} bookmarks' clip entries cleared; {Markers} clip folders given their marker file",
+            "Missing clip files: {Checked} clips checked, {Present} with their file, {Missing} missing from their clip folder ({Marked} newly, {Cleared} back); {InProgress} being made, {FolderUnavailable} in clip folders left out, {Unreadable} unreadable and {Refused} outside the clip folders left as they are; {Archived} deleted bookmarks' clips missing for {Days} days or more moved to the archive, {Forgotten} bookmarks' clip entries cleared; {Markers} clip folders given their marker file, in {Elapsed} ms",
             result.Checked,
             result.Present,
             result.Missing,
@@ -616,7 +616,8 @@ internal sealed class MissingClipSweep
             result.Archived,
             result.RetentionDays,
             result.ClipsForgotten,
-            result.MarkersWritten);
+            result.MarkersWritten,
+            result.Milliseconds);
         if (result.UnavailableFolders.Count > 0)
         {
             var reasons = result.UnavailableFolders.Values.GroupBy(f => f.Reason, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);

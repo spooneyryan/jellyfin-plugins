@@ -28,17 +28,18 @@ namespace Jellyfin.Plugin.UserRatings;
 /// it only adds descriptors; every service is built when first used.
 /// </summary>
 /// <remarks>
-/// Development build 0.3.3 registers the kit, the web client's script and its <c>index.html</c> tag, Diagnostics,
-/// the SQLite store: <c>data/userratings/userratings.db</c> through the kit's <c>SqliteDatabase</c> (opened by its
-/// hosted service after the startup gate, released at shutdown), the daily maintenance with its integrity check and
-/// snapshot, and <see cref="IRatingsStore"/>; and the services: the settings reader, the kit's <c>LibraryAccess</c>
-/// and <c>FreshUserData</c>, <see cref="ItemAccess"/>, <see cref="PlayedCheck"/>, <see cref="SummaryCache"/>,
-/// <see cref="CopySiblings"/> and <see cref="RatingsService"/>; and the member endpoints' <see cref="IUserRatingsApi"/>;
-/// and the library lifecycle: the kit's library changes, verify sweep and detached records with
-/// <see cref="RatingsLibraryConsumer"/> as their consumer and owner, and the admin endpoints' <see cref="IUserRatingsAdminApi"/>.
-/// Later builds add the archive (the kit's Archive and Reattach steps), the maintenance's MergedVersions step and the users: the
-/// kit's users services with <see cref="RatingsUserDataOwner"/> as their owner. Moderation and the Top Rated page come
-/// later. No registration names a Microsoft.Data.Sqlite type (kit README "SQLite", Isolation).
+/// It registers the kit, the web client's script and its <c>index.html</c> tag, Diagnostics, the SQLite store
+/// (<c>data/userratings/userratings.db</c> through the kit's <c>SqliteDatabase</c>, opened by its hosted service after
+/// the startup gate and released at shutdown, with the daily maintenance's integrity check, snapshot and checkpoint)
+/// and <see cref="IRatingsStore"/>; the services (the settings reader, the kit's <c>LibraryAccess</c> and
+/// <c>FreshUserData</c>, <see cref="ItemAccess"/>, <see cref="PlayedCheck"/>, <see cref="SummaryCache"/>,
+/// <see cref="CopySiblings"/>, <see cref="RatingsService"/>) and the member endpoints' <see cref="IUserRatingsApi"/>;
+/// the library lifecycle (the kit's library changes, verify sweep, detached records and archive, with
+/// <see cref="RatingsLibraryConsumer"/> as their consumer and owner); the Data tab's jobs, the settings and
+/// moderation services behind <see cref="IUserRatingsAdminApi"/>; and the users (the kit's users services with
+/// <see cref="RatingsUserDataOwner"/> as their owner). No registration names a Microsoft.Data.Sqlite type (kit README
+/// "SQLite", Isolation). A plugin class built here logs under its own type name
+/// (<c>services.PluginLogger&lt;T&gt;()</c>).
 /// </remarks>
 public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
@@ -48,19 +49,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     /// <summary>The Diagnostics entry of the ratings lifecycle.</summary>
     internal const string LifecycleSource = "Lifecycle";
 
-    /// <summary>The users' logger component: <c>Jellyfin.Plugin.UserRatings.Users</c>.</summary>
-    internal const string UsersComponent = "Users";
-
-    /// <summary>The moderation's logger component: <c>Jellyfin.Plugin.UserRatings.Moderation</c>.</summary>
-    internal const string ModerationComponent = "Moderation";
-
-    /// <summary>The log component of the Settings tab's saves.</summary>
-    internal const string SettingsComponent = "Settings";
-
-    /// <summary>The Data tab's log component: the jobs, the export, the import, Restore, Relink and Purge.</summary>
-    internal const string DataComponent = "Data";
-
-    /// <summary>The daily maintenance's gate: the data jobs' runner (since the 0.3.19 verification).</summary>
+    /// <summary>The daily maintenance's gate: the data jobs' runner.</summary>
     internal const string MaintenanceGate = "DataJobs";
 
     /// <inheritdoc />
@@ -111,7 +100,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         // after the commit, with no copy; one that fails waits for the daily ArchivePurges step below.
         serviceCollection.AddSingleton(static services => new ArchivedLinePurges(
             services.GetRequiredService<IRatingsStore>(),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), LifecycleSource),
+            services.PluginLogger<ArchivedLinePurges>(),
             () => services.GetRequiredService<RatingsLibraryConsumer>().Archive));
         serviceCollection.AddSingleton(static services => new RatingsService(
             services.GetRequiredService<IRatingsStore>(),
@@ -122,7 +111,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<RatingsSettingsReader>(),
             services.GetRequiredService<IUserManager>(),
             services.GetRequiredService<ILibraryManager>(),
-            UserRatingsKit.Options.Clock(services),
+            services.KitClock(),
             services.GetService<ILogger<RatingsService>>(),
             services.GetRequiredService<ArchivedLinePurges>()));
 
@@ -157,8 +146,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             () => services.GetRequiredService<AttachedRecordVerifier>(),
             () => services.GetRequiredService<DetachedRecords>(),
             services.GetService<IActivityManager>(),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), LifecycleSource),
-            UserRatingsKit.Options.Clock(services),
+            services.PluginLogger<RatingsLibraryConsumer>(),
+            services.KitClock(),
             () => services.GetRequiredService<RatingsSettingsReader>().Read().DetachedRetentionDays));
         serviceCollection.AddHostedService(static services => services.GetRequiredService<RatingsLibraryConsumer>());
         serviceCollection.AddKitRecordOwner<RatingsLibraryConsumer>();
@@ -171,14 +160,15 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             () => services.GetRequiredService<RatingsModeration>(),
             () => services.GetRequiredService<RatingsSettingsService>(),
             () => services.GetRequiredService<RatingsData>(),
-            id => services.GetRequiredService<RatingsData>().HasAllLibraries(id)));
+            id => services.GetRequiredService<RatingsData>().HasAllLibraries(id),
+            services.PluginLogger<UserRatingsAdminApi>()));
 
         // The Data tab: one data job at a time (the export and the envelope import, a dry run
         // first, its PlanToken, the import snapshot), the snapshots and Restore with the archive's copy, the detached list
         // with Relink and Purge. The runner stops with the server (a running job is cancelled; its write is one transaction).
         serviceCollection.AddSingleton(static services => new AdminJobRunner(
-            UserRatingsKit.Options.Clock(services),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), DataComponent)));
+            services.KitClock(),
+            services.PluginLogger<AdminJobRunner>()));
         serviceCollection.AddSingleton(static services => new RatingsEnvelope(
             services.GetRequiredService<IRatingsStore>(),
             services.GetRequiredService<ILibraryManager>(),
@@ -190,8 +180,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             () => services.GetRequiredService<UserReconciler>().DeletedUserIds,
             services.GetRequiredService<ArchivedLinePurges>(),
             services.GetService<IServerApplicationHost>()?.SystemId,
-            UserRatingsKit.Options.Clock(services),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), DataComponent)));
+            services.KitClock(),
+            services.PluginLogger<RatingsEnvelope>()));
         serviceCollection.AddSingleton(static services => new JellyfinEnhancedImport(
             services.GetRequiredService<IRatingsStore>(),
             services.GetRequiredService<ILibraryManager>(),
@@ -200,8 +190,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             () => services.GetRequiredService<DetachedRecords>(),
             () => services.GetRequiredService<RatingsLibraryConsumer>(),
             services.GetRequiredService<ArchivedLinePurges>(),
-            UserRatingsKit.Options.Clock(services),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), DataComponent)));
+            services.KitClock(),
+            services.PluginLogger<JellyfinEnhancedImport>()));
         serviceCollection.AddSingleton(static services => new RatingsData(
             services.GetRequiredService<IRatingsStore>(),
             services.GetRequiredService<RatingsEnvelope>(),
@@ -214,8 +204,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             () => services.GetRequiredService<AttachedRecordVerifier>(),
             services.GetRequiredService<ArchivedLinePurges>(),
             () => services.GetRequiredService<RatingsSettingsReader>().Read(),
-            UserRatingsKit.Options.Clock(services),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), DataComponent),
+            services.KitClock(),
+            services.PluginLogger<RatingsData>(),
             services.GetRequiredService<JellyfinEnhancedImport>(),
             services.GetRequiredService<ItemAccess>()));
 
@@ -224,7 +214,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         // maintenance's DataTemp step (at the end of this method).
         serviceCollection.AddHostedService(static services => new DataTempSweep(
             () => services.GetRequiredService<RatingsData>(),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), DataComponent)));
+            services.PluginLogger<DataTempSweep>()));
 
         // The Settings tab: every setting checked on the server, a version and a 409 against a lost save, the
         // dry run's consequences; saved through Plugin.UpdateConfiguration, read at each use.
@@ -232,8 +222,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<IPluginConfigurationProvider>(),
             services.GetRequiredService<IUserManager>(),
             services.GetRequiredService<IRatingsStore>(),
-            UserRatingsKit.Options.Clock(services),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), SettingsComponent)));
+            services.KitClock(),
+            services.PluginLogger<RatingsSettingsService>()));
 
         // Moderation: the Moderation list, Remove text only and Remove rating and review (a dry
         // run first, its token, a pre-operation snapshot, a moderation-log row, the archive's lines and a checkpoint), the log.
@@ -243,8 +233,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<IUserManager>(),
             services.GetRequiredService<ILibraryManager>(),
             services.GetRequiredService<ArchivedLinePurges>(),
-            UserRatingsKit.Options.Clock(services),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), ModerationComponent)));
+            services.KitClock(),
+            services.PluginLogger<RatingsModeration>()));
 
         // Versions merged while the server was off: the maintenance's own step, after the kit's, moves the
         // ratings on items that are now a merged version to the primary, as a batch's Updated step does.
@@ -260,8 +250,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddKitUsers();
         serviceCollection.AddSingleton(static services => new RatingsUserDataOwner(
             services.GetRequiredService<IRatingsStore>(),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), UsersComponent),
-            UserRatingsKit.Options.Clock(services),
+            services.PluginLogger<RatingsUserDataOwner>(),
+            services.KitClock(),
             () => services.GetRequiredService<RatingsLibraryConsumer>()));
         serviceCollection.AddKitUserDataOwner<RatingsUserDataOwner>();
 
@@ -282,8 +272,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton(static services => new ModerationLogRetention(
             services.GetRequiredService<IRatingsStore>(),
             () => services.GetRequiredService<RatingsSettingsReader>().Read().ModerationLogDays,
-            UserRatingsKit.Options.Clock(services),
-            UserRatingsKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), ModerationComponent)));
+            services.KitClock(),
+            services.PluginLogger<ModerationLogRetention>()));
         serviceCollection.AddKitMaintenanceStep(
             ModerationLogRetention.StepName,
             KitMaintenanceOrder.Plugin,
@@ -295,7 +285,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             KitMaintenanceOrder.Plugin,
             static (services, _) => Task.FromResult<IDictionary<string, object?>?>(services.GetRequiredService<RatingsData>().SweepTemp()));
 
-        // The maintenance holds the data jobs' runner (since the 0.3.19 verification): a restore or an import writes the
+        // The maintenance holds the data jobs' runner: a restore or an import writes the
         // database, then the archive, and the Archive step mustn't run between the two. It waits up to 10 minutes for one in
         // progress, then skips its run (Diagnostics Maintenance: LastRun.Skipped); while it runs, they are refused with 409.
         serviceCollection.AddKitMaintenanceGate(
@@ -319,14 +309,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             ["Users"] = counts.Users,
             ["Tombstones"] = counts.Tombstones,
             ["ModerationLog"] = counts.ModerationLog,
-            ["ImportLedger"] = counts.ImportLedger,
-            // The 0.3.21 sanity check: detached JE ratings whose TMDb id still ends in :sN or :sN:eM never attach; 0 expected.
-            ["DetachedJeWithKeySuffix"] = counts.DetachedJeWithKeySuffix
+            ["ImportLedger"] = counts.ImportLedger
         };
     }
 
-    // Held to 0 to 365 as the Settings tab holds it (since 0.3.18: a value saved through
-    // POST /Plugins/{id}/Configuration was taken above 365), a value out of range named in GET Admin/Settings' Problems.
+    // Held to 0 to 365 as the Settings tab holds it (a value saved through POST /Plugins/{id}/Configuration passes no
+    // check), a value out of range named in GET Admin/Settings' Problems.
     internal static int SnapshotsToKeep(IServiceProvider services)
         => services.GetRequiredService<RatingsSettingsReader>().Read().SnapshotsToKeep;
 }

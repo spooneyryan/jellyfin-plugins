@@ -15,15 +15,22 @@ using Jellyfin.Plugin.LibraryMaintenance.Move.Paths;
 using Jellyfin.Plugin.LibraryMaintenance.Move.Planning;
 using Jellyfin.Plugin.LibraryMaintenance.Move.Preflight;
 using MediaBrowser.Controller.Entities;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.LibraryMaintenance.Move;
 
 /// <summary>
-/// The planning side of Move (<c>MovePlanService</c>): an item's source, and a plan for one item and one
-/// destination (eligibility, unit planning, preflight), kept 15 minutes under an id with a hash of what it moves and where,
-/// so a job started from a plan that no longer matches the disk is refused as stale. Nothing here moves a file, and nothing
-/// here writes to the disk: the destination's write check is an access check.
+/// The planning side of Move: an item's source, and a plan for one item and one destination (eligibility, unit planning,
+/// preflight), with an id, a hash of what it moves and where, and an expiry. Nothing here moves a file, and nothing here
+/// writes to the disk: the destination's write check is an access check.
 /// </summary>
+/// <remarks>
+/// The plans are also kept for 15 minutes (<see cref="MaxPlans"/> at most) for the move job, which would take one by id
+/// and refuse it as stale when its hash no longer matches the disk. That store is not reached yet: the job isn't built,
+/// so <see cref="FindPlan"/> has no caller outside the tests and the dialog uses only the expiry, for its own "out of
+/// date" note.
+/// </remarks>
 internal sealed class MovePlanService
 {
     /// <summary>The most plans kept at once; the oldest goes first.</summary>
@@ -41,6 +48,9 @@ internal sealed class MovePlanService
         "Jellyfin Enhanced hidden-content entries (not verified)",
     ];
 
+    /// <summary>The 503's sentence when a folder of the item or its destination can't be read.</summary>
+    internal const string UnreadableFolders = "The server couldn't read the folders this move needs; the server's log has the details.";
+
     private readonly MoveEligibility _eligibility;
     private readonly LibraryLocationCatalog _catalog;
     private readonly DestinationResolver _resolver;
@@ -51,6 +61,7 @@ internal sealed class MovePlanService
     private readonly IVolumeInfoProvider _volumes;
     private readonly MoveFeature _feature;
     private readonly TimeProvider _time;
+    private readonly ILogger<MovePlanService> _logger;
     private readonly ConcurrentDictionary<string, StoredPlan> _plans = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -66,6 +77,7 @@ internal sealed class MovePlanService
     /// <param name="volumes">The volumes.</param>
     /// <param name="feature">The settings.</param>
     /// <param name="time">The clock; the system's by default.</param>
+    /// <param name="logger">The logger (this class's own); none in tests.</param>
     public MovePlanService(
         MoveEligibility eligibility,
         LibraryLocationCatalog catalog,
@@ -76,7 +88,8 @@ internal sealed class MovePlanService
         MovePreservedSummary preserved,
         IVolumeInfoProvider volumes,
         MoveFeature feature,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        ILogger<MovePlanService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(eligibility);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -97,6 +110,7 @@ internal sealed class MovePlanService
         _volumes = volumes;
         _feature = feature;
         _time = time ?? TimeProvider.System;
+        _logger = logger ?? NullLogger<MovePlanService>.Instance;
     }
 
     /// <summary>
@@ -176,7 +190,7 @@ internal sealed class MovePlanService
         var source = RequireEligible(itemId, user);
         var item = source.Item!;
         var library = source.Library!;
-        var unit = PlanInPlace(source);
+        var unit = ReadingDisk(itemId, () => PlanInPlace(source));
 
         // Eligibility refuses an item reached through a link; the planner walked again, and a link found since is
         // refused here too: what is below it was never listed.
@@ -234,7 +248,7 @@ internal sealed class MovePlanService
         var ids = request?.ItemIds ?? [];
         if (ids.Count != 1)
         {
-            throw PluginException.Invalid("Give exactly one item id; Move plans one item at a time in this version.");
+            throw PluginException.Invalid("Give exactly one item id; Move plans one item at a time.");
         }
 
         var destination = request!.Destination ?? throw PluginException.Invalid("Give the destination.");
@@ -249,22 +263,76 @@ internal sealed class MovePlanService
         }
 
         var resolved = _resolver.Resolve(library, destination.LocationIndex, destination.RelativePath, destination.NewFolderName);
-        var unit = _planner.Plan(new UnitPlanRequest(source.Item!, source.Library!, source.LocationIndex, resolved, destination.Wrap, destination.WrapFolderName, _feature.Settings));
+        var started = _time.GetTimestamp();
+        var unit = ReadingDisk(ids[0], () => _planner.Plan(new UnitPlanRequest(source.Item!, source.Library!, source.LocationIndex, resolved, destination.Wrap, destination.WrapFolderName, _feature.Settings)));
         var planId = Guid.NewGuid().ToString("N");
         await _preflight.CheckAsync(unit, DestinationWriteCheck.Access, planId, null, cancellationToken).ConfigureAwait(false);
 
         var plan = new StoredPlan(planId, Hash(unit), _time.GetUtcNow().UtcDateTime + Lifetime, user?.Id, unit);
         Keep(plan);
+
+        // Debug, not Information: the dialog plans on every change. No paths.
+        _logger.LogDebug(
+            "Planned a move of item {ItemId} by {UserId}: {Method}, {Files} files, {Bytes} bytes, {Blockers} blockers ({BlockerCodes}), {Warnings} warnings, in {Milliseconds} ms (plan {PlanId})",
+            ids[0],
+            user?.Id.ToString("N", CultureInfo.InvariantCulture) ?? "an API key",
+            unit.Method,
+            unit.FileCount,
+            unit.TotalBytes,
+            unit.Blockers.Count,
+            string.Join(", ", unit.Blockers.Select(b => b.Code).Distinct(StringComparer.Ordinal)),
+            unit.Warnings.Count,
+            (long)_time.GetElapsedTime(started).TotalMilliseconds,
+            planId);
         return Dto(plan);
     }
 
     /// <summary>
-    /// Gets a kept plan that hasn't expired.
+    /// Gets a kept plan that hasn't expired. Not reached yet: the move job will call it.
     /// </summary>
     /// <param name="planId">The plan id.</param>
     /// <returns>The plan, or null.</returns>
     public StoredPlan? FindPlan(string? planId)
         => planId is not null && _plans.TryGetValue(planId, out var plan) && plan.ExpiresUtc > _time.GetUtcNow().UtcDateTime ? plan : null;
+
+    /// <summary>
+    /// Gets whether an exception from planning is a failure to read the media folders (a drive that went away, a path too
+    /// long, access denied), not a part of the plugin or of .NET that failed to load: an assembly the runtime couldn't
+    /// find or load is reported as a <see cref="FileNotFoundException"/> or <see cref="FileLoadException"/> naming the
+    /// assembly, and stays a server error.
+    /// </summary>
+    /// <param name="e">The exception.</param>
+    /// <returns>Whether it is a folder read failure.</returns>
+    internal static bool IsFolderReadFailure(Exception e) => e switch
+    {
+        UnauthorizedAccessException => true,
+        FileLoadException => false,
+        FileNotFoundException missing => !NamesAnAssembly(missing.FileName),
+        IOException => true,
+        _ => false
+    };
+
+    // An assembly's display name ("Name, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null") or file.
+    private static bool NamesAnAssembly(string? fileName)
+        => fileName is not null
+            && (fileName.Contains(", Version=", StringComparison.Ordinal)
+                || fileName.Contains(", PublicKeyToken=", StringComparison.Ordinal)
+                || fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
+
+    // The planner lists folders with IgnoreInaccessible, which covers access denied but not a drive that went away or a
+    // path too long: those become a 503 with a fixed sentence instead of Jellyfin's generic 500, and a Warning here.
+    private T ReadingDisk<T>(Guid itemId, Func<T> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception e) when (IsFolderReadFailure(e))
+        {
+            _logger.LogWarning(e, "Move couldn't read the folders of item {ItemId}", itemId);
+            throw PluginException.Unavailable(UnreadableFolders);
+        }
+    }
 
     private static PluginException DestinationInvalid(string message) => new(PluginErrorKind.Invalid, message) { Code = MoveErrorCodes.DestinationInvalid };
 

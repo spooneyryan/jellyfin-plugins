@@ -221,7 +221,7 @@ internal sealed class JeImportFixture : IDisposable
         _disposables.Add(services);
         Reader = new JellyfinEnhancedReader(paths.Object, null, services, Logger, Clock) { PluginPagesLister = static _ => PluginPagesState.NotInstalled };
         var journal = new MoveJournalReader(JournalFile, Logger);
-        Importer = new JellyfinEnhancedBookmarkImporter(Store, Reader, Library.Object, Users.Object, new IdentityResolver(Library.Object, journal, Clock), journal, SnapshotsFolder, Logger, Clock);
+        Importer = new JellyfinEnhancedBookmarkImporter(Store, Reader, Library.Object, Users.Object, new IdentityResolver(Library.Object, journal, Clock), journal, Logger, Clock);
     }
 
     public void Dispose()

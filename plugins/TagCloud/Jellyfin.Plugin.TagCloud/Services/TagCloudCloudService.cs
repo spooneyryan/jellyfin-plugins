@@ -7,17 +7,25 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Kit.Api;
+using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.TagCloud.Api.Models;
 using Jellyfin.Plugin.TagCloud.Clouds;
 using Jellyfin.Plugin.TagCloud.Configuration;
 using Jellyfin.Plugin.TagCloud.Index;
 using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.TagCloud.Services;
 
 /// <summary>
 /// Saved clouds over <see cref="SavedCloudOwner"/>'s store.
 /// </summary>
+/// <remarks>
+/// While the store can't be read (damaged, or a migration that failed) it serves an empty stand-in; listing or opening a
+/// cloud then answers the store's 503 rather than an empty list, so nobody takes their clouds for deleted. A store written
+/// by a newer version of the plugin is read-only but shows its clouds.
+/// </remarks>
 internal sealed class TagCloudCloudService : ITagCloudClouds
 {
     /// <summary>The longest name, in characters.</summary>
@@ -36,6 +44,7 @@ internal sealed class TagCloudCloudService : ITagCloudClouds
     private readonly IUserManager _users;
     private readonly IPluginConfigurationProvider _configuration;
     private readonly TimeProvider _time;
+    private readonly ILogger _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TagCloudCloudService"/> class.
@@ -44,12 +53,14 @@ internal sealed class TagCloudCloudService : ITagCloudClouds
     /// <param name="users">The user manager, for owners' names.</param>
     /// <param name="configuration">The settings (sharing).</param>
     /// <param name="time">The clock.</param>
-    public TagCloudCloudService(SavedCloudOwner owner, IUserManager users, IPluginConfigurationProvider configuration, TimeProvider? time = null)
+    /// <param name="logger">The logger.</param>
+    public TagCloudCloudService(SavedCloudOwner owner, IUserManager users, IPluginConfigurationProvider configuration, TimeProvider? time = null, ILogger? logger = null)
     {
         _owner = owner;
         _users = users;
         _configuration = configuration;
         _time = time ?? TimeProvider.System;
+        _logger = logger ?? NullLogger.Instance;
     }
 
     /// <inheritdoc />
@@ -57,7 +68,7 @@ internal sealed class TagCloudCloudService : ITagCloudClouds
     {
         ArgumentNullException.ThrowIfNull(user);
         TagCloudPageGate.Ensure(_configuration.GetConfiguration());
-        var clouds = _owner.Store.Current.Clouds;
+        var clouds = Readable().Clouds;
         var sharing = _configuration.GetConfiguration().AllowSharedClouds;
         var mine = clouds.Where(c => IsMine(c, user));
         var others = sharing
@@ -98,7 +109,8 @@ internal sealed class TagCloudCloudService : ITagCloudClouds
                 return SavedCloudOwner.WithClouds(document, [.. document.Clouds, created]) with { KnownUsers = document.KnownUsers.With(user) };
             },
             cancellationToken).ConfigureAwait(false);
-        return ToDto(created!, user);
+        _logger.LogDebug("User {UserId} saved the cloud {CloudId} (shared: {Shared})", user.Id, created!.Id, created.Shared);
+        return ToDto(created, user);
     }
 
     /// <inheritdoc />
@@ -132,11 +144,13 @@ internal sealed class TagCloudCloudService : ITagCloudClouds
                 // on is refused.
                 ThrowIfSharingOff(saved.Shared, wasShared: current.Shared);
                 ThrowIfNameTaken(document.Clouds.Where(c => IsMine(c, user)), saved.Name, except: id);
-                updated = saved with { Id = current.Id, OwnerId = current.OwnerId, CreatedUtc = current.CreatedUtc, UpdatedUtc = _time.GetUtcNow().UtcDateTime, Extra = current.Extra };
+                // What a newer version wrote, in the cloud and in its look, stays.
+                updated = saved with { Id = current.Id, OwnerId = current.OwnerId, CreatedUtc = current.CreatedUtc, UpdatedUtc = _time.GetUtcNow().UtcDateTime, Extra = current.Extra, Look = saved.Look with { Extra = current.Look.Extra } };
                 return SavedCloudOwner.WithClouds(document, document.Clouds.Select(c => c.Id == id ? updated : c)) with { KnownUsers = document.KnownUsers.With(user) };
             },
             cancellationToken).ConfigureAwait(false);
-        return ToDto(updated!, user);
+        _logger.LogDebug("User {UserId} saved the cloud {CloudId} again (shared: {Shared})", user.Id, id, updated!.Shared);
+        return ToDto(updated, user);
     }
 
     /// <inheritdoc />
@@ -170,7 +184,8 @@ internal sealed class TagCloudCloudService : ITagCloudClouds
                 return SavedCloudOwner.WithClouds(document, [.. document.Clouds, copy]) with { KnownUsers = document.KnownUsers.With(user) };
             },
             cancellationToken).ConfigureAwait(false);
-        return ToDto(copy!, user);
+        _logger.LogDebug("User {UserId} duplicated the cloud {SourceId} as {CloudId}", user.Id, id, copy!.Id);
+        return ToDto(copy, user);
     }
 
     /// <inheritdoc />
@@ -179,6 +194,7 @@ internal sealed class TagCloudCloudService : ITagCloudClouds
         ArgumentNullException.ThrowIfNull(user);
         TagCloudPageGate.Ensure(_configuration.GetConfiguration());
         _owner.Store.ThrowIfReadOnly();
+        SavedCloudRecord? deleted = null;
         await _owner.Store.UpdateAsync(
             document =>
             {
@@ -193,9 +209,18 @@ internal sealed class TagCloudCloudService : ITagCloudClouds
                     throw PluginException.Forbidden("Only its owner or an administrator can delete this cloud.");
                 }
 
+                deleted = current;
                 return SavedCloudOwner.WithClouds(document, document.Clouds.Where(c => c.Id != id));
             },
             cancellationToken).ConfigureAwait(false);
+        if (deleted is not null && !IsMine(deleted, user))
+        {
+            _logger.LogInformation("Admin {UserId} deleted the shared cloud {CloudId} of user {OwnerId}", user.Id, id, deleted.OwnerId);
+        }
+        else
+        {
+            _logger.LogDebug("User {UserId} deleted the cloud {CloudId}", user.Id, id);
+        }
     }
 
     /// <summary>
@@ -266,8 +291,20 @@ internal sealed class TagCloudCloudService : ITagCloudClouds
     private bool CanOpen(SavedCloudRecord cloud, User user)
         => IsMine(cloud, user) || (cloud.Shared && _configuration.GetConfiguration().AllowSharedClouds);
 
+    // The clouds, or the store's 503 while what it serves is an empty stand-in for clouds it couldn't read.
+    private SavedCloudDocument Readable()
+    {
+        var store = _owner.Store;
+        if (store.IsReadOnly && store.Status != StoreStatus.ReadOnlyNewerVersion)
+        {
+            store.ThrowIfReadOnly();
+        }
+
+        return store.Current;
+    }
+
     private SavedCloudRecord Visible(User user, Guid id)
-        => _owner.Store.Current.Clouds.FirstOrDefault(c => c.Id == id && CanOpen(c, user))
+        => Readable().Clouds.FirstOrDefault(c => c.Id == id && CanOpen(c, user))
             ?? throw PluginException.NotFound("That saved cloud isn't there any more.");
 
     private SavedCloudRecord Validate(TagCloudSaveRequest? request)

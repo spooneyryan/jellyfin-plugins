@@ -501,7 +501,7 @@ internal sealed class MoveJournal
         return true;
     }
 
-    // A blank value (empty or white space) reads as absent: a blank NewPath must never reach FindByPath, which on 10.11.5
+    // A blank value (empty or white space) reads as absent: a blank NewPath must never reach FindByPath, which
     // puts no path filter on its query for one and answers with the newest item of the whole library.
     private static string? GetString(JsonElement element, string name)
         => element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String && property.GetString() is { } text

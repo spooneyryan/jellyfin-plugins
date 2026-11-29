@@ -10,10 +10,10 @@ namespace Jellyfin.Plugin.UserRatings.Configuration;
 /// <c>data/userratings/userratings.db</c>.
 /// </summary>
 /// <remarks>
-/// The development builds 0.3.x store every setting and reads only the web client's two; the Settings tab renders
-/// all of them, and each takes effect with the build that brings its feature. Settings whose values are names
-/// (<see cref="WhoCanRate"/>, <see cref="ShowDetailButton"/> and the like) are strings, so a value a newer build wrote never
-/// stops the file from loading; each task reads them with its default for anything it doesn't know.
+/// Every setting is read where it is used (<see cref="RatingsSettings"/>), so a save takes effect without a restart.
+/// Settings whose values are names (<see cref="WhoCanRate"/>, <see cref="ShowDetailButton"/> and the like) are strings, so
+/// a value a newer build wrote never stops the file from loading; each reader uses its default for anything it doesn't
+/// know. A few settings are reserved for features that aren't built (the Reserved section below).
 /// </remarks>
 public class PluginConfiguration : BasePluginConfiguration
 {
@@ -32,20 +32,20 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool ReportWebAnchorProblems { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether the Top Rated page (1.1) is registered with the Plugin Pages plugin at
-    /// startup, in the <c>Auto</c> and <c>PluginPagesOnly</c> page host modes. Changes apply after a restart.
+    /// Gets or sets a value indicating whether a Top Rated page would be registered with the Plugin Pages plugin.
+    /// Reserved: kept so settings files that carry it keep loading and saving; nothing uses it yet.
     /// </summary>
     public bool RegisterPluginPages { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets where the Top Rated page (1.1) lives: <c>FallbackOnly</c> (the default),
-    /// <c>Auto</c> or <c>PluginPagesOnly</c>.
+    /// Gets or sets where a Top Rated page would live: <c>FallbackOnly</c> (the default), <c>Auto</c> or
+    /// <c>PluginPagesOnly</c>. Reserved: kept so settings files that carry it keep loading and saving; nothing uses it yet.
     /// </summary>
     public string PageHostMode { get; set; } = "FallbackOnly";
 
     /// <summary>
-    /// Gets or sets a value indicating whether the plugin's pages are linked from the "Library tools" section of the
-    /// drawer.
+    /// Gets or sets a value indicating whether the plugin's pages would be linked from the drawer's "Library tools"
+    /// section. Reserved: kept so settings files that carry it keep loading and saving; nothing uses it yet.
     /// </summary>
     public bool ShowFallbackNav { get; set; } = true;
 
@@ -172,40 +172,41 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public int ReviewsPageSize { get; set; } = 20;
 
-    // ---- Posters (1.1)
+    // ---- Reserved: poster badges, a Top Rated page and a copy into Jellyfin's own rating aren't built. These settings
+    // stay so settings files and API callers that carry them keep working; the API reads, checks and saves them, the
+    // Settings tab doesn't show them, and nothing else uses them (SettingField.Reserved).
 
     /// <summary>
-    /// Gets or sets a value indicating whether poster cards show a rating badge (off by default).
+    /// Gets or sets a value indicating whether poster cards would show a rating badge (off by default). Reserved: not
+    /// used yet.
     /// </summary>
     public bool ShowOnPosters { get; set; }
 
     /// <summary>
-    /// Gets or sets what a poster badge shows: <c>Average</c> (the default), <c>Mine</c> or <c>Both</c>.
+    /// Gets or sets what a poster badge would show: <c>Average</c> (the default), <c>Mine</c> or <c>Both</c>.
+    /// Reserved: not used yet.
     /// </summary>
     public string PosterBadgeContent { get; set; } = "Average";
 
     /// <summary>
-    /// Gets or sets the poster badge's corner, in logical terms: <c>top-start</c> (the default),
-    /// <c>top-end</c>, <c>bottom-start</c> or <c>bottom-end</c>.
+    /// Gets or sets a poster badge's corner, in logical terms: <c>top-start</c> (the default), <c>top-end</c>,
+    /// <c>bottom-start</c> or <c>bottom-end</c>. Reserved: not used yet.
     /// </summary>
     public string PosterBadgePosition { get; set; } = "top-start";
 
-    // ---- Pages and integration (1.1)
-
     /// <summary>
-    /// Gets or sets a value indicating whether the Top Rated page is on. Its registration changes need a restart.
+    /// Gets or sets a value indicating whether a Top Rated page would be on. Reserved: not used yet.
     /// </summary>
     public bool EnableTopRatedPage { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether a member's own rating is written into Jellyfin's native user rating too
-    /// (off; it can't be turned on yet).
+    /// Gets or sets a value indicating whether a member's own rating would be written into Jellyfin's own user rating
+    /// too. Reserved: not used yet, and the Settings API refuses to turn it on.
     /// </summary>
     public bool MirrorToUserData { get; set; }
 
-    // ---- Moderation. ModerationSnapshotDays (30) went in 0.3.16: the log
-    // never keeps a removed review's text (TextSnapshot stays empty), so there was nothing for it to expire. A file that
-    // still has it loads, the value ignored (XmlSerializer skips an element it doesn't know), and the next save drops it.
+    // ---- Moderation. A file that still has the unused key ModerationSnapshotDays loads (XmlSerializer skips an element
+    // it doesn't know), and the next save drops it.
 
     /// <summary>
     /// Gets or sets the days moderation log rows are kept, 0 to 3650: the daily maintenance deletes the

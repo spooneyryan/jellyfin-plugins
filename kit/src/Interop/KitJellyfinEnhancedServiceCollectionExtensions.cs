@@ -33,13 +33,12 @@ internal static class KitJellyfinEnhancedServiceCollectionExtensions
 
         services.TryAddSingleton(provider =>
         {
-            var options = provider.GetRequiredService<KitOptions>();
             return new JellyfinEnhancedReader(
                 provider.GetRequiredService<IApplicationPaths>(),
                 provider.GetService<IPluginManager>(),
                 provider,
-                options.CreateLogger(provider.GetRequiredService<ILoggerFactory>(), "JellyfinEnhanced"),
-                options.Clock(provider));
+                provider.KitLogger(KitLogComponents.JellyfinEnhanced),
+                provider.KitClock());
         });
         services.TryAddSingleton<ShortcutPolicy>();
         if (!services.Any(d => d.ServiceType == typeof(JellyfinEnhancedDiagnostics)))

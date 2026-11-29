@@ -19,7 +19,7 @@ namespace Jellyfin.Plugin.AccessRoles.Rules;
 /// <remarks>
 /// No route string of a Jellyfin.Api action is written here: the manifest is the mapping. Each rule has an owner
 /// (<see cref="Owner"/>): the settings rules, the library sync's hooks, and the admin surfaces, the server-wide
-/// rules and the hardening are applied, and the <c>Strict</c> rules are classified and passed through. Since 0.9.7 an action outside the
+/// rules and the hardening are applied, and the <c>Strict</c> rules are classified and passed through. An action outside the
 /// manifest that binds <c>parentId</c>, <c>seriesId</c> or <c>seasonId</c> gets the generic backstop at run time (any
 /// other action, Jellyfin's or a plugin's).
 /// </remarks>
@@ -153,8 +153,8 @@ internal sealed partial class ActionRuleTable
 
     /// <summary>
     /// Gets whether an action is one of Jellyfin Enhanced's settings saves the <c>EnhancedPanel</c> lock covers: a write
-    /// (<see cref="IsJellyfinEnhancedWrite"/>: any method but <c>GET</c>, <c>HEAD</c> and <c>OPTIONS</c>,
-    /// since 0.9.6) of JE whose route, after the controller's prefix, starts with <c>user-settings/{userId}/</c>, except the
+    /// (<see cref="IsJellyfinEnhancedWrite"/>: any method but <c>GET</c>, <c>HEAD</c> and <c>OPTIONS</c>)
+    /// of JE whose route, after the controller's prefix, starts with <c>user-settings/{userId}/</c>, except the
     /// bookmark routes, or is one of <see cref="JellyfinEnhancedLockedRoutes"/>.
     /// </summary>
     /// <param name="descriptor">The action.</param>

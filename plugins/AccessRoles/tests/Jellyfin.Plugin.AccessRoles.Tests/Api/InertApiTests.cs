@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Http;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.AccessRoles.Api;
 using Jellyfin.Plugin.AccessRoles.Hosting;
 using Jellyfin.Plugin.AccessRoles.Storage;
 using Jellyfin.Plugin.AccessRoles.Tests.TestSupport;
@@ -58,6 +59,39 @@ public sealed class InertApiTests
 
         api.VerifyNoUserWritten();
         Assert.False(File.Exists(Path.Combine(api.DataPath, "accessroles", "accessroles.json")), "Nothing creates the data file.");
+    }
+
+    // Anyone but an administrator or an API key (the anonymous ClientScript, a user's Me) gets the 503 without the stop's
+    // details: no server paths, no word that enforcement is off.
+    [Theory]
+    [InlineData(null, "/AccessRoles/ClientScript")]
+    [InlineData("user", "/AccessRoles/Me")]
+    [InlineData("user", "/AccessRoles/ClientScript")]
+    public async Task WhenTheStopIsInEffect_ANonAdminCaller_GetsA503WithoutItsDetails(string? caller, string path)
+    {
+        await using var api = await AccessRolesApi.StartAsync(a => WriteStop(a, safeMode: true, disabled: true));
+
+        using var response = await api.SendAsync(HttpMethod.Get, path, caller: caller);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(503, (int)response.StatusCode);
+        Assert.Contains(AccessRolesInertGateAttribute.StoppedMessage, body, StringComparison.Ordinal);
+        Assert.DoesNotContain("inert", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(api.DataPath.Replace("\\", "\\\\", StringComparison.Ordinal), body, StringComparison.Ordinal);
+        Assert.DoesNotContain("SAFE-MODE", body, StringComparison.Ordinal);
+    }
+
+    // An API key carries the details as an administrator does: the admin page's calls made with one show the stop too.
+    [Fact]
+    public async Task WhenTheStopIsInEffect_AnApiKey_GetsTheStopsDetails()
+    {
+        await using var api = await AccessRolesApi.StartAsync(a => WriteStop(a, safeMode: true, disabled: false));
+
+        var (status, problem) = await api.JsonAsync(HttpMethod.Get, "/AccessRoles/Admin/Diagnostics", caller: "apikey");
+
+        Assert.Equal(503, status);
+        Assert.True((bool)problem!["inert"]!["SafeMode"]!);
+        Assert.StartsWith("Access Roles is inert", (string?)problem["detail"], StringComparison.Ordinal);
     }
 
     // The negative control: the same harness without the stop (EnforcementEnabled true, an unreadable configuration file)

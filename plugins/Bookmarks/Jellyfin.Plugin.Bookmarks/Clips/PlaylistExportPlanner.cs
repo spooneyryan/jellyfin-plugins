@@ -16,7 +16,7 @@ using MediaBrowser.Model.MediaInfo;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// Works out a playlist export (since 1.5.0 / 2.3.0): which of a playlist's entries are joined, in playlist order, and why
+/// Works out a playlist export: which of a playlist's entries are joined, in playlist order, and why
 /// the others are left out; the joined file's format, size and time; its folder and name.
 /// </summary>
 /// <remarks>
@@ -106,7 +106,7 @@ internal sealed class PlaylistExportPlanner
         var duration = TimeSpan.FromTicks(items.Sum(i => i.Duration.Ticks));
 
         var outputFolder = configuration.OrganizeClipsByUser
-            ? Path.Combine(root, ClipFileNaming.BuildFolderName(user.Username, user.Id.ToString("N", CultureInfo.InvariantCulture)))
+            ? ClipFileNaming.UserFolder(root, user.Username, user.Id.ToString("N", CultureInfo.InvariantCulture))
             : root;
         string outputPath;
         try
@@ -118,15 +118,13 @@ internal sealed class PlaylistExportPlanner
             throw new ClipExtractionException(ClipFileOps.FolderUnreachableClipMessage, ex) { FolderUnreachable = true };
         }
 
-        string? problem = null;
-        if (items.Count == 0)
-        {
-            problem = NoVideosMessage;
-        }
-        else if (items.Count > MaxItems)
-        {
-            problem = string.Format(CultureInfo.InvariantCulture, "An export joins at most {0} videos; this playlist has {1}. Split it into smaller playlists.", MaxItems, items.Count);
-        }
+        // What this server's ffmpeg lacks comes first: nothing else about the playlist would help.
+        var ffmpegProblem = FfmpegRequirements.ExportProblem(_mediaEncoder);
+        var problem = ffmpegProblem ?? (items.Count == 0
+            ? NoVideosMessage
+            : items.Count > MaxItems
+                ? string.Format(CultureInfo.InvariantCulture, "An export joins at most {0} videos; this playlist has {1}. Split it into smaller playlists.", MaxItems, items.Count)
+                : null);
 
         return new PlaylistExportPlan
         {
@@ -145,7 +143,8 @@ internal sealed class PlaylistExportPlanner
             OutputFolder = outputFolder,
             OutputPath = outputPath,
             PosterPath = ChoosePoster(playlist.Id, items),
-            Problem = problem
+            Problem = problem,
+            FfmpegLacking = ffmpegProblem is not null
         };
     }
 

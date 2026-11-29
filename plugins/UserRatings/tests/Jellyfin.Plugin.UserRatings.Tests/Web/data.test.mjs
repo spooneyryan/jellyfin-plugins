@@ -294,7 +294,7 @@ test('an admin without every library: 403 AllLibrariesNeeded hides export, impor
         users: { DeletedUserPolicy: 'Delete', OrphanUsers: [], OrphanUsersHidden: 'AllLibrariesNeeded' }
     });
     assert.ok(t.q('.jfur-data-sections').classList.contains('hide'));
-    // 1.0.1 (found on a server in use): an administrator whose libraries were ticked one by one saw only why, not how.
+    // an administrator whose libraries were ticked one by one saw only why, not how.
     // The note names the fix: the stock Access tab's box (jellyfin-web 10.11.5's OptionEnableAccessToAllLibraries), Save,
     // a reload; and Access Roles, which writes that box for an account it manages. The page's own words, whatever the
     // server's detail says.
@@ -303,6 +303,45 @@ test('an admin without every library: 403 AllLibrariesNeeded hides export, impor
     assert.ok(t.q('.jfur-data-user-text') === null);
     assert.equal(calls(t.page, 'POST', /\/Users\//).length, 0);
     assert.equal(t.page.errors.length, 0);
+});
+
+test('an admin without every library: the detached list (empty for them, by the server) says why, whichever answer comes first; a full admin reads "No detached ratings."', { skip }, async () => {
+    const RESTRICTED = 'Detached ratings can be on any library\'s titles, so they are listed only for administrators with access to every library. To see them: Dashboard → Users → your account → Access, tick "Enable access to all libraries", then Save, then reload this tab. If an Access Roles role manages this account\'s libraries, the role must give all libraries.';
+    const forbidden = { snapshotsBody: { title: 'Forbidden', status: 403, detail: 'x', code: 'AllLibrariesNeeded' }, snapshotsStatus: 403, users: { DeletedUserPolicy: 'Delete', OrphanUsers: [], OrphanUsersHidden: 'AllLibrariesNeeded' }, detached: [] };
+    const mountDetachedToo = async (t) => {
+        const view = t.page.element('div', { id: 'UserRatingsDetachedListRoot' });
+        t.page.document.body.append(view);
+        t.module.mount(view, { page: null, tab: 'Detached' });
+        await t.page.advance(10);
+    };
+    const mountDataToo = async (t) => {
+        const view = t.page.element('div', { id: 'UserRatingsDataRoot' });
+        t.page.document.body.append(view);
+        t.module.mount(view, { page: null, tab: 'Data' });
+        await t.page.advance(10);
+    };
+
+    // The Data tab's 403 first, then the list.
+    const a = await open(forbidden);
+    await mountDetachedToo(a);
+    assert.equal(text(a.q('.jfur-det .jfur-notice')), RESTRICTED);
+    a.q('[data-jfur-value="Missing"]').click();
+    await a.page.advance(10);
+    assert.equal(text(a.q('.jfur-det .jfur-notice')), RESTRICTED, 'a reason chosen: still why, not "for this reason"');
+    assert.equal(a.page.errors.length, 0);
+
+    // The list first ("No detached ratings." until the Data tab learns it), then the 403.
+    const b = await open(Object.assign({}, forbidden, { tab: 'Detached' }));
+    assert.equal(text(b.q('.jfur-det .jfur-notice')), 'No detached ratings.');
+    await mountDataToo(b);
+    assert.equal(text(b.q('.jfur-det .jfur-notice')), RESTRICTED);
+    assert.equal(b.page.errors.length, 0);
+
+    // A full administrator with no detached ratings.
+    const c = await open({ detached: [] });
+    await mountDetachedToo(c);
+    assert.equal(text(c.q('.jfur-det .jfur-notice')), 'No detached ratings.');
+    assert.equal(c.page.errors.length, 0);
 });
 
 test('Export: a job polled every second, then its file fetched with the session\'s authorization and saved under its name; the counts as text', { skip }, async () => {
@@ -448,7 +487,7 @@ test('another option, another file, or Cancel: Import sends nothing and needs an
     assert.deepEqual(server.posts[1].query, { mode: 'Replace', dryRun: 'true', mapUsersBy: 'Id' });
     t.q('.jfur-data-import').click();
     await t.page.advance(10);
-    assert.equal(text(t.q('.jfur-panel p')), 'Replace every rating on this server with the file\'s? Ratings that aren\'t in the file are removed. A snapshot of the ratings as they are now is taken first.');
+    assert.equal(text(t.q('.jfur-panel p')), 'Replace every rating on this server with the file\'s? Every rating here that isn\'t in the file is removed. The archived ratings and the moderation log are replaced by the file\'s too, so the record of removals made here goes. A snapshot of the ratings and the archive as they are now is taken first: restoring it from Snapshots, below, undoes the import. Snapshots like this one are kept for up to 7 days, and only the newest 50 of them.');
     t.q('.jfur-panel .jfur-data-cancel').click();
     await t.page.advance(10);
     assert.ok(t.q('.jfur-panel') === null);
@@ -592,7 +631,7 @@ test('Restore… asks (Cancel focused; on TV the D-pad moves through it and Back
 });
 
 test('Restore: what it kept and what it undid of the imports, each in words; a restore its own check finds damaged reads the tab again, its banner and Start empty with it', { skip }, async () => {
-    // Since 0.3.19: the restore rule's counts, and the 409 Damaged of a restore whose own check finds the database damaged.
+    // the restore rule's counts, and the 409 Damaged of a restore whose own check finds the database damaged.
     const t = await open();
     let answer = { RestoredFrom: 'userratings-20261030.db', SafetySnapshot: null, DeletionsKept: 2, ReviewRemovalsKept: 1, FormerMembersKept: 0, ImportDeletionsUndone: 3, ImportFormerMembersUndone: 1, DeletionsError: null };
     let status = 200;
@@ -626,7 +665,7 @@ test('Restore: what it kept and what it undid of the imports, each in words; a r
 });
 
 test('after a Start empty: its banner with the time and why; restoring a snapshot from before it says the deletions in between may come back, one from after it does not', { skip }, async () => {
-    // Since 0.3.19: RestoredFrom is null after Start empty, and a snapshot from before it can't keep the deletions in between.
+    // RestoredFrom is null after Start empty, and a snapshot from before it can't keep the deletions in between.
     const t = await open({
         integrity: { Status: 'RecoveredEmpty', ReadOnly: false, Damaged: false, Message: null, LastRecovery: { Utc: '2026-10-31T00:00:00.000Z', Reason: 'An admin chose to start empty', RestoredFrom: null, StartedEmpty: true }, Quarantines: [] },
         snapshots: [snapshot('userratings-20261030.db'), snapshot('userratings-import-20261031T120000Z.db', { Kind: 'PreOp', Operation: 'import', Utc: '2026-10-31T12:00:00.000Z' })]
@@ -869,8 +908,7 @@ test('the Jellyfin Enhanced import: a dry run with the options, its report as te
     assert.equal(text(report.querySelector('.jfur-data-je-leftout li')), 'bad:key: The key isn\'t <user>:<movie|tv>:<tmdb>.');
     const samples = report.querySelectorAll('.jfur-data-je-samples li');
     assert.equal(text(samples[0]), 'alice · <i>Heat</i> · 4.5 out of 5 · with a review · New ratings (1 more copy matches)');
-    // Since 1.0.1 (in 1.0 a sample row read "? · <key> · No stars · stars only · Skipped: no stars
-    // and no text"): an entry without its member or title is named by its key, and one with neither stars nor text says
+    // An entry without its member or title is named by its key (never "?"), and one with neither stars nor text says
     // only what Import does with it.
     assert.equal(text(samples[1]), 'Jellyfin Enhanced\'s entry k2 · Skipped: their member isn\'t a user here');
     assert.equal(text(samples[2]), 'Jellyfin Enhanced\'s entry ' + JE_USER + ':movie:<b>550</b> · Skipped: no stars and no text');
@@ -961,7 +999,7 @@ test('the switch-over checklist from Diagnostics, every item as text with its st
 // JE's settings file there but unreadable (half written) was once read as JE's defaults, so user
 // reviews showed Done. Every item is Unknown now, never Done, with the reason first and the files that couldn't be read;
 // Use the same hiding rules reads JE's settings again and changes nothing while they can't be read.
-test('since 0.3.22: JE\'s settings unreadable: every step Unknown, never Done, the reason and the unreadable files shown; Use the same hiding rules changes nothing', { skip }, async () => {
+test('JE\'s settings unreadable: every step Unknown, never Done, the reason and the unreadable files shown; Use the same hiding rules changes nothing', { skip }, async () => {
     const reason = 'Couldn\'t read Jellyfin Enhanced\'s settings, so this can\'t be checked.';
     const unknown = (key, words, optional) => ({ Key: key, Text: words, Done: false, Detail: reason, NeedsRestart: false, Optional: optional, Unknown: true });
     const broken = jeDiagnostics({
@@ -999,8 +1037,30 @@ test('since 0.3.22: JE\'s settings unreadable: every step Unknown, never Done, t
     assert.equal(t.page.errors.length + later.page.errors.length, 0);
 });
 
+// The kit's { FailedEntry, Error } entry, in place of one Diagnostics couldn't describe: the users and Jellyfin
+// Enhanced say they couldn't be read, with a Try again, never "every rating belongs to a user" or "isn't installed".
+test('Diagnostics\' users or Jellyfin Enhanced entry that couldn\'t be described says it couldn\'t be read, with Try again, never "undefined"', { skip }, async () => {
+    const t = await open({ users: { FailedEntry: true, Error: 'The database is locked.' }, je: { FailedEntry: true, Error: 'Its folder is gone.' } });
+    const users = t.q('.jfur-data-users-section .jfur-data-message .jfur-notice');
+    assert.match(text(users), /^This couldn't be loaded\. The database is locked\./);
+    assert.equal(users.getAttribute('role'), 'alert');
+    assert.ok(t.q('.jfur-data-users-section .jfur-data-actions').classList.contains('hide'), 'no Remap or policy buttons');
+    const je = t.q('.jfur-data-je-checklist .jfur-notice');
+    assert.match(text(je), /^This couldn't be loaded\. Its folder is gone\./);
+    assert.ok(t.q('.jfur-data-je-hiding-row').classList.contains('hide'));
+    assert.doesNotMatch(text(t.view), /undefined|isn't installed|belongs to a user of this server/);
+
+    // Try again reads Diagnostics again, and what it describes now is shown.
+    t.page.respond('GET', '/UserRatings/Admin/Diagnostics', { Users: { DeletedUserPolicy: 'KeepAsOrphan', OrphanUsers: [] }, JellyfinEnhanced: jeDiagnostics() });
+    Array.from(users.querySelectorAll('button')).filter((b) => text(b) === 'Try again')[0].click();
+    await t.page.advance(10);
+    assert.equal(text(t.q('.jfur-data-users-section .jfur-data-message')), 'Every rating belongs to a user of this server.');
+    assert.equal(text(t.q('.jfur-data-je-checklist .jfur-notice')), 'Required steps still to do: 2.');
+    assert.deepEqual(t.page.errors, []);
+});
+
 // role="radio" buttons with the keys of a radio group (the APG's pattern).
-test('since 0.3.22: the choice buttons are a radio group: one Tab stop, the arrows choose round the end; the TV layout\'s D-pad Up and Down leave it', { skip }, async () => {
+test('the choice buttons are a radio group: one Tab stop, the arrows choose round the end; the TV layout\'s D-pad Up and Down leave it', { skip }, async () => {
     const t = await open({ je: jeDiagnostics() });
     const radios = () => Array.from(t.q('.jfur-data-je-section [role="radiogroup"]').querySelectorAll('[role="radio"]'));
     const [first, all] = radios();
@@ -1132,7 +1192,7 @@ test('Export for Jellyfin Enhanced: fetched with the session\'s authorization, s
     assert.equal(t.page.errors.length, 0);
 });
 
-test('since 0.3.24: the JE export leaves out titles not every member can see unless the choice says otherwise; archived, restricted and over-limit counts in words; the focus back on the button', { skip }, async () => {
+test('the JE export leaves out titles not every member can see unless the choice says otherwise; archived, restricted and over-limit counts in words; the focus back on the button', { skip }, async () => {
     const t = await open();
     t.page.document.body.addEventListener('click', (e) => {
         if (e.target.tagName === 'A') {
@@ -1143,7 +1203,7 @@ test('since 0.3.24: the JE export leaves out titles not every member can see unl
     t.page.respond('GET', route, '{"Reviews":{}}', 200, { headers: { 'X-UserRatings-Exported': '5', 'X-UserRatings-Skipped': '3', 'X-UserRatings-Skipped-Detail': 'Archived=1,RestrictedLibrary=2', 'X-UserRatings-Merged-Copies': '0', 'X-UserRatings-Over-Je-Limit': '2' } });
     // The privacy note before the choice, in words; the choice a radio group, Leave out chosen.
     assert.match(text(t.q('.jfur-data-je-back-privacy')), /Library access doesn't carry over: Jellyfin Enhanced gives every review of a title to any signed-in user/);
-    // 1.0.1: its hiding rules checked while the server still runs (once it is stopped and the file in place, the next start serves it).
+    // its hiding rules checked while the server still runs (once it is stopped and the file in place, the next start serves it).
     assert.match(text(t.q('.jfur-data-je-back-privacy')), /Check its two hiding rules \(above\) while the server still runs, before you stop it to put the file in place\.$/);
     assert.match(text(t.q('.jfur-data-je-section')), /run the import above once more first \(a dry run, then Import\)/);
     const group = Array.from(t.all('.jfur-data-je-section [role="radiogroup"]')).pop();
@@ -1183,7 +1243,7 @@ test('since 0.3.24: the JE export leaves out titles not every member can see unl
     assert.equal(t.page.errors.length, 0);
 });
 
-test('since 0.3.24: Export (the envelope) gives the focus back to its button after the job', { skip }, async () => {
+test('Export (the envelope) gives the focus back to its button after the job', { skip }, async () => {
     const t = await open();
     const server = jobServer(t.page);
     server.script = () => [{ Phase: 'Read' }, { State: 'Succeeded', Phase: 'Done', HasFile: true, Report: { Ratings: 1, Reviews: 1, Detached: 0, Archived: 0, FileName: 'userratings-export-20261102-120000.json' } }];
@@ -1204,7 +1264,7 @@ test('since 0.3.24: Export (the envelope) gives the focus back to its button aft
     assert.equal(t.page.errors.length, 0);
 });
 
-test('since 0.3.24: in a right-to-left page Left chooses the next choice and Right the one before', { skip }, async () => {
+test('in a right-to-left page Left chooses the next choice and Right the one before', { skip }, async () => {
     // The detached list's reasons: five choices, so the next and the one before differ (in a group of two they don't).
     const t = await open({ tab: 'Detached' });
     const real = globalThis.window.getComputedStyle;

@@ -24,7 +24,7 @@ public enum SmartSearchQueryOperator
     /// <summary>Text: ends with the value.</summary>
     EndsWith,
 
-    /// <summary>Text: matches the regular expression in the value (setting <c>EnableRegex</c>).</summary>
+    /// <summary>Text: matches the regular expression in the value. Not reachable yet (QueryOperators.Dormant): refused as <c>RegexDisabled</c>.</summary>
     Matches,
 
     /// <summary>Has no value.</summary>

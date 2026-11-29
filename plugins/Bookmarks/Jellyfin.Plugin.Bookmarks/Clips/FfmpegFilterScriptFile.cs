@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// The filter graph of a playlist export (since 1.5.0 / 2.3.0), in a file of the system's temp folder that ffmpeg reads
+/// The filter graph of a playlist export, in a file of the system's temp folder that ffmpeg reads
 /// (<c>-/filter_complex</c>): a graph of a hundred videos is too long for a command line. Deleted when disposed.
 /// </summary>
 /// <remarks>

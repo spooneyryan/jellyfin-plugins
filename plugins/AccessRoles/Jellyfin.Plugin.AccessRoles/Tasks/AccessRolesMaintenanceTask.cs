@@ -5,8 +5,7 @@ namespace Jellyfin.Plugin.AccessRoles.Tasks;
 
 /// <summary>
 /// Access Roles' daily maintenance task, "Access Roles: Maintenance" at 03:50: the daily
-/// snapshot of <c>accessroles.json</c> (<c>SnapshotsToKeep</c>), then the kit's user reconciliation and the audit retention
-/// (both since 0.9.2).
+/// snapshot of <c>accessroles.json</c> (<c>SnapshotsToKeep</c>), then the kit's user reconciliation and the audit retention.
 /// </summary>
 /// <remarks>
 /// Jellyfin creates it once through <c>GetExports</c>, so it takes only the service provider and resolves the kit's

@@ -2,6 +2,7 @@ using System;
 using Jellyfin.Plugin.Kit.Api;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.LibraryMaintenance.Move;
 
@@ -28,7 +29,11 @@ internal sealed class MoveGateAttribute : Attribute, IResourceFilter, IOrderedFi
         }
         catch (PluginException e)
         {
-            // A filter sets the result: an exception here would reach Jellyfin's middleware as a 500.
+            // A filter sets the result: an exception here would reach Jellyfin's middleware as a 500. That also bypasses
+            // the kit's exception filter and its Debug line, so the refusal has its own (the start-up line says why Move
+            // is off for good on a server that isn't Windows).
+            context.HttpContext.RequestServices.GetRequiredService<ILogger<MoveGateAttribute>>()
+                .LogDebug("{Method} {Path} refused: {Why}", context.HttpContext.Request.Method, context.HttpContext.Request.Path.Value, e.Message);
             context.Result = KitProblemDetails.Result(e.Kind, e.Message, e.Code);
         }
     }

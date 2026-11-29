@@ -9,7 +9,7 @@ namespace Jellyfin.Plugin.SmartSearch.Query.Execution;
 /// <summary>
 /// The engine's admission control: searches and previews share
 /// <c>MaxConcurrentSearches</c> slots, waiting up to <see cref="Wait"/> for one before they are refused (503 <c>Busy</c>);
-/// the auto-collection worker has one slot of its own, so a pass never gets a 503 and never takes a search's slot.
+/// the dynamic collection worker has one slot of its own, so a pass never gets a 503 and never takes a search's slot.
 /// Peak memory is therefore bounded by <c>MaxConcurrentSearches + 1</c> evaluations.
 /// </summary>
 /// <remarks>
@@ -61,7 +61,7 @@ internal sealed class EngineSlots : IDisposable
     }
 
     /// <summary>Takes a slot for an evaluation.</summary>
-    /// <param name="purpose">What the evaluation is for: auto-collections take the worker's slot, and wait for it.</param>
+    /// <param name="purpose">What the evaluation is for: dynamic collections take the worker's slot, and wait for it.</param>
     /// <param name="userId">The user the search or preview runs for: they get one slot at a time. <c>null</c> for none.</param>
     /// <param name="cancellationToken">The caller's cancellation token.</param>
     /// <returns>The slot, released when disposed.</returns>

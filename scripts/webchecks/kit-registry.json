@@ -50,7 +50,7 @@
     { "name": "list closed", "waitFor": "!document.querySelector('.jfbm-backdrop')" },
     { "name": "leave the player", "goto": "/web/index.html#/details?id=${movieId}" },
     { "name": "details page again", "waitFor": "!!document.querySelector('#itemDetailPage:not(.hide) .mainDetailButtons .btnBookmarkItem')", "timeout": 20000 },
-    { "name": "open Bookmarks' settings page (dashboard)", "goto": "/web/index.html#/configurationpage?name=Bookmarks" },
+    { "name": "open Bookmarks' settings page (dashboard)", "goto": "/web/index.html#/configurationpage?name=Bookmarks%20And%20Clips" },
     { "name": "its form and its Diagnostics section", "waitFor": "(() => { const p = document.querySelector('#BookmarksConfigPage:not(.hide)'); return !!p && !!p.querySelector('#BookmarksConfigForm') && document.querySelector('#BookmarksDiagnosticsSummary').textContent.length > 0; })()", "timeout": 20000 },
     { "sleep": 2000 },
     { "name": "back to Home", "goto": "/web/index.html#/home" },

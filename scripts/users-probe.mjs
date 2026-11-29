@@ -3,8 +3,8 @@
 // (/Bookmarks/Admin/UserDataDemo, behind the setting EnableUserDataDemo, which this probe turns on and restores). These
 // are the kit's user checks with a demo consumer (a deleted user gets the policy; a restored data folder deletes nothing
 // and Remap by name restores ownership) and its JSON-store steps (export, import dry run, Merge, Replace, snapshots rotate,
-// Restore snapshot in the running server, the manual procedure), plus snapshots taken before a store started empty
-// surviving a restart, and the later fixes (a deleted user's records never go to a new user of the same name; export while the store is read-only; orphan
+// Restore snapshot in the running server, the manual procedure), plus snapshots taken before a store was found
+// unreadable (and restored from the newest of them at load) surviving a restart, and the later fixes (a deleted user's records never go to a new user of the same name; export while the store is read-only; orphan
 // marks kept while the store is left out; restoring a later snapshot keeps the earlier ones protected).
 // Node 22 built-ins only. Loopback only, never port 8096. Tokens come from credentials.json and are never printed; the
 // two throwaway users it creates get random passwords that are never stored or printed.
@@ -493,7 +493,9 @@ async function run(context) {
     usersNow = await demo('GET', '/Users');
     check('the next reconciliation: no banner, the one deleted user\'s tombstone is the only orphan', clean.GuardTripped === false && usersNow.Banner === null && usersNow.OrphanUsers.length === 1, { message: usersNow.Message });
 
-    // 9. Snapshots taken before the store started empty survive a restart.
+    // 9. Snapshots taken before the data was found unreadable survive a restart. With the file and its .bak unreadable
+    //    and snapshots that hold data, the store restores the newest of them at load (RestoredFromSnapshot; it starts
+    //    empty, RecoveredEmpty, only when no snapshot holds data: JsonDocumentStore's "Load").
     const earlier = [];
     for (let i = 0; i < 3; i++) earlier.push(await takeSnapshot(3));
     stopSandbox('store unreadable');
@@ -502,10 +504,11 @@ async function run(context) {
     await startSandbox('store unreadable');
     let now = await records();
     snaps = await snapshots();
-    check('the file and its .bak unreadable: RecoveredEmpty, no records, and the three earlier snapshots are kept', now.store.Status === 'RecoveredEmpty' && now.list.length === 0 && snaps.KeepSnapshotsBeforeUtc
+    check('the file and its .bak unreadable: RestoredFromSnapshot, the newest snapshot\'s 10 records, and the three earlier snapshots are kept', now.store.Status === 'RestoredFromSnapshot'
+        && content(now.list) === content(good.list) && snaps.KeepSnapshotsBeforeUtc
         && earlier.every((e) => snaps.Snapshots.some((s) => s.Name === e && s.Kept === true)) && fs.existsSync(storeFile + '.keep-snapshots'),
-        { status: now.store.Status, keepBefore: snaps.KeepSnapshotsBeforeUtc });
-    await add(ids.admin, 'written while empty');
+        { status: now.store.Status, records: now.list.length, message: now.store.Message, keepBefore: snaps.KeepSnapshotsBeforeUtc });
+    await add(ids.admin, 'written after the restore at load');
     for (let i = 0; i < 4; i++) await takeSnapshot(3);
     snaps = await snapshots();
     check('four more snapshots with keep=3: the earlier three are kept, three of the later ones', earlier.every((e) => snaps.Snapshots.some((s) => s.Name === e && s.Kept))
@@ -520,7 +523,7 @@ async function run(context) {
     const laterDaily = snaps.Snapshots.find((s) => s.Kind === 'Daily' && !s.Kept);
     restored = await demo('POST', '/Snapshots/Restore', { query: { name: laterDaily.Name } });
     snaps = await snapshots();
-    check('snapshots: restoring a snapshot taken after the store started empty keeps the earlier three protected', restored.KeepSnapshotsBeforeUtc && snaps.KeepSnapshotsBeforeUtc
+    check('snapshots: restoring a snapshot taken after the restore at load keeps the earlier three protected', restored.KeepSnapshotsBeforeUtc && snaps.KeepSnapshotsBeforeUtc
         && earlier.every((e) => snaps.Snapshots.some((s) => s.Name === e && s.Kept)) && fs.existsSync(storeFile + '.keep-snapshots'),
         { restored: laterDaily.Name, keepBefore: restored.KeepSnapshotsBeforeUtc });
     restored = await demo('POST', '/Snapshots/Restore', { query: { name: earlier[2] } });

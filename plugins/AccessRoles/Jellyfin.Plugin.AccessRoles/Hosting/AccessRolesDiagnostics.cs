@@ -19,7 +19,7 @@ namespace Jellyfin.Plugin.AccessRoles.Hosting;
 
 /// <summary>
 /// Access Roles' own entries of <c>GET /AccessRoles/Admin/Diagnostics</c>: what enforces (the library
-/// sync since 0.9.3, the settings locks since 0.9.5, the admin surfaces and the server-wide hardening since 0.9.7), the
+/// sync, the settings locks, the admin surfaces and the server-wide hardening), the
 /// library sync, the action manifest and the rule
 /// table against the running server, the server's users as the kit lists them, and the store's records counted. Every
 /// value is a count, a name of ours, a time or a server path; no user name and no setting of another plugin.
@@ -30,8 +30,8 @@ internal static class AccessRolesDiagnostics
     public const string JellyfinApiAssembly = "Jellyfin.Api";
 
     /// <summary>
-    /// Describes what is enforced: since 0.9.3 the library sync writes library roles to users' native
-    /// library access unless it is paused; since 0.9.5 the settings locks, and since 0.9.7 the admin surfaces
+    /// Describes what is enforced: the library sync writes library roles to users' native
+    /// library access unless it is paused; the settings locks, and the admin surfaces
     /// and the server-wide rules, are enforced unless enforcement is switched off or the SAFE-MODE file exists. With the
     /// server-wide settings as they apply (<c>ServerWide</c>), the filter's counters (refused, reverted, failed closed,
     /// hidden), its last error, the lock snapshot's state and the hardening rules' own times (<c>Cost</c>).
@@ -106,7 +106,7 @@ internal static class AccessRolesDiagnostics
             ["TrimPublicUsers"] = settings.TrimPublicUsers,
             ["LibraryHardening"] = settings.Library ? "Standard" : "Off",
 
-            // The web client's first load (the Overview's box since 0.9.11), as AccessRolesHead reads it.
+            // The web client's first load (the Overview's box), as AccessRolesHead reads it.
             ["FirstLoadMode"] = string.Equals(configuration.FirstLoadMode, "ShowUntilKnown", StringComparison.Ordinal) ? "ShowUntilKnown" : "HideUntilKnown"
         };
     }

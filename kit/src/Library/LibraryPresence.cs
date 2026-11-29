@@ -12,7 +12,8 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// <remarks>
 /// <c>GetItemById</c> is cache-backed, and on 10.11.5 deleting a music artist folder leaves its albums and their tracks
 /// in that cache (not in the database: a query no longer lists them), with their parent links to the deleted artist, so
-/// the item alone would look there until the server restarts (seen in a sandbox). The verify sweep
+/// the item alone would look there until the server restarts (seen in a sandbox on 10.11.5; not measured on 12, so the
+/// check stays on both lines). The verify sweep
 /// (<see cref="AttachedRecordVerifier"/>), the resolver's steps 1 and 2 (<see cref="IdentityResolver"/>), its
 /// <see cref="IdentityResolver.VisibleTo"/> and a consumer's own "is the item still there" checks all ask here, so a
 /// record detached from such a ghost is never taken back to it. The walk stops at an <see cref="AggregateFolder"/>, a
@@ -29,7 +30,7 @@ internal static class LibraryPresence
     /// Finds an item by id, only when the library still has it and every parent up its chain.
     /// </summary>
     /// <param name="library">The library manager.</param>
-    /// <param name="id">The item id; an empty id finds nothing (<c>GetItemById(Guid.Empty)</c> throws in 10.11.5).</param>
+    /// <param name="id">The item id; an empty id finds nothing (<c>GetItemById(Guid.Empty)</c> throws, 10.11.5 and 12.4).</param>
     /// <param name="known">Answers already found, by id, for a batch of lookups; filled as the walk goes.</param>
     /// <returns>The item, or null.</returns>
     public static BaseItem? Find(ILibraryManager library, Guid id, IDictionary<Guid, bool>? known = null)

@@ -7,6 +7,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Kit.Api;
 using Jellyfin.Plugin.Kit.Diagnostics;
 using Jellyfin.Plugin.Kit.Hosting;
 using Jellyfin.Plugin.Kit.TestSupport.Api;
@@ -22,9 +23,9 @@ using Xunit;
 namespace Jellyfin.Plugin.UserRatings.Tests.Api;
 
 /// <summary>
-/// The import route reads its body as the bytes it is, whatever its <c>Content-Type</c> (found in 0.3.19's verification):
-/// behind Jellyfin's web pipeline, MVC's form value providers read a form body before the action unless the route
-/// stops them (<see cref="RawBodyAttribute"/>).
+/// The import route reads its body as the bytes it is, whatever its <c>Content-Type</c>: behind Jellyfin's web
+/// pipeline, MVC's form value providers read a form body before the action unless the route stops them
+/// (<see cref="RawBodyAttribute"/>).
 /// </summary>
 public sealed class ImportBodyTests : IAsyncDisposable
 {

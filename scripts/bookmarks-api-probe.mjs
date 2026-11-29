@@ -265,6 +265,14 @@ function clipFilesOnDisk(userName) {
     return fs.existsSync(folder) ? fs.readdirSync(folder) : [];
 }
 
+// The clip files (and their .partial) of one clip's name, from a folder listing: a clip file is named after the
+// bookmark's name and the video, never its note, so a range's clips share the name without its extension. Artwork
+// beside them (-poster, -thumb, -fanart) isn't a clip file.
+function clipFilesNamed(files, fileName) {
+    const stem = fileName.replace(/\.(mp4|mkv)$/i, '');
+    return files.filter((f) => f.startsWith(stem) && !/-(poster|thumb|fanart)\.[a-z]+$/i.test(f));
+}
+
 async function normalRun() {
     plugInLeftoverClipFolder();
     const logStart = serverLogSinceStart().length;
@@ -331,10 +339,11 @@ async function normalRun() {
         expectedSeconds: 6,
         tolerance: 0.35
     });
+    const rangeFileName = accurate.bookmark.Clip.FileName;
     const adminFiles = clipFilesOnDisk('admin');
-    check('the Accurate clip replaced the Fast one on disk (one file for the bookmark, no .partial)', adminFiles.filter((f) => f.includes('api-probe range')).length === 1
-        && adminFiles.some((f) => f === accurate.bookmark.Clip.FileName) && !adminFiles.some((f) => f.endsWith('.partial')),
-    adminFiles.filter((f) => f.includes('api-probe')));
+    check('the Accurate clip replaced the Fast one on disk (one file for the bookmark, no .partial)', clipFilesNamed(adminFiles, rangeFileName).length === 1
+        && adminFiles.some((f) => f === rangeFileName) && !adminFiles.some((f) => f.endsWith('.partial')),
+    clipFilesNamed(adminFiles, rangeFileName));
 
     // Viewer: ownership, the download policy and the admin endpoint.
     const viewerRead = await call('viewer', 'GET', `/Bookmarks/${id}`);
@@ -389,7 +398,7 @@ async function normalRun() {
     const fileAfterDelete = await call('admin', 'GET', `/Bookmarks/${id}/Clip/File`, { headers: { Accept: '*/*' }, raw: true });
     const viewerDeleted = viewerOwn.json ? await call('viewer', 'DELETE', `/Bookmarks/${viewerOwn.json.Id}`) : null;
     check('DELETE /Bookmarks/{id}?deleteClip=true: 204, then 404, and the clip file is gone from disk', deleted.status === 204 && afterDelete.status === 404
-        && fileAfterDelete.status === 404 && !clipFilesOnDisk('admin').some((f) => f.includes('api-probe range')) && (!viewerDeleted || viewerDeleted.status === 204),
+        && fileAfterDelete.status === 404 && clipFilesNamed(clipFilesOnDisk('admin'), rangeFileName).length === 0 && (!viewerDeleted || viewerDeleted.status === 204),
     { delete: deleted.status, read: afterDelete.status, file: fileAfterDelete.status, viewerDelete: viewerDeleted && viewerDeleted.status });
 
     await tombstoneChecks(movie);
@@ -1194,13 +1203,13 @@ async function tombstoneChecks(movie) {
         const r = await call('admin', 'GET', `/Bookmarks/${race.Id}`);
         statusAtDelete = r.json && r.json.Clip && r.json.Clip.Status;
     }
-    const partialsWhileRunning = clipFilesOnDisk('admin').filter((f) => f.includes('api-probe race') && f.endsWith('.partial'));
+    const partialsWhileRunning = clipFilesNamed(clipFilesOnDisk('admin'), earlier.name).filter((f) => f.endsWith('.partial'));
     const raceDeleted = await call('admin', 'DELETE', `/Bookmarks/${race.Id}`, { query: { deleteClip: 'false' } });
     // The worker stops the job: wait for its .partial to go (it is deleted when ffmpeg is stopped).
-    for (const until = Date.now() + 30000; clipFilesOnDisk('admin').some((f) => f.includes('api-probe race') && f.endsWith('.partial')) && Date.now() < until;) await delay(200);
+    for (const until = Date.now() + 30000; clipFilesNamed(clipFilesOnDisk('admin'), earlier.name).some((f) => f.endsWith('.partial')) && Date.now() < until;) await delay(200);
     await delay(2000);
     const raceRecord = storedRecord(race.Id);
-    const raceFiles = clipFilesOnDisk('admin').filter((f) => f.includes('api-probe race'));
+    const raceFiles = clipFilesNamed(clipFilesOnDisk('admin'), earlier.name);
     const raceDownload = await call('admin', 'GET', `/Bookmarks/${race.Id}/Clip/File`, { headers: { Accept: '*/*' }, raw: true });
     tombstoneEvidence.race = { statusAtDelete, partialsWhileRunning, files: raceFiles, earlier, clip: raceRecord && raceRecord.Clip && { ...raceRecord.Clip, FilePath: path.basename(raceRecord.Clip.FilePath || '') } };
     check('tombstones, race: deleted without its clip while the Accurate remake was Running, the bookmark keeps its earlier Fast file as a tombstone (Completed, Fast, the Fast file\'s size, no completion time: the remake\'s isn\'t the file\'s), the remake leaves no file or .partial, and the kept file downloads',
@@ -1211,7 +1220,7 @@ async function tombstoneChecks(movie) {
     tombstoneEvidence.race);
     const raceCleanup = await call('admin', 'DELETE', `/Bookmarks/${race.Id}/Clip`);
     check('tombstones, race clean-up: DELETE /Clip of that tombstone is 204 and leaves no file of it', raceCleanup.status === 204 && storedRecord(race.Id) === null
-        && !clipFilesOnDisk('admin').some((f) => f.includes('api-probe race')), { status: raceCleanup.status });
+        && clipFilesNamed(clipFilesOnDisk('admin'), earlier.name).length === 0, { status: raceCleanup.status });
 
     // No Error from the plugin meanwhile; the worker's lines about the stopped remake, as evidence.
     const log = serverLogSinceStart().slice(logBefore);

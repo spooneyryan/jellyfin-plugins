@@ -58,9 +58,10 @@ public class TagCloudAdminController : ControllerBase
     /// <summary>
     /// Asks for a full rebuild of the index, which runs in the background; poll the status to see it finish.
     /// </summary>
-    /// <response code="200">The status as the rebuild is asked for.</response>
+    /// <response code="200">The status just before the rebuild is asked for; the build asked for is over once
+    /// <c>BuildsFinished</c> passes this <c>BuildsStarted</c>.</response>
     /// <returns>The status.</returns>
     [HttpPost("Rebuild")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<TagCloudStatusDto> PostTagCloudRebuild() => Ok(_admin.RequestRebuild());
+    public ActionResult<TagCloudStatusDto> PostTagCloudRebuild() => Ok(_admin.RequestRebuild(User.IsApiKey() ? null : User.GetUserId()));
 }

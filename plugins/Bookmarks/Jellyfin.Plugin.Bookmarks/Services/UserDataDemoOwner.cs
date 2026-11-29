@@ -24,24 +24,23 @@ namespace Jellyfin.Plugin.Bookmarks.Services;
 internal sealed class UserDataDemoOwner : IUserDataOwner, IDisposable
 {
     private readonly IPluginConfigurationProvider _configuration;
-    private readonly string _snapshotDirectory;
     private readonly TimeProvider _timeProvider;
+    private readonly ILogger _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UserDataDemoOwner"/> class.
     /// </summary>
     /// <param name="configuration">The plugin settings.</param>
     /// <param name="file">The store file (<c>BookmarkPaths.UserDataDemoFile</c>).</param>
-    /// <param name="snapshotDirectory">The snapshot folder (<c>BookmarkPaths.SnapshotsDirectory</c>).</param>
     /// <param name="logger">The store's logger.</param>
     /// <param name="timeProvider">The clock; the system clock by default.</param>
-    public UserDataDemoOwner(IPluginConfigurationProvider configuration, string file, string snapshotDirectory, ILogger logger, TimeProvider? timeProvider = null)
+    public UserDataDemoOwner(IPluginConfigurationProvider configuration, string file, ILogger logger, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         _configuration = configuration;
-        _snapshotDirectory = snapshotDirectory;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        ArgumentNullException.ThrowIfNull(logger);
+        _logger = logger;
         Store = CreateStore(file, logger, _timeProvider);
     }
 
@@ -52,11 +51,6 @@ internal sealed class UserDataDemoOwner : IUserDataOwner, IDisposable
     /// Gets the demo's store.
     /// </summary>
     public JsonDocumentStore<UserDataDemoDocument> Store { get; }
-
-    /// <summary>
-    /// Gets the snapshot folder.
-    /// </summary>
-    public string SnapshotDirectory => _snapshotDirectory;
 
     /// <summary>
     /// Gets a value indicating whether the demo is on.
@@ -113,21 +107,17 @@ internal sealed class UserDataDemoOwner : IUserDataOwner, IDisposable
             return;
         }
 
-        await Store.UpdateAsync(
-            document =>
-            {
-                var known = document.KnownUsers ?? KnownUsers.Empty;
-                var refreshed = known.Refresh(CountRecordsByUser(document).Keys, currentNames);
-                return ReferenceEquals(refreshed, known) ? document : document with { KnownUsers = refreshed };
-            },
+        await Store.RefreshKnownUsersAsync(
+            static document => CountRecordsByUser(document).Keys,
+            static document => document.KnownUsers,
+            static (document, known) => document with { KnownUsers = known },
+            currentNames,
             cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
-        => IsEnabled && await Store.PreOpSnapshotAsync(_snapshotDirectory, operation, cancellationToken).ConfigureAwait(false) is { } path
-            ? System.IO.Path.GetFileName(path)
-            : null;
+        => IsEnabled ? await Store.PreOpSnapshotNameAsync(operation, cancellationToken).ConfigureAwait(false) : null;
 
     /// <inheritdoc />
     public async Task<int> HandleUserDeletedAsync(Guid userId, DeletedUserPolicy policy, CancellationToken cancellationToken)
@@ -181,6 +171,13 @@ internal sealed class UserDataDemoOwner : IUserDataOwner, IDisposable
                 };
             },
             cancellationToken).ConfigureAwait(false);
+
+        // The write that removed the user's records left them in the .bak; written once more, it doesn't hold them.
+        if (affected > 0)
+        {
+            await Store.ForgetInBackupAsync(userId, _logger, cancellationToken).ConfigureAwait(false);
+        }
+
         return affected;
     }
 

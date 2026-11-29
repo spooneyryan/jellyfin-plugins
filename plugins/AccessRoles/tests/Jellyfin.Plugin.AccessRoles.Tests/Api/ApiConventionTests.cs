@@ -107,15 +107,15 @@ public sealed class ApiConventionTests
     }
 
     [Fact]
-    public void EveryRolesApiAction_RequiresElevation_AndCarriesTheProblemFilter()
+    public void EveryRolesApiAction_RequiresElevation_AndCarriesTheKitsExceptionFilter()
     {
         // Every admin endpoint is RequiresElevation (administrators and API keys, the break-glass path), and
-        // its refusals carry their Code (AccessRolesProblemFilter) next to the kit's filter.
+        // its refusals carry their code through the kit's exception filter.
         foreach (var controller in new[] { typeof(AccessRolesAdminController), typeof(AccessRolesRolesController), typeof(AccessRolesUsersController) })
         {
             var authorize = Assert.Single(controller.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), inherit: true).Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>());
             Assert.Equal(MediaBrowser.Common.Api.Policies.RequiresElevation, authorize.Policy);
-            Assert.Single(controller.GetCustomAttributes(typeof(Jellyfin.Plugin.AccessRoles.Services.AccessRolesProblemFilterAttribute), inherit: true));
+            Assert.Single(controller.GetCustomAttributes(typeof(Jellyfin.Plugin.Kit.Api.PluginExceptionFilterAttribute), inherit: true));
             Assert.All(ControllerDiscovery.FindActions(controller), a => Assert.False(AnonymousActionChecks.IsAnonymous(controller, a)));
             Assert.All(ControllerDiscovery.FindActions(controller), a => Assert.Empty(a.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), inherit: true)));
         }

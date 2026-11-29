@@ -32,13 +32,40 @@ public sealed class ScriptsTests
     [Fact]
     public void PowerShellScripts_AreAscii()
     {
-        // Windows PowerShell 5.1 reads BOM-less scripts in the ANSI code page, so non-ASCII text breaks them.
+        // Windows PowerShell 5.1 reads BOM-less scripts in the ANSI code page, so non-ASCII text breaks them. Control
+        // characters other than tab and line ends are refused too: a "\r" or "\b" typed into a path in a comment turns
+        // into one and garbles Get-Help's text.
         var offenders = Directory.EnumerateFiles(Scripts, "*.ps*1", SearchOption.AllDirectories)
-            .Where(path => File.ReadAllBytes(path).Any(b => b > 0x7F))
+            .Where(path => HasNonAsciiOrControl(File.ReadAllBytes(path)))
             .Select(path => Path.GetRelativePath(Scripts, path))
             .ToList();
 
         Assert.Empty(offenders);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x41, 0x09, 0x42, 0x0D, 0x0A, 0x43, 0x0A }, false)]
+    [InlineData(new byte[] { 0x41, 0x0D, 0x42 }, true)]
+    [InlineData(new byte[] { 0x41, 0x08, 0x42 }, true)]
+    [InlineData(new byte[] { 0x41, 0xC3, 0xA9 }, true)]
+    public void PowerShellScripts_AreAscii_RefusesWhatBreaksAScript(byte[] bytes, bool refused)
+    {
+        Assert.Equal(refused, HasNonAsciiOrControl(bytes));
+    }
+
+    // Non-ASCII, or a control character other than tab, LF and a CR that starts a CR LF.
+    private static bool HasNonAsciiOrControl(byte[] bytes)
+    {
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            var b = bytes[i];
+            if (b > 0x7F || (b < 0x20 && b != 0x09 && b != 0x0A && !(b == 0x0D && i + 1 < bytes.Length && bytes[i + 1] == 0x0A)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     [Fact]
@@ -536,6 +563,30 @@ public sealed class ScriptsTests
             Assert.Contains("const port = Number(state.Port);", source, StringComparison.Ordinal);
             Assert.Contains("readJson(path.join(sandboxRoot, 'sandbox.json'))", source, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void DockerSmoke_KeepsItsSafetyGuards()
+    {
+        // The Docker smoke test (CI's docker-smoke job, or by hand) talks only to the container it starts, published on
+        // loopback, never on port 8096, and empties only its own work folder inside the checkout: the default one, a new or
+        // empty folder, or one with its marker (never .git or a source folder). scripts/tests/docker-smoke.test.mjs runs the
+        // guard itself.
+        var source = File.ReadAllText(Path.Combine(Scripts, "docker-smoke.mjs")).ReplaceLineEndings("\n");
+        Assert.Contains("const PRODUCTION_PORT = 8096;", source, StringComparison.Ordinal);
+        Assert.Contains("if (opts.port === PRODUCTION_PORT) throw new Error(", source, StringComparison.Ordinal);
+        Assert.Contains("    checkWorkFolder(opts.work);\n", source, StringComparison.Ordinal);
+        Assert.Contains("if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error(`--work ${work} must be a folder inside ${root}.`);", source, StringComparison.Ordinal);
+        Assert.Contains("if (path.resolve(work) === path.resolve(defaultWork) || !fs.existsSync(work)) return;", source, StringComparison.Ordinal);
+        Assert.Contains("if (fs.existsSync(path.join(work, WORK_MARKER)) || fs.readdirSync(work).length === 0) return;", source, StringComparison.Ordinal);
+        Assert.Contains("const DEFAULT_WORK = path.join(repoRoot, 'artifacts', 'docker-smoke');", source, StringComparison.Ordinal);
+
+        // The work folder is checked before anything is deleted: parseArgs runs first, install() deletes.
+        Assert.True(source.IndexOf("const opts = parseArgs(", StringComparison.Ordinal) < source.IndexOf("const pluginsDir = install(", StringComparison.Ordinal));
+        Assert.Equal(3, Regex.Matches(source, @"fs\.rmSync\(").Count);
+        Assert.Contains("'-p', `127.0.0.1:${opts.port}:8096`", source, StringComparison.Ordinal);
+        Assert.Contains("const base = `http://127.0.0.1:${opts.port}`;", source, StringComparison.Ordinal);
+        Assert.Contains("'-p:JellyfinTarget=12'", source, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1789,6 +1840,7 @@ public sealed class ScriptsTests
 
         Assert.Equal(
             [
+                "DELETE /Devices?id=${encodeURIComponent(raceDevice)}",
                 "DELETE /Library/VirtualFolders?name=${encodeURIComponent(name)}&refreshLibrary=true",
                 "DELETE /Users/${id}",
                 "POST /Library/VirtualFolders/Name?name=${encodeURIComponent(name)}&newName=${encodeURIComponent(newName)}&refreshLibrary=true",
@@ -1799,7 +1851,9 @@ public sealed class ScriptsTests
                 "POST query"
             ],
             writes.Distinct().Order(StringComparer.Ordinal));
-        Assert.Equal(8, writes.Count);
+        Assert.Equal(9, writes.Count);
+        // The one device it removes is the race's own sign-in's (the race user's sessions, ended so the next can sign in).
+        Assert.Contains("const raceDevice = `syncprobe-race-${i}`;", source, StringComparison.Ordinal);
         Assert.Contains("const query = `/Library/VirtualFolders?name=${encodeURIComponent(name)}&collectionType=homevideos&paths=${encodeURIComponent(libraryFolder)}&refreshLibrary=true`;", source, StringComparison.Ordinal);
         Assert.Contains("const CONFIGURATION_PATH = `/Plugins/${plugin.guid}/Configuration`;", source, StringComparison.Ordinal);
 
@@ -3174,6 +3228,8 @@ public sealed class ScriptsTests
         Assert.Contains(scripts, s => Path.GetFileName(s) == "sandbox-policy.mjs");
         Assert.Contains(scripts, s => Path.GetFileName(s) == "page-noise.mjs");
         Assert.Contains(scripts, s => Path.GetFileName(s) == "redact.mjs");
+        Assert.Contains(scripts, s => Path.GetFileName(s) == "docker-smoke.mjs");
+        Assert.Contains(scripts, s => Path.GetFileName(s) == "plugin-build.mjs");
         Assert.Contains(scripts, s => Path.GetFileName(s) == "librarymaintenance-index-probe.mjs");
         Assert.Contains(scripts, s => Path.GetFileName(s) == "librarymaintenance-freshness-probe.mjs");
         Assert.Contains(scripts, s => Path.GetFileName(s) == "librarymaintenance-groups-probe.mjs");
@@ -3246,12 +3302,13 @@ public sealed class ScriptsTests
         // server download, such as Jellyfin Enhanced's CDN proxy), jellyfin-web's known page noise it doesn't count
         // (page-noise.mjs), api-docs-probe.mjs against a fake server, and dev-server.ps1's
         // background start that leaves a piped caller's handles alone (dev-server-launch), and the
-        // Bookmarks requests probe's callers behind another plugin's fetch wrapper (Bookmarks 1.2.1).
+        // Bookmarks requests probe's callers behind another plugin's fetch wrapper (Bookmarks 1.2.1), and docker-smoke.mjs's
+        // work-folder guard and its wait for the server's start-up.
         var node = NodeRunner.FindNode();
         Assert.SkipWhen(node is null, "Node.js is not on the PATH.");
 
         var files = Directory.EnumerateFiles(Path.Combine(Scripts, "tests"), "*.test.mjs").Order(StringComparer.Ordinal).ToList();
-        Assert.Equal(["api-docs-probe.test.mjs", "bookmarks-requests-probe.test.mjs", "dev-server-launch.test.mjs", "page-noise.test.mjs", "redact.test.mjs", "sandbox-policy.test.mjs"], files.Select(Path.GetFileName));
+        Assert.Equal(["api-docs-probe.test.mjs", "bookmarks-requests-probe.test.mjs", "dev-server-launch.test.mjs", "docker-smoke.test.mjs", "page-noise.test.mjs", "plugin-build.test.mjs", "redact.test.mjs", "sandbox-policy.test.mjs"], files.Select(Path.GetFileName));
         foreach (var file in files)
         {
             var run = await NodeRunner.RunAsync(node!, ["--test", file], cancellationToken: TestContext.Current.CancellationToken);

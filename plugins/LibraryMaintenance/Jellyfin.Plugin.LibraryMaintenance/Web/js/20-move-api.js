@@ -68,8 +68,10 @@ function moveLoadCapabilities(force) {
         return admin ? kit.api('GET', KIT_BUILD.route + '/Capabilities') : MOVE_NO_CAPABILITIES;
     }).then(function (caps) {
         return caps && typeof caps === 'object' ? caps : MOVE_NO_CAPABILITIES;
-    }, function () {
+    }, function (error) {
         // A failed request keeps what was known (the next viewshow asks again); with nothing known, everything is off.
+        // The console says why the entry is missing (kit.report writes the same failure once a minute at most).
+        kit.report(error, 'Move capabilities');
         return moveData.user === user && moveData.caps ? moveData.caps : MOVE_NO_CAPABILITIES;
     }).then(function (caps) {
         if (moveData.capsLoading && moveData.capsLoading.promise === promise) {
@@ -97,14 +99,9 @@ function moveForgetUser() {
     moveData.eligibility = {};
 }
 
-// An item id as a key: jellyfin-web writes ids without dashes, the server's DTOs with them.
-function moveIdKey(id) {
-    return String(id || '').replace(/-/g, '').toLowerCase();
-}
-
 // The server's eligibility of an item while kept, else null.
 function moveEligibilityOf(id) {
-    const known = id ? moveData.eligibility[moveIdKey(id)] : null;
+    const known = id ? moveData.eligibility[kit.id(id)] : null;
     if (!known || Date.now() - known.at > MOVE_ELIGIBILITY_TTL_MS) {
         return null;
     }
@@ -123,7 +120,7 @@ function moveRemember(dto) {
         return;
     }
 
-    moveData.eligibility[moveIdKey(dto.ItemId)] = {
+    moveData.eligibility[kit.id(dto.ItemId)] = {
         at: Date.now(),
         eligible: dto.Eligible === true,
         code: dto.Code || null,
@@ -161,8 +158,9 @@ function moveFlushEligibility() {
             batch.forEach(function (id) {
                 moveSettle(id, moveEligibilityOf(id));
             });
-        }, function () {
+        }, function (error) {
             // Not kept: the menu falls back to its synchronous rule and the dialog to the server's answer.
+            kit.report(error, 'Move eligibility');
             batch.forEach(function (id) {
                 moveSettle(id, null);
             });

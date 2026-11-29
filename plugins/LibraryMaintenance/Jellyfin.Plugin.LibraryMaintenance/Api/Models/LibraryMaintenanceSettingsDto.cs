@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Jellyfin.Plugin.LibraryMaintenance.Api.Models;
 
 /// <summary>
-/// The settings on the Settings tab (and since 1.1.0.5 the web client's and Move's switches):
+/// The settings on the Settings tab (the duplicate-finding fields and the web client's and Move's switches):
 /// what <c>GET /Admin/Settings</c> answers, what <c>POST /Admin/Settings</c> takes, and an export's <c>Settings</c>. On a POST
 /// a field left out (null) keeps its saved value.
 /// </summary>

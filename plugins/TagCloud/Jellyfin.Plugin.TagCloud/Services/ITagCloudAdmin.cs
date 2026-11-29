@@ -1,3 +1,4 @@
+using System;
 using Jellyfin.Plugin.TagCloud.Api.Models;
 
 namespace Jellyfin.Plugin.TagCloud.Services;
@@ -16,6 +17,7 @@ public interface ITagCloudAdmin
     /// <summary>
     /// Asks for a full rebuild of the index; it runs in the background.
     /// </summary>
-    /// <returns>The status as the rebuild is asked for.</returns>
-    TagCloudStatusDto RequestRebuild();
+    /// <param name="adminId">The admin who asked, for the log; null for a request made with an API key.</param>
+    /// <returns>The status just before the rebuild is asked for.</returns>
+    TagCloudStatusDto RequestRebuild(Guid? adminId);
 }

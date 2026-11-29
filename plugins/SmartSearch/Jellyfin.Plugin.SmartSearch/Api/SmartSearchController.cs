@@ -61,7 +61,7 @@ public class SmartSearchController : ControllerBase
     /// <summary>
     /// Gets the fields, sort keys and item kinds a query may use, for the rule builder. Administrator-only fields
     /// (<c>Path</c>) are listed only for callers that pass Jellyfin's <c>RequiresElevation</c> policy. <c>AutoCollections</c>
-    /// says whether auto-collections are on and whether the caller manages them.
+    /// says whether dynamic collections are on and whether the caller manages them.
     /// </summary>
     /// <response code="200">The fields, sort keys and item kinds.</response>
     /// <response code="403">The request authenticated with an API key, or its user no longer exists.</response>

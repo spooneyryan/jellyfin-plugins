@@ -3,7 +3,7 @@ using Jellyfin.Plugin.Kit.Sqlite;
 namespace Jellyfin.Plugin.UserRatings.Storage.Migrations;
 
 /// <summary>
-/// <c>M004_DeletionOrigin</c>, schema version 4 of <c>userratings.db</c> (since 0.3.20): where a
+/// <c>M004_DeletionOrigin</c>, schema version 4 of <c>userratings.db</c>: where a
 /// tombstone or a former member was made (<see cref="RatingValues.DeletionOrigin"/>), so a restore re-applies only this
 /// server's own deletions and undoes an import's with the rest of the import. Two columns added in place, with a default:
 /// no table rebuild, and every row there is reads <c>Local</c>, as it was made here or by an import before this version.

@@ -32,7 +32,7 @@ internal sealed record Bookmark
 
     /// <summary>
     /// Gets the id of the bookmarked library item. <see cref="Guid.Empty"/> only for <see cref="BookmarkOrigin.Adopted"/>
-    /// records (from 1.3.0), which no code may look up: <see cref="BookmarkRecordRules.HasLibraryItem"/> guards every
+    /// records, which no code may look up: <see cref="BookmarkRecordRules.HasLibraryItem"/> guards every
     /// lookup, because 10.11.5's <c>GetItemById(Guid.Empty)</c> throws.
     /// </summary>
     public Guid ItemId { get; init; }

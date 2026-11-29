@@ -94,7 +94,7 @@ function fillOwnerSelect(page) {
     const wanted = page.state.user || '';
     const users = clipsAdminScope(page) && page.summary && Array.isArray(page.summary.Users) ? page.summary.Users : [];
     const choices = [{ value: '', text: 'All owners' }].concat(users.map(function (user) {
-        return { value: pageItemKey(user.UserId), text: (user.UserName || '') + ' (' + (user.Count || 0) + ')' };
+        return { value: kit.id(user.UserId), text: (user.UserName || '') + ' (' + (user.Count || 0) + ')' };
     }));
     if (wanted && !choices.some(function (choice) {
         return choice.value === wanted;
@@ -109,7 +109,7 @@ function fillOwnerSelect(page) {
     }).join('\u0001');
     if (page.ownerChoices !== signature) {
         const focused = document.activeElement === page.ownerSelect;
-        page.ownerSelect.replaceChildren.apply(page.ownerSelect, choices.map(function (choice) {
+        kit.clear(page.ownerSelect).append(...choices.map(function (choice) {
             return h('option', { value: choice.value, text: choice.text });
         }));
         page.ownerChoices = signature;
@@ -130,14 +130,14 @@ function clipsAdminSummaryText(summary, userKey) {
 
     if (userKey) {
         const user = summary.Users.filter(function (u) {
-            return pageItemKey(u.UserId) === userKey;
+            return kit.id(u.UserId) === userKey;
         })[0];
         return user
-            ? [user.UserName || '', plural(user.Count || 0, 'clip'), formatSize(user.TotalBytes || 0)].join(' · ')
+            ? [user.UserName || '', kit.format.count(user.Count || 0, 'clip'), formatSize(user.TotalBytes || 0)].join(' · ')
             : 'No clips of this user';
     }
 
-    return ['All users', plural(summary.Count || 0, 'clip'), formatSize(summary.TotalBytes || 0), plural(summary.Users.length, 'user')].join(' · ');
+    return ['All users', kit.format.count(summary.Count || 0, 'clip'), formatSize(summary.TotalBytes || 0), kit.format.count(summary.Users.length, 'user')].join(' · ');
 }
 
 // A row's owner: the name as the server has it now (a deleted user's "Deleted user (id)"), isolated for bidi text.
@@ -181,13 +181,13 @@ function copyClipPath(text, node) {
 
         toast('The path is selected: press Ctrl+C to copy it.');
     };
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(text).then(function () {
+    kit.copyText(text).then(function (copied) {
+        if (copied) {
             toast('Path copied.');
-        }, select);
-    } else {
-        select();
-    }
+        } else {
+            select();
+        }
+    });
 }
 
 // The scope's row actions, in order, as clipActions gives them: { icon, label, run, suggested }.
@@ -196,7 +196,7 @@ function clipAdminActions(page, clip) {
     const c = clip.Clip || {};
     const state = c.State;
     const writable = capabilities.StoreReadOnly !== true;
-    const key = pageItemKey(clip.Id);
+    const key = kit.id(clip.Id);
     const actions = [];
     if (state === 'Ready' && capabilities.CanDownloadClips === true) {
         actions.push({ icon: 'ondemand_video', label: 'Preview', run: function () {
@@ -243,15 +243,9 @@ function clipAdminActions(page, clip) {
     return actions;
 }
 
-// A name or a file name inside a sentence, isolated (FSI U+2068 ... PDI U+2069): its own direction, so a
-// name in a right-to-left script never reorders the words around it.
-function isolate(text) {
-    return '\u2068' + String(text) + '\u2069';
-}
-
 // Whose clip a sentence names: "alice's" (the name isolated), or for a deleted user "this deleted user's".
 function clipOwnerPossessive(clip) {
-    return clip.UserDeleted === true ? 'this deleted user\'s' : clip.UserName ? isolate(clip.UserName) + '\'s' : 'this user\'s';
+    return clip.UserDeleted === true ? 'this deleted user\'s' : clip.UserName ? kit.text.isolate(clip.UserName) + '\'s' : 'this user\'s';
 }
 
 // An admin route refused the scope (403): the setting "Admins can see and manage every user's clips" was
@@ -279,7 +273,7 @@ function clipsAdminTurnedOff(page, error) {
     kit.pages.setParams(CLIPS_PAGE.key, params, { replace: true });
     if (page.context.isCurrent() && currentClipsPage === page) {
         const focused = page.body.contains(document.activeElement);
-        page.body.replaceChildren();
+        kit.clear(page.body);
         page.body.classList.remove('jfbm-clips-all-users');
         renderClipsPage(page.body, params, page.context).then(function () {
             const now = currentClipsPage;
@@ -316,10 +310,10 @@ async function cancelAdminClipJob(page, clip) {
 
     toast('Clip cancelled.');
     if (updated && updated.Id) {
-        replaceClipRow(page, pageItemKey(clip.Id), updated);
+        replaceClipRow(page, kit.id(clip.Id), updated);
     }
 
-    await refreshClipKeys(page, [pageItemKey(clip.Id)]);
+    await refreshClipKeys(page, [kit.id(clip.Id)]);
 }
 
 // "Delete" (a file that is there) or "Forget" (one that is gone) of another user's clip: a confirmation naming whose clip and
@@ -329,7 +323,7 @@ async function cancelAdminClipJob(page, clip) {
 // folder offline or not recognised, its last rename not finished: 503, the row read again); a clip gone (404) closes it.
 function confirmAdminClipDelete(page, clip, forget) {
     const c = clip.Clip || {};
-    const key = pageItemKey(clip.Id);
+    const key = kit.id(clip.Id);
     let cancel = null;
     const dialog = kit.dialog({
         title: forget ? 'Forget clip?' : 'Delete clip?',
@@ -344,9 +338,9 @@ function confirmAdminClipDelete(page, clip, forget) {
     const text = forget
         ? 'Remove ' + whose + ' entry for this clip? Its file is already gone.' + (clip.BookmarkDeleted === true ? ' Their bookmark was deleted, so it disappears from their list.' : ' Their bookmark stays.')
         : clip.BookmarkDeleted === true
-            ? 'Delete ' + whose + ' clip "' + isolate(clipTitle(clip)) + '"? Their bookmark was already deleted, so it disappears from their list.'
-            : 'Delete ' + whose + ' clip file "' + isolate(c.FileName || clipTitle(clip)) + '"' + (typeof c.FileSize === 'number' ? ' (' + formatSize(c.FileSize) + ')' : '') + '? Their bookmark stays.';
-    const error = h('div', { class: kit.cls('error') + ' jfbm-clip-dialog-error', role: 'alert' });
+            ? 'Delete ' + whose + ' clip "' + kit.text.isolate(clipTitle(clip)) + '"? Their bookmark was already deleted, so it disappears from their list.'
+            : 'Delete ' + whose + ' clip file "' + kit.text.isolate(c.FileName || clipTitle(clip)) + '"' + (typeof c.FileSize === 'number' ? ' (' + formatSize(c.FileSize) + ')' : '') + '? Their bookmark stays.';
+    const error = kit.errorLine('jfbm-clip-dialog-error');
     const confirm = kit.button(forget ? 'Forget' : 'Delete', {
         variant: 'primary',
         className: forget ? 'jfbm-clip-forget-confirm' : 'jfbm-clip-delete-confirm',
@@ -382,7 +376,7 @@ function confirmAdminClipDelete(page, clip, forget) {
         }
     });
     cancel = kit.button('Cancel', { onClick: dialog.close });
-    kit.append(dialog.body, h('p', { class: 'jfbm-clip-dialog-text', text: text }), error, h('div', { class: kit.cls('actions') }, [cancel, confirm]));
+    kit.append(dialog.body, h('p', { class: 'jfbm-clip-dialog-text', text: text }), error, kit.actions([cancel, confirm]));
     return dialog;
 }
 

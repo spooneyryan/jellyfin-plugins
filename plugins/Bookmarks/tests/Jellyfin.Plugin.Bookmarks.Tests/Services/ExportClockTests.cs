@@ -8,8 +8,8 @@ using Xunit;
 namespace Jellyfin.Plugin.Bookmarks.Tests.Services;
 
 /// <summary>
-/// Bookmarks 1.2.1: every export of Bookmarks' (the bookmarks, the user data demo, the library demo) dates its file by the
-/// server's <see cref="TimeProvider"/>, as User Ratings' does, never by the envelope's default of the real clock: in the
+/// Every export of Bookmarks' (the bookmarks; in a build with the developer demos also the user data demo and the library
+/// demo) dates its file by the server's <see cref="TimeProvider"/>, as User Ratings' does, never by the envelope's default of the real clock: in the
 /// compiled code, each method that calls <see cref="ExportEnvelope.Create"/> reads <see cref="TimeProvider.GetUtcNow"/>.
 /// </summary>
 public sealed class ExportClockTests
@@ -23,7 +23,11 @@ public sealed class ExportClockTests
             .Where(m => MethodBodyReferences.FindMembers(m).Any(IsCreate))
             .ToList();
 
+#if KIT_DEMOS
         Assert.Equal(3, exports.Count);
+#else
+        Assert.Single(exports);
+#endif
         Assert.All(exports, m => Assert.True(
             MethodBodyReferences.FindMembers(m).Any(r => r.DeclaringType == typeof(TimeProvider) && r.Name == nameof(TimeProvider.GetUtcNow)),
             m.DeclaringType!.Name + "." + m.Name + " calls ExportEnvelope.Create without the server's clock"));

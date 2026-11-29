@@ -90,7 +90,7 @@ public sealed class SettingsApiTests
         var (status, problem) = await api.JsonAsync(HttpMethod.Put, SettingsPath + "?ifPreview=" + (string?)dry!["PreviewToken"], body: body);
 
         Assert.Equal(409, status);
-        Assert.Equal(AccessRolesException.Changed, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)problem!["code"]);
         Assert.Contains("(ReconcileIntervalMinutes)", (string?)problem["detail"], StringComparison.Ordinal);
         Assert.Equal(("Reapply", 10, 0), (api.Configuration.DriftPolicy, api.Configuration.ReconcileIntervalMinutes, api.Saves));
         Assert.Empty(api.Audit.Read(0, 10, null, AuditActions.SettingsChanged, null).Items);
@@ -116,7 +116,7 @@ public sealed class SettingsApiTests
 
         Assert.Equal(["network"], dry["SecretKeysAdded"]!.AsArray().Select(k => (string?)k));
         Assert.Equal(["encoding", "network", "branding"], dry["Settings"]!["ConfigurationReadAllowList"]!.AsArray().Select(k => (string?)k));
-        Assert.Equal((400, AccessRolesException.SecretKeys), (refused, (string?)problem!["Code"]));
+        Assert.Equal((400, AccessRolesException.SecretKeys), (refused, (string?)problem!["code"]));
         Assert.Equal(["encoding"], keysAfterRefusal);
         Assert.Equal(200, status);
         Assert.Equal(["encoding", "network", "branding"], api.Configuration.ConfigurationReadAllowList);
@@ -128,10 +128,10 @@ public sealed class SettingsApiTests
 
     [Theory]
     [InlineData("""{"ReconcileIntervalMinutes":0}""", "ReconcileIntervalMinutes must be 1 to 60.")]
-    [InlineData("""{"SnapshotsToKeep":101}""", "SnapshotsToKeep must be 0 to 100.")]
+    [InlineData("""{"SnapshotsToKeep":366}""", "SnapshotsToKeep must be 0 to 365.")]
     [InlineData("""{"AuditRetentionMonths":-1}""", "AuditRetentionMonths must be 0 to 120.")]
     [InlineData("""{"DriftPolicy":"Sometimes"}""", "DriftPolicy must be Reapply or ReportOnly.")]
-    [InlineData("""{"LibraryHardening":"Strict"}""", "LibraryHardening Strict arrives in 1.1: choose Off or Standard.")]
+    [InlineData("""{"LibraryHardening":"Strict"}""", "LibraryHardening Strict isn't available: choose Off or Standard.")]
     [InlineData("""{"FirstLoadMode":"Never"}""", "FirstLoadMode must be HideUntilKnown or ShowUntilKnown.")]
     [InlineData("""{"BlockedNavigationNotice":"Loud"}""", "BlockedNavigationNotice must be Toast or Silent.")]
     [InlineData("""{"NonAdminConfigurationReads":"Off"}""", "NonAdminConfigurationReads must be AllowList or Redact.")]

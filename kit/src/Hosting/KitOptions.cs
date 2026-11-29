@@ -20,7 +20,7 @@ internal sealed partial class KitOptions
     public const string FallbackLoggerCategory = "Jellyfin.Plugin.Kit";
 
     /// <summary>
-    /// Gets the display name, equal to build.yaml's <c>name</c> (for example <c>Bookmarks</c>).
+    /// Gets the display name, equal to build.yaml's <c>name</c> (for example <c>Bookmarks And Clips</c>).
     /// </summary>
     public required string PluginName { get; init; }
 
@@ -66,8 +66,8 @@ internal sealed partial class KitOptions
 
     /// <summary>
     /// Gets a value indicating whether the plugin's settings page offers an admin <i>Start empty</i> for the list of users
-    /// deleted on this server, <c>kit-users.json</c>, while it can't be read (<see cref="Users.UserReconciler.StartMarksEmptyAsync"/>;
-    /// since the JSON store's hardening). It words the store's banner and the log: with a page, the admin is sent
+    /// deleted on this server, <c>kit-users.json</c>, while it can't be read (<see cref="Users.UserReconciler.StartMarksEmptyAsync"/>).
+    /// It words the store's banner and the log: with a page, the admin is sent
     /// there; without, to fix or move the file with the server stopped. False by default.
     /// </summary>
     public bool UsersRecoveryPage { get; init; }
@@ -75,8 +75,8 @@ internal sealed partial class KitOptions
     /// <summary>
     /// Gets the clock of the kit's record lifecycle: the verify sweep's detach times, the detached records'
     /// retention and reattach, and the daily maintenance. Resolved once, when those services are created. The system clock
-    /// by default; a developer build may move it on to check retention in a sandbox ("advance the clock (dev build
-    /// flag)"), as Bookmarks' Debug build does with its setting <c>DeveloperClockOffsetDays</c>.
+    /// by default; a developer build may move it on to check retention in a sandbox, as Bookmarks' Debug build does with
+    /// its setting <c>DeveloperClockOffsetDays</c>.
     /// </summary>
     public Func<IServiceProvider, TimeProvider> Clock { get; init; } = static _ => TimeProvider.System;
 
@@ -144,7 +144,8 @@ internal sealed partial class KitOptions
 
     /// <summary>
     /// Gets the logger category of a kit component: <c>Jellyfin.Plugin.&lt;X&gt;.Kit.&lt;Component&gt;</c>, so kit log
-    /// lines say which plugin they come from.
+    /// lines say which plugin they come from. Only kit classes log there; a plugin's own class logs under its own type
+    /// name (<see cref="KitServiceProviderExtensions"/> has the rule).
     /// </summary>
     /// <param name="component">The component, for example <c>AbiGuard</c>.</param>
     /// <returns>The category.</returns>
@@ -189,7 +190,7 @@ internal sealed partial class KitOptions
             problems.Add($"SchemaPrefix '{SchemaPrefix}' must be a PascalCase name such as 'UserRatings'.");
         }
 
-        if (!DomPrefix().IsMatch(Prefix ?? string.Empty))
+        if (!IsDomPrefix(Prefix))
         {
             problems.Add($"Prefix '{Prefix}' must be lower-case letters and digits starting with 'jf', such as 'jfur'.");
         }
@@ -230,7 +231,7 @@ internal sealed partial class KitOptions
                 continue;
             }
 
-            if (!PageKey().IsMatch(page.Key ?? string.Empty))
+            if (!IsPageKey(page.Key))
             {
                 yield return $"Page key '{page.Key}' must be lower-case letters, digits and '-', such as 'clips'.";
             }
@@ -263,6 +264,21 @@ internal sealed partial class KitOptions
             yield return $"A plugin with user pages needs its assembly named Jellyfin.Plugin.{RoutePrefix}: the browser builds the Plugin Pages Ids from the route prefix.";
         }
     }
+
+    /// <summary>
+    /// Tells whether a text is a DOM prefix such as <c>jfbm</c>: <c>jf</c> and 2 to 8 lower-case letters or digits.
+    /// </summary>
+    /// <param name="value">The text.</param>
+    /// <returns><c>true</c> when it is one.</returns>
+    internal static bool IsDomPrefix(string? value) => DomPrefix().IsMatch(value ?? string.Empty);
+
+    /// <summary>
+    /// Tells whether a text is a page or route key such as <c>clips</c>: 1 to 40 lower-case letters, digits and
+    /// <c>-</c>, not starting with <c>-</c>.
+    /// </summary>
+    /// <param name="value">The text.</param>
+    /// <returns><c>true</c> when it is one.</returns>
+    internal static bool IsPageKey(string? value) => PageKey().IsMatch(value ?? string.Empty);
 
     [GeneratedRegex("^[A-Z][A-Za-z0-9]{1,39}$")]
     private static partial Regex PascalCaseName();

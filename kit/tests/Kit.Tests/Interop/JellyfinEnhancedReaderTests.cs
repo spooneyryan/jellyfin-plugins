@@ -10,6 +10,7 @@ using System.Xml.Linq;
 using Jellyfin.Plugin.Kit.Interop;
 using Jellyfin.Plugin.Kit.Tests.TestHosting;
 using Jellyfin.Plugin.Kit.TestSupport;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.Kit.TestSupport.PluginIdentity;
 using Jellyfin.Plugin.Kit.TestSupport.Time;
 using Jellyfin.Plugin.Kit.Web.Pages;
@@ -17,6 +18,7 @@ using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Model.Plugins;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
@@ -404,6 +406,16 @@ public sealed class JellyfinEnhancedReaderTests : IDisposable
             Assert.StartsWith("Not valid JSON (the file may be being written; try again)", partial.Problem, StringComparison.Ordinal);
             Assert.True(writer.CanWrite);
         }
+    }
+
+    [Fact]
+    public void AFileHeldByAnotherProgram_IsReportedNotThrown()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that it can't be read is Windows' share mode.");
+        var reader = Reader();
+        Directory.CreateDirectory(reader.DataFolder);
+        var reviews = Path.Combine(reader.DataFolder, "reviews.json");
+        File.WriteAllText(reviews, "{\"Reviews\": {}}");
 
         using (new FileStream(reviews, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
@@ -550,6 +562,7 @@ public sealed class JellyfinEnhancedReaderTests : IDisposable
     [Fact]
     public void AFileThatCantBeRead_SaysItsNameAndAPlainReason_NeverItsPath()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that it can't be read is Windows' share mode.");
         var reader = Reader();
         Directory.CreateDirectory(reader.DataFolder);
         var reviews = Path.Combine(reader.DataFolder, JellyfinEnhancedFiles.ReviewsFile);
@@ -604,8 +617,33 @@ public sealed class JellyfinEnhancedReaderTests : IDisposable
         return reader.ReadSettings();
     }
 
-    private JellyfinEnhancedReader Reader(IPluginManager? pluginManager = null)
-        => new(Paths(), pluginManager, new ServiceCollection().BuildServiceProvider(), NullLogger.Instance);
+    [Fact]
+    public void AProblemThatLasts_IsOneWarning_ThenDebug_AndItsEndIsSaid()
+    {
+        // A settings page asks on every load; while the file stays broken the log says so once.
+        var logger = new ListLogger();
+        var reader = Reader(logger: logger);
+        File.WriteAllText(reader.SettingsFile, "<PluginConfiguration><Oops");
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.NotNull(reader.ReadSettings().Problem);
+        }
+
+        Assert.Single(logger.At(LogLevel.Warning), e => e.Message.Contains("isn't well-formed XML", StringComparison.Ordinal));
+        Assert.Equal(2, logger.At(LogLevel.Debug).Count(e => e.Message.Contains("still isn't well-formed XML", StringComparison.Ordinal)));
+
+        File.WriteAllText(reader.SettingsFile, "<PluginConfiguration />");
+        Assert.Null(reader.ReadSettings().Problem);
+        Assert.Single(logger.At(LogLevel.Information), e => e.Message == "Jellyfin Enhanced's " + reader.SettingsFile + " can be read again");
+
+        File.WriteAllText(reader.SettingsFile, "<PluginConfiguration><Oops");
+        Assert.NotNull(reader.ReadSettings().Problem);
+        Assert.Equal(2, logger.At(LogLevel.Warning).Count());
+    }
+
+    private JellyfinEnhancedReader Reader(IPluginManager? pluginManager = null, ILogger? logger = null)
+        => new(Paths(), pluginManager, new ServiceCollection().BuildServiceProvider(), logger ?? NullLogger.Instance);
 
     private IApplicationPaths Paths()
     {

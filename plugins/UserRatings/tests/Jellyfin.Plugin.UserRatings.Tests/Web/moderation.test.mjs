@@ -301,7 +301,7 @@ test('Remove…: the dry run first ("Remove text only" chosen), Cancel focused; 
     assert.ok(t.page.document.activeElement === dialog.querySelector('.jfur-mod-cancel'), 'Cancel focused');
     let sent = calls(t.page, 'DELETE', /Admin\/Reviews\/r2$/);
     assert.deepEqual(plain(sent[0].query), { textOnly: 'true' }, 'a dry run');
-    assert.equal(text(dialog.querySelector('.jfur-mod-preview')), 'The review goes; the stars stay (3.5 out of 5). Its earlier copies in the archive go too. A snapshot of the ratings database is taken first, kept for 7 days.');
+    assert.equal(text(dialog.querySelector('.jfur-mod-preview')), 'The review goes; the stars stay (3.5 out of 5). Its earlier copies in the archive go too. A snapshot of the ratings database is taken first. Snapshots like this one are kept for up to 7 days, and only the newest 50 of them.');
     radios[1].checked = true;
     t.page.dispatch(radios[1], 'change');
     assert.equal(dialog.querySelector('.jfur-mod-confirm').disabled, true, 'Remove waits for the new check');
@@ -514,7 +514,7 @@ test('the moderation log: newest first as the server pages it, who (an admin, an
     assert.deepEqual(cells(last[1]).slice(1, 7), ['The server', 'Relinked', 'member 201', 'Title 201', 'A merged version', '']);
     assert.deepEqual(cells(last[2]).slice(2, 6), ['SomethingNew', 'member 202', 'Title 202', 'Unheard'], 'a newer server\'s codes as it wrote them');
     const action = t.q('.jfur-mod-log-action');
-    assert.deepEqual(plain(action.querySelectorAll('option').map((o) => o.value)), ['', 'RemoveText', 'RemoveEntry', 'Relink', 'Archive', 'Purge', 'ImportJe', 'ImportNative', 'ImportEnvelope', 'UserDeleted', 'UserAnonymized', 'UserOrphaned', 'UserRemapped', 'MirrorBackfill', 'RestoreSnapshot', 'Detach', 'StartEmpty'], 'every action the server logs');
+    assert.deepEqual(plain(action.querySelectorAll('option').map((o) => o.value)), ['', 'RemoveText', 'RemoveEntry', 'Relink', 'Archive', 'Purge', 'ImportJe', 'ImportEnvelope', 'UserDeleted', 'UserAnonymized', 'UserOrphaned', 'UserRemapped', 'RestoreSnapshot', 'Detach', 'StartEmpty'], 'every action the server writes');
     assert.ok(action.querySelectorAll('option').every((o) => o.textContent.indexOf('mod.') < 0), 'each with its words');
     action.value = 'UserDeleted';
     t.page.dispatch(action, 'change');

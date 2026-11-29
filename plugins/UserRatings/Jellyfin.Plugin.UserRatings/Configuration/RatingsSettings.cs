@@ -15,7 +15,7 @@ namespace Jellyfin.Plugin.UserRatings.Configuration;
 /// its range. One reader, so no service parses a setting string of its own.
 /// </summary>
 /// <remarks>
-/// <para><b>Why the names are strings.</b> Jellyfin 10.11.5's <c>BasePlugin&lt;T&gt;.LoadConfiguration</c> catches any
+/// <para><b>Why the names are strings.</b> Jellyfin's <c>BasePlugin&lt;T&gt;.LoadConfiguration</c> (10.11 and 12.4 alike) catches any
 /// failure to deserialize the settings file and saves a new file of defaults over it
 /// (<c>v10.11.5:MediaBrowser.Common/Plugins/BasePluginOfT.cs:184-198</c>), and its XML serializer throws on an enum value it
 /// doesn't know. So a value a newer build writes (or a downgrade meets) would reset every setting the admin made; a string
@@ -24,7 +24,9 @@ namespace Jellyfin.Plugin.UserRatings.Configuration;
 /// <see cref="DeletedUserPolicy"/> <c>KeepAsOrphan</c> (never <c>Delete</c>, which can't be undone, though <c>Delete</c>
 /// stays the configured default); <see cref="WhoCanRate"/> <c>SelectedUsers</c> (nobody gains the right to rate; nobody
 /// loses the right to read); <see cref="RateableItemTypes"/> the known names only, or the default list when none is
-/// known; the display settings their defaults. Each value it couldn't read is listed in <see cref="Problems"/>.</para>
+/// known; the display settings their defaults. Each value it couldn't read is listed in <see cref="Problems"/>, except
+/// a reserved setting's (<see cref="SettingField.Reserved"/>): those change nothing and the Settings tab doesn't show
+/// them, so their values are read with the same fallbacks but never named as problems.</para>
 /// </remarks>
 internal sealed record RatingsSettings
 {
@@ -36,9 +38,6 @@ internal sealed record RatingsSettings
 
     /// <summary>The most days moderation log rows are kept for; 0 keeps every row.</summary>
     public const int MaxModerationLogDays = 3650;
-
-    // The kit's three page host modes (PageHostMode), as the Settings tab names them.
-    private static readonly string[] PageHostModeNames = ["FallbackOnly", "Auto", "PluginPagesOnly"];
 
     /// <summary>Gets the default rateable kinds (tracks and box sets off).</summary>
     public static IReadOnlySet<BaseItemKind> DefaultRateableItemTypes { get; } = ImmutableHashSet.Create(
@@ -95,11 +94,8 @@ internal sealed record RatingsSettings
     /// <summary>Gets a value indicating whether the section starts expanded.</summary>
     public bool SectionExpandedByDefault { get; init; } = true;
 
-    /// <summary>Gets a value indicating whether posters show badges (1.1).</summary>
+    /// <summary>Gets a value indicating whether posters would show badges (reserved: only <c>Display.Posters</c> reads it).</summary>
     public bool ShowOnPosters { get; init; }
-
-    /// <summary>Gets a value indicating whether the Top Rated page is wanted (1.1; registering it needs a restart).</summary>
-    public bool EnableTopRatedPage { get; init; } = true;
 
     /// <summary>Gets how many ratings an item needs before its average shows, 1 to 10.</summary>
     public int MinRatingsForAverage { get; init; } = 1;
@@ -110,10 +106,10 @@ internal sealed record RatingsSettings
     /// <summary>Gets where the Rate button shows.</summary>
     public DetailButtonMode ShowDetailButton { get; init; } = DetailButtonMode.Auto;
 
-    /// <summary>Gets what a poster badge shows (1.1).</summary>
+    /// <summary>Gets what a poster badge would show (reserved: only <c>Display.Posters</c> reads it).</summary>
     public PosterBadgeContent PosterBadgeContent { get; init; } = PosterBadgeContent.Average;
 
-    /// <summary>Gets a poster badge's corner (1.1).</summary>
+    /// <summary>Gets a poster badge's corner (reserved: only <c>Display.Posters</c> reads it).</summary>
     public PosterBadgePosition PosterBadgePosition { get; init; } = PosterBadgePosition.TopStart;
 
     /// <summary>Gets how many days the moderation log's rows are kept (the daily maintenance deletes
@@ -121,13 +117,13 @@ internal sealed record RatingsSettings
     public int ModerationLogDays { get; init; } = 365;
 
     /// <summary>Gets how many daily snapshots the maintenance keeps (<c>SnapshotsToKeep</c>, the kit's daily class), 0 to
-    /// <see cref="RatingsSettingsFields.MaxSnapshotsToKeep"/>; 0 takes none (since 0.3.18:
-    /// it was read straight from the configuration, held only to 0 at the low end).</summary>
+    /// <see cref="RatingsSettingsFields.MaxSnapshotsToKeep"/>; 0 takes none; a value out of range is held to it and named
+    /// in Problems.</summary>
     public int SnapshotsToKeep { get; init; } = 7;
 
     /// <summary>Gets after how many days a detached rating moves into the archive (<c>DetachedRetentionDays</c>),
-    /// 0 to <see cref="RatingsLibraryConsumer.MaxRetentionDays"/>; 0 keeps them live (since 0.3.18, as
-    /// <see cref="SnapshotsToKeep"/>: a value out of range was held to it with no problem named).</summary>
+    /// 0 to <see cref="RatingsLibraryConsumer.MaxRetentionDays"/>; 0 keeps them live; out of range as
+    /// <see cref="SnapshotsToKeep"/>.</summary>
     public int DetachedRetentionDays { get; init; } = 90;
 
     /// <summary>Gets what happens to a deleted user's ratings.</summary>
@@ -164,17 +160,16 @@ internal sealed record RatingsSettings
             ShowHistogram = configuration.ShowHistogram,
             SectionExpandedByDefault = configuration.SectionExpandedByDefault,
             ShowOnPosters = configuration.ShowOnPosters,
-            EnableTopRatedPage = configuration.EnableTopRatedPage,
             MinRatingsForAverage = Clamp(configuration.MinRatingsForAverage, 1, 10, nameof(PluginConfiguration.MinRatingsForAverage), problems),
             ReviewsPageSize = Clamp(configuration.ReviewsPageSize, 5, 50, nameof(PluginConfiguration.ReviewsPageSize), problems),
             ShowDetailButton = ParseName(configuration.ShowDetailButton, DetailButtonMode.Auto, nameof(PluginConfiguration.ShowDetailButton), problems),
-            PosterBadgeContent = ParseName(configuration.PosterBadgeContent, PosterBadgeContent.Average, nameof(PluginConfiguration.PosterBadgeContent), problems),
-            PosterBadgePosition = ParseName(configuration.PosterBadgePosition?.Replace("-", string.Empty, StringComparison.Ordinal), PosterBadgePosition.TopStart, nameof(PluginConfiguration.PosterBadgePosition), problems),
+            PosterBadgeContent = ParseName(configuration.PosterBadgeContent, PosterBadgeContent.Average, nameof(PluginConfiguration.PosterBadgeContent), problems: null),
+            PosterBadgePosition = ParseName(configuration.PosterBadgePosition?.Replace("-", string.Empty, StringComparison.Ordinal), PosterBadgePosition.TopStart, nameof(PluginConfiguration.PosterBadgePosition), problems: null),
             ModerationLogDays = Clamp(configuration.ModerationLogDays, 0, MaxModerationLogDays, nameof(PluginConfiguration.ModerationLogDays), problems),
             SnapshotsToKeep = Clamp(configuration.SnapshotsToKeep, 0, RatingsSettingsFields.MaxSnapshotsToKeep, nameof(PluginConfiguration.SnapshotsToKeep), problems),
             DetachedRetentionDays = Clamp(configuration.DetachedRetentionDays, 0, RatingsLibraryConsumer.MaxRetentionDays, nameof(PluginConfiguration.DetachedRetentionDays), problems),
             DeletedUserPolicy = ParsePolicy(configuration.DeletedUserPolicy, problems),
-            Problems = CheckPageHostMode(configuration.PageHostMode, problems)
+            Problems = problems
         };
     }
 
@@ -193,7 +188,8 @@ internal sealed record RatingsSettings
     /// <returns>Whether it is rateable.</returns>
     public bool IsRateable(BaseItemKind kind) => RateableItemTypes.Contains(kind);
 
-    private static TEnum ParseName<TEnum>(string? value, TEnum fallback, string setting, List<string> problems)
+    // problems is null for a reserved setting: its fallback is used without naming a problem.
+    private static TEnum ParseName<TEnum>(string? value, TEnum fallback, string setting, List<string>? problems)
         where TEnum : struct, Enum
     {
         var text = value?.Trim();
@@ -202,7 +198,7 @@ internal sealed record RatingsSettings
             return parsed;
         }
 
-        problems.Add(string.Create(CultureInfo.InvariantCulture, $"{setting} '{value}' isn't a value this version knows; {fallback} is used"));
+        problems?.Add(string.Create(CultureInfo.InvariantCulture, $"{setting} '{value}' isn't a value this version knows; {fallback} is used"));
         return fallback;
     }
 
@@ -240,19 +236,6 @@ internal sealed record RatingsSettings
         }
 
         return kinds.ToImmutable();
-    }
-
-    // PageHostMode is read by the Top Rated page's host (1.1), which isn't built: a name it won't know is named now, as the
-    // kit's PageHostModes reads it (blank is the default, FallbackOnly; anything else not one of the three is FallbackOnly).
-    private static List<string> CheckPageHostMode(string? value, List<string> problems)
-    {
-        var text = value?.Trim();
-        if (!string.IsNullOrEmpty(text) && !PageHostModeNames.Contains(text, StringComparer.OrdinalIgnoreCase))
-        {
-            problems.Add(string.Create(CultureInfo.InvariantCulture, $"{nameof(PluginConfiguration.PageHostMode)} '{value}' isn't a value this version knows; FallbackOnly is used"));
-        }
-
-        return problems;
     }
 
     private static int Clamp(int value, int min, int max, string setting, List<string> problems)

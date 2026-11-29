@@ -18,8 +18,8 @@ using Xunit;
 namespace Jellyfin.Plugin.SmartSearch.Tests.Api;
 
 /// <summary>
-/// The auto-collection endpoints over HTTP: an administrator without the collection flag and a user with it manage
-/// auto-collections, anyone else gets 403; an API key may only list and refresh; a create answers 201 with its collection,
+/// The dynamic collection endpoints over HTTP: an administrator without the collection flag and a user with it manage
+/// dynamic collections, anyone else gets 403; an API key may only list and refresh; a create answers 201 with its collection,
 /// and someone else's shared query is copied first.
 /// </summary>
 public sealed class AutoCollectionsApiTests : IAsyncLifetime
@@ -242,7 +242,7 @@ public sealed class AutoCollectionsApiTests : IAsyncLifetime
         Assert.Empty((await _host.OkAsync("GET", "/SmartSearch/AutoCollections/Ids", _host.Kid)).EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, (await _host.SendAsync("GET", "/SmartSearch/AutoCollections/ByCollection/" + box.Id, _host.Kid)).Status);
 
-        // A collection that lost its mark isn't the auto-collection's any more.
+        // A collection that lost its mark isn't the dynamic collection's any more.
         box.ProviderIds.Remove(AutoCollectionDefinition.TetherKey);
         Assert.Empty((await _host.OkAsync("GET", "/SmartSearch/AutoCollections/Ids", _manager)).EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, (await _host.SendAsync("GET", "/SmartSearch/AutoCollections/ByCollection/" + box.Id, _manager)).Status);
@@ -298,7 +298,7 @@ public sealed class AutoCollectionsApiTests : IAsyncLifetime
         var report = await other.OkAsync("POST", "/SmartSearch/Admin/Import?mapUsersBy=Name&dryRun=false", other.Admin, export);
         var part = report.GetProperty("AutoCollections");
         Assert.Equal(1, part.GetProperty("NotCreated").GetInt32());
-        Assert.Contains(part.GetProperty("Notes").EnumerateArray(), n => n.GetString()!.Contains("Create on the Auto-collections tab", StringComparison.Ordinal));
+        Assert.Contains(part.GetProperty("Notes").EnumerateArray(), n => n.GetString()!.Contains("Create the collection on the Dynamic collections tab", StringComparison.Ordinal));
         var imported = Assert.Single(other.AutoCollections.Store.Current.Definitions);
         Assert.Equal(id, imported.Id);
         Assert.Equal(manager.Id, imported.CreatedByUserId);

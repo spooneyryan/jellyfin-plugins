@@ -306,7 +306,8 @@ public sealed class RatingsUserDataOwnerTests : IDisposable
         Assert.NotNull(_fx.Store.GetMeta(RatingsLibraryConsumer.AmbiguousUtcKey));
         Assert.Equal("alice", _owner.KnownUsers.NameOf(_bob));
         Assert.Null(_owner.KnownUsers.NameOf(_alice));
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"rating {loser} on item {item} detached as Ambiguous", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Debug), e => e.Message.Contains($"rating {loser} on item {item} detached as Ambiguous", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains($"Remap by name: 1 ratings detached as Ambiguous, their member's rating there newer: {loser}", StringComparison.Ordinal));
     }
 
     [Fact]

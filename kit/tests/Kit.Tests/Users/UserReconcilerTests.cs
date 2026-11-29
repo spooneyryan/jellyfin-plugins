@@ -164,7 +164,7 @@ public sealed class UserReconcilerTests : IDisposable
         Assert.Equal(3, owner.Records.Count(r => r.UserId == Viewer));
         Assert.Equal("admin", owner.KnownUsers.NameOf(Admin));
         Assert.Null(owner.KnownUsers.NameOf(oldAdmin));
-        Assert.Empty(reconciler.FindUnknownUsers());
+        Assert.Empty(OrphanUsers(reconciler));
         Assert.False(reconciler.LastResult!.GuardTripped);
         Assert.Equal(false, reconciler.Describe()["StoredUsersMismatch"]);
     }
@@ -258,7 +258,7 @@ public sealed class UserReconcilerTests : IDisposable
         Assert.Empty(owner.Deletions);
         Assert.False(reconciler.IsOrphan(Viewer));
         Assert.False(File.Exists(MarksFile));
-        Assert.Empty(reconciler.FindUnknownUsers());
+        Assert.Empty(OrphanUsers(reconciler));
     }
 
     [Fact]
@@ -499,7 +499,7 @@ public sealed class UserReconcilerTests : IDisposable
         Assert.Equal(3, report.Users[Gone]);
         Assert.Equal(["fake-apply-policy-0.json"], report.SafetySnapshots);
         Assert.Equal(2, owner.Records.Count);
-        Assert.Empty(reconciler.FindUnknownUsers());
+        Assert.Empty(OrphanUsers(reconciler));
         Assert.False(reconciler.LastResult!.GuardTripped);
     }
 
@@ -555,7 +555,7 @@ public sealed class UserReconcilerTests : IDisposable
         Assert.Empty(quiet.Snapshots);
         Assert.Equal([(Gone, DeletedUserPolicy.KeepAsOrphan)], quiet.Deletions);
         Assert.Equal(["plain-apply-policy-0.json"], report.SafetySnapshots);
-        Assert.Equal(OrphanMarkSource.PolicyApplied, reconciler.FindUnknownUsers().Single().Mark!.Source);
+        Assert.Equal(nameof(OrphanMarkSource.PolicyApplied), OrphanUsers(reconciler).Single()["Source"]);
     }
 
     [Fact]
@@ -862,4 +862,8 @@ public sealed class UserReconcilerTests : IDisposable
         _disposables.Add(reconciler);
         return reconciler;
     }
+
+    // The unknown users as Diagnostics lists them (Users.OrphanUsers).
+    private static List<IDictionary<string, object?>> OrphanUsers(UserReconciler reconciler)
+        => Assert.IsAssignableFrom<IEnumerable<IDictionary<string, object?>>>(reconciler.Describe()["OrphanUsers"]).ToList();
 }

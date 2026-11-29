@@ -19,7 +19,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Bookmarks.Tests.Clips;
 
 /// <summary>
-/// What a playlist export joins (since 1.5.0 / 2.3.0): every video entry the user may see and download, whose file is a
+/// What a playlist export joins: every video entry the user may see and download, whose file is a
 /// regular one that is there, in playlist order, each whole; the others listed with their reason (an entry the user may not
 /// see without its name); the folder and the name as the user's clips; the poster; a playlist the user may not open is
 /// the same as one that doesn't exist.
@@ -156,6 +156,19 @@ public sealed class PlaylistExportPlannerTests : IDisposable
 
         var enough = _planner.Plan(_library.AddPlaylist("Enough", Enumerable.Repeat<BaseItem?>(movie, PlaylistExportPlanner.MaxItems).ToArray()), _alice)!;
         Assert.Null(enough.Problem);
+    }
+
+    [Fact]
+    public void AnFfmpegOlderThan7_IsTheExportsProblem_BeforeAnythingAboutThePlaylist()
+    {
+        // Debian 12's ffmpeg: no -/filter_complex, so the export would fail after it was queued with ffmpeg's own error.
+        _mediaEncoder.SetupGet(m => m.EncoderVersion).Returns(new Version(5, 1));
+        var song = new MediaBrowser.Controller.Entities.Audio.Audio { Id = Guid.NewGuid(), Name = "Theme" };
+
+        var plan = _planner.Plan(_library.AddPlaylist("Songs", song), _alice)!;
+
+        Assert.True(plan.FfmpegLacking);
+        Assert.StartsWith("Playlist exports need ffmpeg 7.0 or later, and this server has ffmpeg 5.1.", plan.Problem, StringComparison.Ordinal);
     }
 
     [Fact]

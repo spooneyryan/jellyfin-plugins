@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,22 +20,25 @@ public interface IBookmarkRecordsAdmin
     /// </summary>
     /// <param name="by">How to match: <c>Name</c>, the only way (the default).</param>
     /// <param name="dryRun">Whether to only report; true by default.</param>
+    /// <param name="ifPlan">The dry run's <c>PlanToken</c>, optional: a real run given it writes only that plan.</param>
+    /// <param name="adminId">The admin who asks, for the log.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>The report: <c>DryRun</c>, <c>Mapped</c>, <c>Unmatched</c> with reasons, <c>Moved</c>, <c>Snapshots</c>.</returns>
+    /// <returns>The report: <c>DryRun</c>, <c>Mapped</c>, <c>Unmatched</c> with reasons, <c>Moved</c>, <c>Snapshots</c>, <c>PlanToken</c>.</returns>
     /// <exception cref="Kit.Api.PluginException">400 for another <paramref name="by"/>; 409 while the data is read-only (not
-    /// in a dry run).</exception>
-    Task<IDictionary<string, object?>> RemapUsersAsync(string? by, bool? dryRun, CancellationToken cancellationToken);
+    /// in a dry run), or when the plan is no longer the one of <paramref name="ifPlan"/> (nothing written).</exception>
+    Task<IDictionary<string, object?>> RemapUsersAsync(string? by, bool? dryRun, string? ifPlan, Guid adminId, CancellationToken cancellationToken);
 
     /// <summary>
     /// <i>Apply deleted-user policy</i> to unknown user ids: Bookmarks' <c>DeletedUserPolicy</c>, after a
     /// snapshot, as if Jellyfin had just deleted the users.
     /// </summary>
     /// <param name="request">The ids.</param>
+    /// <param name="adminId">The admin who asks, for the log.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The report: <c>Policy</c>, <c>Affected</c>, per user, <c>Snapshots</c>.</returns>
     /// <exception cref="Kit.Api.PluginException">400 for no ids, too many, an empty id or a current user's id; 409 while the
     /// data is read-only.</exception>
-    Task<IDictionary<string, object?>> ApplyDeletedUserPolicyAsync(BookmarkApplyPolicyRequest request, CancellationToken cancellationToken);
+    Task<IDictionary<string, object?>> ApplyDeletedUserPolicyAsync(BookmarkApplyPolicyRequest request, Guid adminId, CancellationToken cancellationToken);
 
     /// <summary>
     /// <i>Purge</i>: deletes detached bookmarks for good, after a snapshot, and with
@@ -43,9 +47,10 @@ public interface IBookmarkRecordsAdmin
     /// </summary>
     /// <param name="olderThanDays">Only bookmarks detached at least this many days ago; every detached one when null.</param>
     /// <param name="includeArchive">Whether to purge the archive's bookmarks too.</param>
+    /// <param name="adminId">The admin who asks, for the log.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The report: <c>Purged</c>, <c>ArchivePurged</c>, <c>Snapshot</c>.</returns>
     /// <exception cref="Kit.Api.PluginException">400 for a negative age; 409 while the data is read-only; 503 when the
     /// archive can't be read.</exception>
-    Task<IDictionary<string, object?>> PurgeDetachedAsync(int? olderThanDays, bool includeArchive, CancellationToken cancellationToken);
+    Task<IDictionary<string, object?>> PurgeDetachedAsync(int? olderThanDays, bool includeArchive, Guid adminId, CancellationToken cancellationToken);
 }

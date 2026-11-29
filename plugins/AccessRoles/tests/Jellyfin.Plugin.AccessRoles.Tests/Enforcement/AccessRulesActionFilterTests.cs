@@ -84,7 +84,7 @@ public sealed class AccessRulesActionFilterTests : IDisposable
     [Fact]
     public async Task ANonAdminWithEveryLock_PassesEveryActionWithoutARule_AndMeetsTheHardeningRulesAsReviewed()
     {
-        // An action with no rule is one lookup and goes on; 1.1's Strict rules are classified, not applied.
+        // An action with no rule is one lookup and goes on; the Strict rules are classified, not applied.
         // The admin-surface and server-wide rules, sent without arguments: the AdminSurfaces rejects, the configuration reads (AllowList, no key) and
         // the restart are refused; the others have nothing to hide and go on. No action is refused for being outside a rule.
         await _h.LockAsync(FilterHarness.EveryLock, _kid.Id);

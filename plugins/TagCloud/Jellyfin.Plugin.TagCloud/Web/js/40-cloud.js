@@ -1,6 +1,7 @@
 // The cloud's renderer: Cloud (packed, an SVG laid out by
 // tcPack) or Rows (flowing lines of plain markup), each word sized and shaded by tcLayout. Words can be clicked (select),
-// held (onHold) and right-clicked (onNarrow), and reached with the keyboard; their tooltip is a <title>. A new layout
+// held (onHold) and right-clicked or given the menu key (onNarrow; a finger's or a pen's long press is only a hold), and
+// reached with the keyboard; their tooltip is a <title>. A new layout
 // keeps the old one up, dimmed, until it arrives, and the same words in the same look are never laid out again. With
 // peek(item), a mouse resting on a word (TC_PEEK_MS) shows a small card by the pointer with a picture (a person's photo, a
 // title's poster), the name and a detail, while the word's own tooltip is left out; leaving the word, scrolling, a press
@@ -10,6 +11,9 @@ const TC_SVG_NS = 'http://www.w3.org/2000/svg';
 
 // Hold a word down this long for its titles' cloud; a shorter press is a click.
 const TC_HOLD_MS = 450;
+
+// The release of a hold is followed by its click within this long (or by none).
+const TC_RELEASE_CLICK_MS = 500;
 
 // Rest the mouse on a word this long for its picture card.
 const TC_PEEK_MS = 300;
@@ -197,7 +201,37 @@ function createTcCloud(options) {
         }
     }
 
+    // After a hold, the click of the release (a finger's lands on the titles' cloud that just opened under it) ends the
+    // hold: it is cancelled, not taken as a click of a title or of the veil. Only a click within TC_RELEASE_CLICK_MS of
+    // the release; a press cancelled by the browser has none.
+    function swallowReleaseClick() {
+        let timer = null;
+        const done = function () {
+            clearTimeout(timer);
+            window.removeEventListener('pointerup', released, true);
+            window.removeEventListener('pointercancel', done, true);
+            window.removeEventListener('click', swallow, true);
+        };
+        const swallow = function (event) {
+            done();
+            held = false;
+            event.preventDefault();
+            event.stopPropagation();
+        };
+        const released = function () {
+            window.removeEventListener('pointerup', released, true);
+            window.removeEventListener('pointercancel', done, true);
+            timer = setTimeout(done, TC_RELEASE_CLICK_MS);
+        };
+        window.addEventListener('pointerup', released, true);
+        window.addEventListener('pointercancel', done, true);
+        window.addEventListener('click', swallow, true);
+    }
+
     function wire(node, item) {
+        // The kind of pointer last pressed on the word: a long press of a finger or a pen also raises contextmenu
+        // (Android's browsers, about when the hold fires), which belongs to the hold, not to narrowing.
+        let pressedWith = null;
         node.addEventListener('pointerenter', function (event) {
             if (event.pointerType === 'mouse' && model && model.peek) {
                 const peekOf = model.peek;
@@ -220,6 +254,7 @@ function createTcCloud(options) {
             }
         });
         node.addEventListener('keydown', function (event) {
+            pressedWith = null;
             if ((event.key === 'Enter' || event.key === ' ') && model && model.onSelect) {
                 event.preventDefault();
                 model.onSelect(model.selectedKey === item.key ? null : item.key);
@@ -229,13 +264,21 @@ function createTcCloud(options) {
             }
         });
         node.addEventListener('contextmenu', function (event) {
-            if (model && model.onNarrow) {
-                event.preventDefault();
-                clearHold();
-                model.onNarrow(item);
+            if (!model || !model.onNarrow) {
+                return;
             }
+
+            // No browser menu either way; after a finger or a pen it is the long press, which the hold answers alone.
+            event.preventDefault();
+            if (pressedWith === 'touch' || pressedWith === 'pen') {
+                return;
+            }
+
+            clearHold();
+            model.onNarrow(item);
         });
         node.addEventListener('pointerdown', function (event) {
+            pressedWith = event.pointerType || null;
             tcPeek.hide();
             held = false;
             clearHold();
@@ -246,6 +289,7 @@ function createTcCloud(options) {
             holdTimer = setTimeout(function () {
                 holdTimer = null;
                 held = true;
+                swallowReleaseClick();
                 model.onHold(item);
             }, TC_HOLD_MS);
         });

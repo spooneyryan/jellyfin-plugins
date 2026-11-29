@@ -1,5 +1,4 @@
-// The Settings tab: the 1.0 fields, and since 1.0.2 the web client's and
-// Move's switches, saved for every administrator through POST …/Admin/Settings, and the settings' export and import.
+// The Settings tab: the duplicate-finding fields and the web client's and Move's switches, saved for every administrator through POST …/Admin/Settings, and the settings' export and import.
 // Every save is a dry run first. A change to the libraries the index reads or the
 // folders it leaves out opens a dialog with what it does to the index (the movies before and after, each library, each
 // folder) and is saved only from there; any other change is saved at once. The saved settings' version goes with every
@@ -20,8 +19,10 @@ const LM_SETTINGS_LANGUAGES = { En: 'English', Fr: 'French', De: 'German', Es: '
 
 const LM_SETTINGS_MAX_WAIT = 30;
 
+const LM_SETTINGS_MOVE_UNSUPPORTED = 'Move media needs a Windows server. This server isn\'t one, so Library Maintenance adds nothing to the web client here; Duplicates works as usual.';
+
 // The code of the 409 of a save or import over settings saved since its version: the page tells it from a newer
-// schema's 409 (NewerSchema) by it, never by its words (the third review).
+// schema's 409 (NewerSchema) by it, never by its words.
 const LM_SETTINGS_CHANGED = 'SettingsChanged';
 
 // A field: its label, the control (which gets the id) and the hint under it, which describes the control.
@@ -76,7 +77,7 @@ function lmSwitch(onChange) {
 // A select's options and its saved value, which has an option of its own when this version doesn't know it (a newer build
 // saved it): a save never changes a value the administrator didn't change.
 function lmSettingsOptions(select, choices, value) {
-    lmClear(select);
+    kit.clear(select);
     choices.forEach(function (choice) {
         select.append(lmEl('option', { value: choice.value, text: choice.text }));
     });
@@ -98,29 +99,6 @@ function lmLines(text) {
     });
 }
 
-// Ids in one form: Jellyfin writes them as 32 hex digits; a file may hold them with dashes.
-function lmIdKey(id) {
-    return String(id || '').replace(/-/g, '').toLowerCase();
-}
-
-// A file's text: Blob.text, or a FileReader where a TV's browser has no Blob.text.
-function lmReadText(file) {
-    if (typeof file.text === 'function') {
-        return file.text();
-    }
-
-    return new Promise(function (resolve, reject) {
-        const reader = new FileReader();
-        reader.onload = function () {
-            resolve(String(reader.result || ''));
-        };
-        reader.onerror = function () {
-            reject(new Error('The file couldn\'t be read.'));
-        };
-        reader.readAsText(file);
-    });
-}
-
 function lmSettingsLibraryLabel(library) {
     if (library.Missing) {
         return 'A library no longer on this server';
@@ -138,13 +116,13 @@ function lmSettingsPreview(preview) {
     if (preview.Counted && typeof after === 'number') {
         parts.push(lmEl('p', {
             id: 'LibraryMaintenanceSettingsPreviewMovies',
-            text: (typeof before === 'number' ? 'It holds ' + lmCount(before, 'movie', 'movies') + ' now; with these settings it would hold ' : 'With these settings it would hold ')
-                + lmCount(after, 'movie', 'movies') + '.'
+            text: (typeof before === 'number' ? 'It holds ' + kit.format.count(before, 'movie', 'movies') + ' now; with these settings it would hold ' : 'With these settings it would hold ')
+                + kit.format.count(after, 'movie', 'movies') + '.'
         }));
         if (preview.ExcludedAfter || preview.ExcludedBefore) {
             parts.push(lmEl('p', {
                 id: 'LibraryMaintenanceSettingsPreviewExcluded',
-                text: 'The excluded folders would leave out ' + lmCount(preview.ExcludedAfter, 'movie', 'movies')
+                text: 'The excluded folders would leave out ' + kit.format.count(preview.ExcludedAfter, 'movie', 'movies')
                     + (typeof preview.ExcludedBefore === 'number' ? ' (' + Number(preview.ExcludedBefore).toLocaleString() + ' now)' : '') + '.'
             }));
         }
@@ -159,9 +137,9 @@ function lmSettingsPreview(preview) {
         parts.push(lmEl('table', { id: 'LibraryMaintenanceSettingsPreviewLibraries', class: lmClass('table') }, lmEl('tbody', null, libraries.map(function (library) {
             const was = library.MoviesBefore;
             const will = library.MoviesAfter;
-            const text = library.Change === 'Joins' ? 'Joins' + (typeof will === 'number' ? ': ' + lmCount(will, 'movie', 'movies') : '')
-                : library.Change === 'Leaves' ? 'Leaves' + (typeof was === 'number' ? ' (' + lmCount(was, 'movie', 'movies') + ' now)' : '')
-                    : 'Stays' + (typeof will === 'number' ? ': ' + (typeof was === 'number' ? Number(was).toLocaleString() + ' → ' : '') + lmCount(will, 'movie', 'movies') : '');
+            const text = library.Change === 'Joins' ? 'Joins' + (typeof will === 'number' ? ': ' + kit.format.count(will, 'movie', 'movies') : '')
+                : library.Change === 'Leaves' ? 'Leaves' + (typeof was === 'number' ? ' (' + kit.format.count(was, 'movie', 'movies') + ' now)' : '')
+                    : 'Stays' + (typeof will === 'number' ? ': ' + (typeof was === 'number' ? Number(was).toLocaleString() + ' → ' : '') + kit.format.count(will, 'movie', 'movies') : '');
             return lmEl('tr', null, [lmEl('th', { scope: 'row', text: String(library.Name || '') }), lmEl('td', { text: text })]);
         }))));
     }
@@ -227,18 +205,6 @@ function lmSettingsWarnings(warnings) {
     ];
 }
 
-// The file a browser saves: the export's text under the server's name for it.
-function lmDownload(name, text) {
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    const link = lmEl('a', { href: url, download: name, hidden: true });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(function () {
-        URL.revokeObjectURL(url);
-    }, 10000);
-}
-
 function lmSettingsTab(ctx) {
     let view = null;
     let loading = null;
@@ -281,7 +247,7 @@ function lmSettingsTab(ctx) {
         onClick: function () {
             if (!busy && view && discard.getAttribute('aria-disabled') !== 'true') {
                 fill();
-                lmClear(message);
+                kit.clear(message);
             }
         }
     });
@@ -292,6 +258,23 @@ function lmSettingsTab(ctx) {
     [folders, phrases, wait].forEach(function (field) {
         field.addEventListener('input', changed);
     });
+
+    // The web client's script carries only Move, and Move needs a Windows server: on another server the switches would
+    // change nothing, so the tab says that instead of showing them (their saved values go with every save unchanged).
+    const moveUnsupported = lmEl('p', { id: 'LibraryMaintenanceSettingsMoveUnsupported', class: lmClass('hint'), text: LM_SETTINGS_MOVE_UNSUPPORTED });
+    kit.setHidden(moveUnsupported, true);
+    const moveFields = lmEl('div', { id: 'LibraryMaintenanceSettingsMoveFields' }, [
+        // Only Jellyfin 10.11 deletes a disabled plugin's folder at its next start; Jellyfin 12 keeps it.
+        KIT_BUILD.jellyfin === '12' ? null : lmEl('p', { id: 'LibraryMaintenanceSettingsWebNote', class: lmClass('hint'), text: 'To turn these off, use these switches, not Disable on Jellyfin\'s Plugins page, which can remove the plugin at the next start.' }),
+        lmSettingsField('LibraryMaintenanceSettingsWebUi', 'Add Library Maintenance to the web client', webUi.element,
+            'Its script in every page of the web client, which brings Move\'s entry in the item menu. Off: no script; this page and the API still work. A browser takes a change when it next loads the web client.'),
+        lmSettingsField('LibraryMaintenanceSettingsMove', 'Move media', move.element,
+            'Move only previews: it shows what a move would do, and nothing is moved. Off hides Move\'s entry, and its API answers 403.'),
+        lmSettingsField('LibraryMaintenanceSettingsItemMenu', 'Move in the item menu', itemMenu.element,
+            '"Move media to new location" in an administrator\'s item menu of a movie, an episode or a music video (never on the TV layout).'),
+        lmSettingsField('LibraryMaintenanceSettingsAnchorReports', 'Report missing web client elements', anchorReports.element,
+            'A browser tells the server when a part of the web client the script needs is missing; Diagnostics lists them, and the log has one warning for each. Off: browsers still warn in their console.')
+    ]);
 
     const transfer = lmEl('div', { id: 'LibraryMaintenanceSettingsTransfer' });
     const exportButton = kit.button('Export the settings', { onClick: onExport });
@@ -335,15 +318,8 @@ function lmSettingsTab(ctx) {
         lmSettingsField('LibraryMaintenanceSettingsWait', 'Wait for a build (seconds)', wait,
             'How long a request for the groups waits for a running build before it answers with the index it has: 0 to 30.'),
         lmEl('h4', { class: lmClass('heading'), text: 'Web client and Move' }),
-        lmEl('p', { id: 'LibraryMaintenanceSettingsWebNote', class: lmClass('hint'), text: 'To turn these off, use these switches, not Disable on Jellyfin\'s Plugins page, which can remove the plugin at the next start.' }),
-        lmSettingsField('LibraryMaintenanceSettingsWebUi', 'Add Library Maintenance to the web client', webUi.element,
-            'Its script in every page of the web client, which brings Move\'s entry in the item menu. Off: no script; this page and the API still work. A browser takes a change when it next loads the web client.'),
-        lmSettingsField('LibraryMaintenanceSettingsMove', 'Move media', move.element,
-            'This version only previews a move: nothing is moved. Off hides Move\'s entry, and its API answers 403.'),
-        lmSettingsField('LibraryMaintenanceSettingsItemMenu', 'Move in the item menu', itemMenu.element,
-            '"Move media to new location" in an administrator\'s item menu of a movie, an episode or a music video (never on the TV layout).'),
-        lmSettingsField('LibraryMaintenanceSettingsAnchorReports', 'Report missing web client elements', anchorReports.element,
-            'A browser tells the server when a part of the web client the script needs is missing; Diagnostics lists them, and the log has one warning for each. Off: browsers still warn in their console.'),
+        moveUnsupported,
+        moveFields,
         lmEl('div', { class: lmClass('actions') }, [save, discard])
     ]);
 
@@ -359,7 +335,7 @@ function lmSettingsTab(ctx) {
     ]);
 
     function say(area, kind, text, action) {
-        lmClear(area);
+        kit.clear(area);
         area.append(kit.notice({ kind: kind, text: text, action: action }));
     }
 
@@ -369,7 +345,7 @@ function lmSettingsTab(ctx) {
         say(area, 'error', lmErrorText(error), stale ? {
             label: 'Reload the settings',
             onClick: function () {
-                lmClear(area);
+                kit.clear(area);
                 load();
             }
         } : undefined);
@@ -406,13 +382,13 @@ function lmSettingsTab(ctx) {
             say(message, 'info', 'Loading…');
         }
 
-        loading = lmSettle(lmGet('Admin/Settings')).then(function (result) {
+        loading = kit.settle(lmGet('Admin/Settings')).then(function (result) {
             loading = null;
             if (result.ok) {
                 view = result.value || {};
                 fill();
                 if (message.textContent === 'Loading…') {
-                    lmClear(message);
+                    kit.clear(message);
                 }
 
                 ctx.onSettings(view.Settings || {});
@@ -434,7 +410,7 @@ function lmSettingsTab(ctx) {
         enabled.set(s.DuplicatesEnabled !== false);
         lmSettingsOptions(mode, LM_SETTINGS_MODES, s.DefaultMatchMode);
         lmSettingsOptions(unknownYear, LM_SETTINGS_UNKNOWN_YEAR, s.UnknownYearPolicy);
-        chosenLibraries = (s.IncludedLibraryIds || []).map(lmIdKey);
+        chosenLibraries = (s.IncludedLibraryIds || []).map(kit.id);
         buildLibraries();
         folders.value = (s.ExcludedPathPrefixes || []).join('\n');
         strip.set(s.StripEditionSuffixes !== false);
@@ -447,6 +423,11 @@ function lmSettingsTab(ctx) {
         move.set(s.MoveEnabled !== false);
         itemMenu.set(s.ShowInItemMenu !== false);
         anchorReports.set(s.ReportWebAnchorProblems !== false);
+        // MoveSupported is false exactly on a server that isn't Windows: the example path follows the server's form too.
+        const supported = view.MoveSupported !== false;
+        kit.setHidden(moveUnsupported, supported);
+        kit.setHidden(moveFields, !supported);
+        folders.setAttribute('placeholder', supported ? 'D:\\Movies\\Trailers' : '/media/movies/trailers');
         saved = JSON.stringify(values());
         changed();
     }
@@ -462,9 +443,9 @@ function lmSettingsTab(ctx) {
 
     function buildLibraries() {
         const libraries = view.Libraries || [];
-        lmClear(librarySlot);
+        kit.clear(librarySlot);
         libraryToggles = lmToggles('LibraryMaintenanceSettingsLibrariesToggles', 'Libraries', libraries.map(function (library) {
-            return { value: lmIdKey(library.Id), label: lmSettingsLibraryLabel(library) };
+            return { value: kit.id(library.Id), label: lmSettingsLibraryLabel(library) };
         }), function (value) {
             toggle(chosenLibraries, value);
             changed();
@@ -481,7 +462,7 @@ function lmSettingsTab(ctx) {
         }).map(function (code) {
             return { value: code, label: code + ' (set by a newer version)' };
         }));
-        lmClear(languageSlot);
+        kit.clear(languageSlot);
         languageToggles = lmToggles('LibraryMaintenanceSettingsLanguagesToggles', 'Leading articles dropped', items, function (value) {
             toggle(chosenLanguages, value);
             changed();
@@ -492,7 +473,7 @@ function lmSettingsTab(ctx) {
     // The fields' values as the API takes them, with the wait as typed.
     function values() {
         const libraries = (view.Libraries || []).filter(function (library) {
-            return chosenLibraries.indexOf(lmIdKey(library.Id)) >= 0;
+            return chosenLibraries.indexOf(kit.id(library.Id)) >= 0;
         }).map(function (library) {
             return library.Id;
         });
@@ -636,11 +617,11 @@ function lmSettingsTab(ctx) {
 
         run(transfer, function () {
             return kit.api('GET', LM_ROUTE + 'Admin/Export', { raw: true }).then(function (response) {
-                const disposition = (response.headers && typeof response.headers.get === 'function' && response.headers.get('Content-Disposition')) || '';
-                const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
-                const name = match ? decodeURIComponent(match[1]) : 'librarymaintenance-export.json';
+                // The export's text, saved under the server's name for it.
+                const name = kit.fileName(response, 'librarymaintenance-export.json');
                 return response.text().then(function (text) {
-                    lmDownload(name, text);
+                    return kit.download(text, name);
+                }).then(function () {
                     say(transfer, 'info', 'Exported as ' + name + '. It holds the excluded folders\' paths: keep it where only administrators can read it.');
                 });
             });
@@ -653,9 +634,9 @@ function lmSettingsTab(ctx) {
         }
 
         const version = view.Version;
-        lmClear(transfer);
+        kit.clear(transfer);
         run(transfer, function () {
-            return lmReadText(chosen).then(function (text) {
+            return kit.readFile(chosen).then(function (text) {
                 let body;
                 try {
                     body = JSON.parse(text);

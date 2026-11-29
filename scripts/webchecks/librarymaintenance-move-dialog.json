@@ -185,7 +185,7 @@
       "waitFor": "__lmm.log('/LibraryMaintenance/Move/Plan').length > __s.plans && __lmm.settled()"
     },
     {
-      "waitFor": "/^Showing \\d+ of 1999 folders\\.$/.test(__lmm.text('.jflm-move-count') || '')"
+      "waitFor": "/^Showing \\d+ of 1,?999 folders\\.$/.test(__lmm.text('.jflm-move-count') || '')"
     },
     {
       "name": "what the dialog shows",
@@ -222,7 +222,7 @@
       "click": ".dialogContainer .jflm-move-dialog .jflm-pager-more"
     },
     {
-      "waitFor": "__lmm.folderRows().length >= __s.rows + 200 && __lmm.text('.jflm-move-count') === 'Showing ' + __lmm.folderRows().length + ' of 1999 folders.'"
+      "waitFor": "__lmm.folderRows().length >= __s.rows + 200 && new RegExp('^Showing ' + __lmm.folderRows().length + ' of 1,?999 folders\\\\.$').test(__lmm.text('.jflm-move-count') || '')"
     },
     {
       "name": "movie: the filter (typed)",
@@ -246,7 +246,7 @@
       "script": "return __lmm.input('input.jflm-searchbox', '');"
     },
     {
-      "waitFor": "/^Showing \\d+ of 1999 folders\\.$/.test(__lmm.text('.jflm-move-count') || '')"
+      "waitFor": "/^Showing \\d+ of 1,?999 folders\\.$/.test(__lmm.text('.jflm-move-count') || '')"
     },
     {
       "script": "__s.plans = __lmm.log('/LibraryMaintenance/Move/Plan').length; return __s.plans;"
@@ -398,7 +398,7 @@
       "full": true
     },
     {
-      "assert": "__vars.f3.library === 'Movies 2 (can\\'t be chosen)' && /^Movies 2 \\(.+\\) can't be chosen\\. It is on another drive\\. Moving between drives comes with series and season moves, in a later version\\.$/.test(__vars.f3.locationNote) && !__vars.f3.browseShown && !__vars.f3.newFolderShown && !__vars.f3.wrapShown && Object.keys(__vars.f3.facts).length === 0"
+      "assert": "__vars.f3.library === 'Movies 2 (can\\'t be chosen)' && /^Movies 2 \\(.+\\) can't be chosen\\. It is on another drive\\. Move doesn't move between drives\\.$/.test(__vars.f3.locationNote) && !__vars.f3.browseShown && !__vars.f3.newFolderShown && !__vars.f3.wrapShown && Object.keys(__vars.f3.facts).length === 0"
     },
     {
       "screenshot": "lm-move-f3-other-drive.png"
@@ -832,7 +832,7 @@
       "full": true
     },
     {
-      "assert": "JSON.stringify(__vars.f2s2.crumbs) === JSON.stringify(['Shows', 'Sample Show (2020) [tvdbid-920001]', 'Season 02']) && __vars.f2s2.blockers.length === 0 && __vars.f2s2.warnings.length === 1 && __vars.f2s2.warnings[0].title === 'The season will come from the folder\\'s name' && __lmm.tail(__vars.f2s2.facts.To, 2) === 'Sample Show (2020) [tvdbid-920001]/Season 02'"
+      "assert": "JSON.stringify(__vars.f2s2.crumbs) === JSON.stringify(['Shows', 'Sample Show (2020) [tvdbid-920001]', 'Season 02']) && __vars.f2s2.blockers.length === 0 && __vars.f2s2.warnings.length === 1 && __vars.f2s2.warnings[0].title === 'The season comes from the file name' && __lmm.tail(__vars.f2s2.facts.To, 2) === 'Sample Show (2020) [tvdbid-920001]/Season 02'"
     },
     {
       "screenshot": "lm-move-f2-season.png"

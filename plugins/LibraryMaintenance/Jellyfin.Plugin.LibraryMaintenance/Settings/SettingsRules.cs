@@ -40,6 +40,11 @@ internal static class SettingsRules
     /// <summary>The longest wait for a build, in seconds.</summary>
     public const int MaxRequestWaitSeconds = 30;
 
+    /// <summary>
+    /// The folder the refusals of an excluded folder name as an example of a full path: one in this server's own form.
+    /// </summary>
+    public static readonly string ExampleFolder = OperatingSystem.IsWindows() ? @"D:\Clips" : "/media/clips";
+
     /// <summary>The match modes.</summary>
     public static readonly IReadOnlyList<string> MatchModes = ["TitleAndYear", "Title"];
 
@@ -47,8 +52,8 @@ internal static class SettingsRules
     public static readonly IReadOnlyList<string> UnknownYearPolicies = ["MatchUnknownOnly", "MatchAny"];
 
     /// <summary>
-    /// The Settings tab's fields, in its order, with their labels: the ten duplicate-finding fields of 1.0.0 and 1.0.1,
-    /// then the web client's and Move's switches (since 1.0.2), which the tab, the export and
+    /// The Settings tab's fields, in its order, with their labels: the ten duplicate-finding fields, then the web
+    /// client's and Move's four switches, which the tab, the export and
     /// the import carry too.
     /// </summary>
     public static readonly IReadOnlyList<(string Field, string Label)> Fields =
@@ -123,21 +128,8 @@ internal static class SettingsRules
             ShowInTvLayout = configuration.ShowInTvLayout,
             AllowedItemKinds = [.. configuration.AllowedItemKinds ?? []],
             AllowCrossLibraryMoves = configuration.AllowCrossLibraryMoves,
-            AllowCrossVolumeMoves = configuration.AllowCrossVolumeMoves,
-            FreeSpaceMarginMb = configuration.FreeSpaceMarginMb,
-            VerifyCopies = configuration.VerifyCopies,
             MetadataCarryOver = configuration.MetadataCarryOver,
-            RestoreDateAdded = configuration.RestoreDateAdded,
-            PreStageInternalData = configuration.PreStageInternalData,
-            RewriteCollectionsAndPlaylists = configuration.RewriteCollectionsAndPlaylists,
-            CallRelinkHooks = configuration.CallRelinkHooks,
             LooseFileFolderMode = configuration.LooseFileFolderMode,
-            RemoveEmptySourceFolders = configuration.RemoveEmptySourceFolders,
-            WaitForScanMinutes = configuration.WaitForScanMinutes,
-            AwaitLibraryHours = configuration.AwaitLibraryHours,
-            SourceDeleteRetries = configuration.SourceDeleteRetries,
-            MaxQueuedJobs = configuration.MaxQueuedJobs,
-            JobHistoryDays = configuration.JobHistoryDays,
             EnableWebUi = configuration.EnableWebUi,
             ReportWebAnchorProblems = configuration.ReportWebAnchorProblems
         };
@@ -283,8 +275,7 @@ internal static class SettingsRules
     /// alone, <c>\\?</c> or <c>\\.</c>), or the NT object prefix <c>\??\</c> (either slash, or <c>\??</c> alone), which
     /// Win32 passes straight to the object manager, so <c>\??\UNC\host\share</c> is a share and <c>\??\C:\x</c> a drive.
     /// Every other such spelling starts with one of these (<c>\\?\GLOBALROOT</c>, <c>\??\GLOBALROOT</c>,
-    /// <c>\\.\UNC</c>, <c>\\?\Volume{…}</c>). And, as Move's <c>PathRules</c> has it (the settings
-    /// since 1.0.2), any path whose second character is <c>?</c>: .NET takes <c>\?\C:\x</c> (one slash)
+    /// <c>\\.\UNC</c>, <c>\\?\Volume{…}</c>). And, as Move's <c>PathRules</c> has it, any path whose second character is <c>?</c>: .NET takes <c>\?\C:\x</c> (one slash)
     /// for fully qualified, and Win32 resolves it to <c>C:\</c>. Not a folder a library's items are under, and one a check
     /// could open as a device, a pipe or a share. The settings refuse it.
     /// </summary>
@@ -446,8 +437,8 @@ internal static class SettingsRules
             var problem = folder.Length > MaxPathLength
                 ? string.Create(CultureInfo.InvariantCulture, $"is longer than {MaxPathLength:N0} characters")
                 : folder.Any(char.IsControl) ? "holds a control character"
-                    : IsDevicePath(folder) ? "is a device path, not a folder path (like D:\\Clips)"
-                        : !System.IO.Path.IsPathFullyQualified(folder) ? "isn't a full folder path on this server (like D:\\Clips)"
+                    : IsDevicePath(folder) ? "is a device path, not a folder path (like " + ExampleFolder + ")"
+                        : !System.IO.Path.IsPathFullyQualified(folder) ? "isn't a full folder path on this server (like " + ExampleFolder + ")"
                             : null;
             if (problem is not null)
             {

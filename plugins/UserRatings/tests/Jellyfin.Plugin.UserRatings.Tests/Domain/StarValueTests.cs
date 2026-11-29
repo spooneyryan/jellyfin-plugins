@@ -31,8 +31,6 @@ public sealed class StarValueTests
         Assert.Equal(fromDecimal, fromDouble);
         Assert.Equal((decimal)stars, fromDecimal.Stars);
         Assert.Equal(fromDecimal, StarValue.FromStars2(stars2));
-        Assert.Equal(stars2, fromDecimal.ToUserDataRating());
-        Assert.Equal(fromDecimal, StarValue.FromUserDataRating(fromDecimal.ToUserDataRating()));
     }
 
     [Theory]
@@ -74,29 +72,6 @@ public sealed class StarValueTests
         Assert.Throws<ArgumentOutOfRangeException>(() => StarValue.FromStars2(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => StarValue.FromStars2(11));
     }
-
-    [Theory]
-    [InlineData(7.3, 7)]
-    [InlineData(10.0, 10)]
-    [InlineData(1.0, 1)]
-    [InlineData(0.5, 1)]
-    [InlineData(6.5, 7)]
-    [InlineData(9.6, 10)]
-    public void FromUserDataRating_RoundsToHalfStars(double rating, int stars2)
-        => Assert.Equal(stars2, StarValue.FromUserDataRating(rating)!.Value.Stars2);
-
-    [Theory]
-    [InlineData(0.0)]
-    [InlineData(0.4)]
-    [InlineData(-3.0)]
-    [InlineData(double.NaN)]
-    [InlineData(null)]
-    public void FromUserDataRating_ZeroOrNothing_IsNoRating(double? rating)
-        => Assert.Null(StarValue.FromUserDataRating(rating));
-
-    [Fact]
-    public void ARatingAboveTen_IsClampedToFiveStars()
-        => Assert.Equal(10, StarValue.FromUserDataRating(12.4)!.Value.Stars2);
 
     [Fact]
     public void ToString_IsTheStarsWithOneDecimal()

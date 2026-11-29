@@ -34,22 +34,22 @@ internal sealed class SavedQueryStore : IUserDataOwner, IDisposable
     private static readonly AsyncLocal<Func<SavedQueriesDocument, SavedQueriesDocument, Exception?>?> RemapCheck = new();
 
     private readonly Func<ISavedQueryReferenceGuard> _guard;
+    private readonly ILogger _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SavedQueryStore"/> class.
     /// </summary>
     /// <param name="file">The store file.</param>
-    /// <param name="snapshotDirectory">The snapshot folder.</param>
     /// <param name="guard">What references saved queries (a shared query or a referenced one outlives its deleted owner).</param>
     /// <param name="logger">The store's logger.</param>
     /// <param name="timeProvider">The clock; the system clock by default.</param>
-    public SavedQueryStore(string file, string snapshotDirectory, Func<ISavedQueryReferenceGuard> guard, ILogger logger, TimeProvider? timeProvider = null)
+    public SavedQueryStore(string file, Func<ISavedQueryReferenceGuard> guard, ILogger logger, TimeProvider? timeProvider = null)
     {
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         ArgumentNullException.ThrowIfNull(guard);
-        SnapshotDirectory = snapshotDirectory;
+        ArgumentNullException.ThrowIfNull(logger);
         _guard = guard;
-        Documents = CreateStore(file, logger, timeProvider, snapshotDirectory);
+        _logger = logger;
+        Documents = CreateStore(file, logger, timeProvider);
     }
 
     /// <summary>
@@ -60,9 +60,6 @@ internal sealed class SavedQueryStore : IUserDataOwner, IDisposable
 
     /// <summary>Gets the kit store.</summary>
     public JsonDocumentStore<SavedQueriesDocument> Documents { get; }
-
-    /// <summary>Gets the snapshot folder.</summary>
-    public string SnapshotDirectory { get; }
 
     /// <inheritdoc />
     public string Name => Documents.StoreName;
@@ -82,10 +79,11 @@ internal sealed class SavedQueryStore : IUserDataOwner, IDisposable
     /// <param name="file">The file.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="timeProvider">The clock.</param>
-    /// <param name="snapshotDirectory">The snapshot folder; <c>snapshots</c> next to the file by default.</param>
+    /// <param name="recoveryPage">Whether the kit's messages name a recovery on the settings page: never for the plugin,
+    /// whose page restores a snapshot only while the store can be written; the kit's conformance suite passes true.</param>
     /// <returns>The store.</returns>
-    public static JsonDocumentStore<SavedQueriesDocument> CreateStore(string file, ILogger logger, TimeProvider? timeProvider = null, string? snapshotDirectory = null)
-        => new(file, SavedQueriesDocument.CurrentVersion, SavedQueriesDocument.CreateEmpty, [], logger, JsonStoreFormat.Options, timeProvider, snapshotDirectory);
+    public static JsonDocumentStore<SavedQueriesDocument> CreateStore(string file, ILogger logger, TimeProvider? timeProvider = null, bool recoveryPage = false)
+        => new(file, SavedQueriesDocument.CurrentVersion, SavedQueriesDocument.CreateEmpty, [], logger, JsonStoreFormat.Options, timeProvider, recoveryPage: recoveryPage);
 
     /// <summary>Counts a document's queries per owner.</summary>
     /// <param name="document">The document.</param>
@@ -125,20 +123,18 @@ internal sealed class SavedQueryStore : IUserDataOwner, IDisposable
     public async Task RefreshKnownUsersAsync(IReadOnlyDictionary<Guid, string> currentNames, CancellationToken cancellationToken)
     {
         await ChangeAsync(
-            document =>
-            {
-                var known = document.KnownUsers ?? KnownUsers.Empty;
-                var refreshed = known.Refresh(CountRecordsByUser(document).Keys, currentNames);
-                return ReferenceEquals(refreshed, known) ? document : document with { KnownUsers = refreshed };
-            },
+            document => JsonUserDataOwnerExtensions.RefreshKnownUsers(
+                document,
+                static d => CountRecordsByUser(d).Keys,
+                static d => d.KnownUsers,
+                static (d, known) => d with { KnownUsers = known },
+                currentNames),
             cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
-        => await Documents.PreOpSnapshotAsync(SnapshotDirectory, operation, cancellationToken).ConfigureAwait(false) is { } path
-            ? Path.GetFileName(path)
-            : null;
+    public Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
+        => Documents.PreOpSnapshotNameAsync(operation, cancellationToken);
 
     /// <inheritdoc />
     public bool WouldChangeRecords(Guid userId, DeletedUserPolicy policy)
@@ -174,7 +170,7 @@ internal sealed class SavedQueryStore : IUserDataOwner, IDisposable
         // The write's .bak still holds the deleted queries; written once more, it doesn't.
         if (removed > 0)
         {
-            await Documents.RefreshBackupAsync(cancellationToken).ConfigureAwait(false);
+            await Documents.ForgetInBackupAsync(userId, _logger, cancellationToken).ConfigureAwait(false);
         }
 
         return removed;

@@ -1,7 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.LibraryMaintenance.Move.Paths;
 
@@ -22,14 +27,18 @@ internal sealed class VolumeInfoProvider : IVolumeInfoProvider
 
     private readonly Func<string, bool>? _isMappedNetworkDrive;
     private readonly IReadOnlyList<(string Path, string Name)> _testVolumes;
+    private readonly ILogger<VolumeInfoProvider> _logger;
+    private string? _lastFailure;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="VolumeInfoProvider"/> class.
     /// </summary>
     /// <param name="isMappedNetworkDrive">Whether a drive root is mapped to a share; by default Windows is asked.</param>
     /// <param name="testVolumes">The made-up volumes (tests; Debug builds also read <see cref="TestVolumesVariable"/>).</param>
-    public VolumeInfoProvider(Func<string, bool>? isMappedNetworkDrive = null, IReadOnlyList<(string Path, string Name)>? testVolumes = null)
+    /// <param name="logger">The logger (this class's own); none in tests.</param>
+    public VolumeInfoProvider(Func<string, bool>? isMappedNetworkDrive = null, IReadOnlyList<(string Path, string Name)>? testVolumes = null, ILogger<VolumeInfoProvider>? logger = null)
     {
+        _logger = logger ?? NullLogger<VolumeInfoProvider>.Instance;
         _isMappedNetworkDrive = isMappedNetworkDrive;
         _testVolumes = testVolumes ?? ReadTestVolumes();
     }
@@ -62,6 +71,7 @@ internal sealed class VolumeInfoProvider : IVolumeInfoProvider
             var buffer = new char[1024];
             if (!NativeMethods.GetVolumePathName(existing, buffer, (uint)buffer.Length))
             {
+                LogFailure("GetVolumePathNameW", Marshal.GetLastPInvokeError(), existing);
                 return null;
             }
 
@@ -74,16 +84,36 @@ internal sealed class VolumeInfoProvider : IVolumeInfoProvider
             var guid = new char[64];
             if (!NativeMethods.GetVolumeNameForVolumeMountPoint(mountPoint, guid, (uint)guid.Length))
             {
+                LogFailure("GetVolumeNameForVolumeMountPointW", Marshal.GetLastPInvokeError(), mountPoint);
                 return null;
             }
 
             long? free = NativeMethods.GetDiskFreeSpaceEx(mountPoint, out var available, out _, out _) ? (long)Math.Min(available, long.MaxValue) : null;
+            if (free is null)
+            {
+                _logger.LogDebug("The free space on {MountPoint} is unknown: GetDiskFreeSpaceExW failed with Win32 error {Error}", mountPoint, Marshal.GetLastPInvokeError());
+            }
+
             return new VolumeInfo(mountPoint, new string(guid).TrimEnd('\0'), free, Label(mountPoint));
         }
         finally
         {
             NativeMethods.SetThreadErrorMode(oldMode, out _);
         }
+    }
+
+    // A Win32 call that failed: the user reads "Move can't tell which drive X is on", the log has the error code. A Warning
+    // when the function and error differ from the last failure's (the dialog plans on every change, and a success in
+    // between doesn't count), Debug for a repeat; the path at Debug only.
+    private void LogFailure(string function, int error, string path)
+    {
+        var key = function + ":" + error.ToString(CultureInfo.InvariantCulture);
+        if (!string.Equals(Interlocked.Exchange(ref _lastFailure, key), key, StringComparison.Ordinal))
+        {
+            _logger.LogWarning("The volume of a folder couldn't be identified: {Function} failed with Win32 error {Error}", function, error);
+        }
+
+        _logger.LogDebug("{Function} failed with Win32 error {Error} for {Path}", function, error, path);
     }
 
     // The deepest folder of the path that exists (the path itself when it does): a destination's new folders don't yet.

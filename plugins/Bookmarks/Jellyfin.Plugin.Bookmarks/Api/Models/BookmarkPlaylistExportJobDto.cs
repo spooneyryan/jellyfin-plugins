@@ -3,7 +3,7 @@ using System;
 namespace Jellyfin.Plugin.Bookmarks.Api.Models;
 
 /// <summary>
-/// A playlist export of the caller's (since 1.5.0 / 2.3.0): waiting, being made, or finished since the server started.
+/// A playlist export of the caller's: waiting, being made, or finished since the server started.
 /// </summary>
 public sealed class BookmarkPlaylistExportJobDto
 {

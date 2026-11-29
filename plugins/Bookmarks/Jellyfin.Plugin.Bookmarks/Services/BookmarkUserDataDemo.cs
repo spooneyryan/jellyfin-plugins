@@ -72,7 +72,7 @@ internal sealed class BookmarkUserDataDemo : IBookmarkUserDataDemo
     {
         EnsureEnabled();
         var document = _owner.Store.Current;
-        var server = ServerUsers();
+        var server = KitUsers.NamesById(_userManager);
         var known = document.KnownUsers ?? KnownUsers.Empty;
         return new Dictionary<string, object?>(StringComparer.Ordinal)
         {
@@ -109,7 +109,7 @@ internal sealed class BookmarkUserDataDemo : IBookmarkUserDataDemo
         var document = await _owner.Store.UpdateAsync(
             d => UserDataDemoOwner.WithRecords(d, [.. d.Records, record]) with { KnownUsers = (d.KnownUsers ?? KnownUsers.Empty).With(user) },
             cancellationToken).ConfigureAwait(false);
-        return Describe(record, ServerUsers(), document.KnownUsers);
+        return Describe(record, KitUsers.NamesById(_userManager), document.KnownUsers);
     }
 
     /// <inheritdoc />
@@ -138,10 +138,7 @@ internal sealed class BookmarkUserDataDemo : IBookmarkUserDataDemo
     public async Task<IDictionary<string, object?>> RemapUsersAsync(string? by, bool? dryRun, CancellationToken cancellationToken)
     {
         EnsureEnabled();
-        if (!string.IsNullOrWhiteSpace(by) && !string.Equals(by.Trim(), "Name", StringComparison.OrdinalIgnoreCase))
-        {
-            throw PluginException.Invalid("by must be Name.");
-        }
+        UserReconciler.RequireByName(by);
 
         return (await _reconciler.RemapByNameAsync(dryRun ?? true, cancellationToken).ConfigureAwait(false)).ToDictionary();
     }
@@ -182,7 +179,7 @@ internal sealed class BookmarkUserDataDemo : IBookmarkUserDataDemo
         var envelope = ExportEnvelope.Create(
             BookmarksKit.Options,
             data,
-            ExportUser.For(UserDataDemoOwner.CountRecordsByUser(document).Keys, document.KnownUsers ?? KnownUsers.Empty, ServerUsers(), _reconciler.DeletedUserIds),
+            ExportUser.For(UserDataDemoOwner.CountRecordsByUser(document).Keys, document.KnownUsers ?? KnownUsers.Empty, KitUsers.NamesById(_userManager), _reconciler.DeletedUserIds),
             _configuration.GetConfiguration(),
             archive: null,
             _applicationHost.SystemId,
@@ -205,9 +202,8 @@ internal sealed class BookmarkUserDataDemo : IBookmarkUserDataDemo
             parsed,
             _adapter,
             BookmarksKit.Options,
-            ServerUsers(),
+            KitUsers.NamesById(_userManager),
             _reconciler.DeletedUserIds,
-            _owner.SnapshotDirectory,
             _logger,
             cancellationToken).ConfigureAwait(false);
         if (!parsed.DryRun)
@@ -225,7 +221,7 @@ internal sealed class BookmarkUserDataDemo : IBookmarkUserDataDemo
         return new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["KeepSnapshotsBeforeUtc"] = _owner.Store.KeepSnapshotsBeforeUtc,
-            ["Snapshots"] = _owner.Store.ListSnapshots(_owner.SnapshotDirectory).Select(s => s.ToDictionary()).ToList()
+            ["Snapshots"] = _owner.Store.ListSnapshots().Select(s => s.ToDictionary()).ToList()
         };
     }
 
@@ -239,7 +235,7 @@ internal sealed class BookmarkUserDataDemo : IBookmarkUserDataDemo
             throw PluginException.Invalid("keep must be 1 to 100.");
         }
 
-        var path = await _owner.Store.SnapshotAsync(_owner.SnapshotDirectory, count, cancellationToken).ConfigureAwait(false);
+        var path = await _owner.Store.SnapshotAsync(count, cancellationToken).ConfigureAwait(false);
         var result = GetSnapshots();
         result["Snapshot"] = path is null ? null : System.IO.Path.GetFileName(path);
         return result;
@@ -254,7 +250,7 @@ internal sealed class BookmarkUserDataDemo : IBookmarkUserDataDemo
             throw PluginException.Invalid("name is required.");
         }
 
-        var restored = await _owner.Store.RestoreSnapshotAsync(_owner.SnapshotDirectory, name, cancellationToken).ConfigureAwait(false);
+        var restored = await _owner.Store.RestoreSnapshotAsync(name, cancellationToken).ConfigureAwait(false);
 
         // After a restore comes the verify sweep; the demo has no library items, so the reconciler takes its place.
         await _reconciler.ReconcileAsync(cancellationToken).ConfigureAwait(false);
@@ -275,9 +271,6 @@ internal sealed class BookmarkUserDataDemo : IBookmarkUserDataDemo
         ["CreatedAt"] = record.CreatedAt,
         ["UpdatedAt"] = record.UpdatedAt
     };
-
-    private Dictionary<Guid, string> ServerUsers()
-        => KitUsers.GetAll(_userManager).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Username);
 
     private void EnsureEnabled()
     {

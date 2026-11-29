@@ -28,7 +28,7 @@ internal sealed record CollectionNameCheck(
     /// <summary>
     /// The check as a caller may see it: a collection (or item) in the way keeps its id and name only when the caller can
     /// open it; otherwise the conflict says only that the name is taken. The folder's name (made from the name asked
-    /// for), another auto-collection (every manager lists them) and the suggestions stay.
+    /// for), another dynamic collection (every manager lists them) and the suggestions stay.
     /// </summary>
     /// <param name="canSee">Whether the caller can open an item.</param>
     /// <returns>The check for the caller.</returns>

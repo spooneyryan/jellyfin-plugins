@@ -8,16 +8,18 @@ using MediaBrowser.Controller.Library;
 namespace Jellyfin.Plugin.LibraryMaintenance.Operations;
 
 /// <summary>
-/// The one gate Move and Duplicates share for file and version changes (locks and busy
-/// state): an operation lock (one such operation at a time, refused while a library scan runs, except for work inside
-/// the post-scan task), and a per-item busy set (an item, its version partners and its predicted ids while a move job or a
-/// Duplicates operation holds them). Merge and delete refuse an item a move holds ("This item is being moved"); Move
-/// refuses an item a Duplicates operation holds (<c>move.item-busy</c>).
+/// The gate for operations that change files or versions: an operation lock (one such operation at a time, refused while
+/// a library scan runs, except for work inside the post-scan task), and a per-item busy set (an item, its version
+/// partners and its predicted ids while an operation holds them). A move refuses an item another operation holds
+/// (<c>move.item-busy</c>).
 /// </summary>
 /// <remarks>
-/// Move 1.1.0.N only reads the busy set (plan time: eligibility and the preflight); the move jobs will mark it. Duplicates 1.1
-///  marks it around a merge or delete. The set is in memory: a restart clears it, and recovery
-/// re-registers unfinished jobs.
+/// <para>Not reached yet: nothing in this plugin takes the lock or marks the busy set. It is the foundation for the move
+/// job and for changes made from the Duplicates tab, which aren't built; plans already read it (eligibility and the
+/// preflight), so they refuse a busy item as soon as something marks one. <see cref="TryEnter"/>,
+/// <see cref="EnterAsync"/>, <see cref="TryMarkBusy"/>, <see cref="Release"/>, <see cref="Busy"/> and
+/// <see cref="CurrentOperation"/> have no caller outside the tests.</para>
+/// <para>The set is in memory: a restart clears it.</para>
 /// </remarks>
 internal sealed class LibraryOperationGate : IDisposable
 {

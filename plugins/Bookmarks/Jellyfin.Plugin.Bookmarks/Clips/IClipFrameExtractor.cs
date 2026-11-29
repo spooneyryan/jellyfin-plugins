@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// Takes a clip file's first frame as an image (since 1.7.0 / 2.5.0, the setting <c>UseClipFirstFrameAsThumbnail</c>):
+/// Takes a clip file's first frame as an image (the setting <c>UseClipFirstFrameAsThumbnail</c>):
 /// <see cref="ClipFrameExtractor"/> with Jellyfin's ffmpeg is the real one; tests give their own.
 /// </summary>
 internal interface IClipFrameExtractor

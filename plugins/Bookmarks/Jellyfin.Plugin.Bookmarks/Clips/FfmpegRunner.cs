@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,8 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 internal sealed class FfmpegRunner : IFfmpegRunner
 {
     private const int MaxErrorLines = 20;
+
+    private static readonly char[] QuotedCharacters = [' ', '\t', '"'];
 
     private readonly ILogger<FfmpegRunner> _logger;
 
@@ -63,7 +66,8 @@ internal sealed class FfmpegRunner : IFfmpegRunner
             startInfo.ArgumentList.Add(argument);
         }
 
-        _logger.LogDebug("Starting {FfmpegPath} {Arguments}", ffmpegPath, string.Join(' ', arguments));
+        _logger.LogDebug("Starting {FfmpegPath} {Arguments}", ffmpegPath, QuoteForLog(arguments));
+        var started = Stopwatch.GetTimestamp();
 
         using var process = new Process { StartInfo = startInfo };
         try
@@ -89,6 +93,7 @@ internal sealed class FfmpegRunner : IFfmpegRunner
         await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
         await Task.WhenAll(outputTask, errorTask).ConfigureAwait(false);
         var errorOutput = await errorTask.ConfigureAwait(false);
+        _logger.LogDebug("ffmpeg exited with {ExitCode} after {Elapsed}", process.ExitCode, Stopwatch.GetElapsedTime(started));
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -115,6 +120,10 @@ internal sealed class FfmpegRunner : IFfmpegRunner
             ExitCode = process.ExitCode
         };
     }
+
+    // The arguments as a shell would take them back: an empty one, or one with a space, a tab or a quote in it, quoted.
+    internal static string QuoteForLog(IReadOnlyList<string> arguments)
+        => string.Join(' ', arguments.Select(a => a.Length > 0 && a.IndexOfAny(QuotedCharacters) < 0 ? a : "\"" + a.Replace("\"", "\\\"", StringComparison.Ordinal) + "\""));
 
     private static async Task<string> ReadErrorTailAsync(StreamReader reader)
     {

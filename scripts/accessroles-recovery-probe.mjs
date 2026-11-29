@@ -52,6 +52,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -92,7 +93,7 @@ const baseUrl = (state.BaseUrl || '').replace(/\/+$/, '');
 const credentials = readJson(path.join(sandboxRoot, 'credentials.json')).users || {};
 if (!credentials.admin || !credentials.admin.token) throw new Error('no admin in credentials.json; run Initialize-Sandbox.ps1');
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid'), version: scalar('version') };
 
@@ -152,7 +153,7 @@ function request(method, p, user = 'admin', body = null) {
 // One admin request of the walkthrough, as curl would send it (the token as <admin>, never its value).
 async function step(label, method, p, body = null, user = 'admin') {
     const r = await request(method, p, user, body);
-    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<${user === 'admin' ? 'admin' : 'user'}>"${body !== null ? ` -d '${JSON.stringify(body).slice(0, 300)}'` : ''}`, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<${user === 'admin' ? 'admin' : 'user'}>"${body !== null ? ` -d '${JSON.stringify(body).slice(0, 300)}'` : ''}`, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 
@@ -376,7 +377,7 @@ async function liveMain() {
     const nonAdmin = await request('POST', '/AccessRoles/Admin/ReleaseLocks?dryRun=true', idN(four.Id), {});
     check('a non-admin\'s ReleaseLocks is refused (403)', nonAdmin.status === 403, nonAdmin.status);
     const degraded = await step('POST Degraded/Resolve?dryRun=true on a usable store', 'POST', '/AccessRoles/Admin/Degraded/Resolve?dryRun=true', {});
-    check('Degraded/Resolve on a store that isn\'t degraded: 409 NotDegraded', degraded.status === 409 && degraded.json && degraded.json.Code === 'NotDegraded', degraded.json && degraded.json.Code);
+    check('Degraded/Resolve on a store that isn\'t degraded: 409 NotDegraded', degraded.status === 409 && degraded.json && degraded.json.code === 'NotDegraded', degraded.json && degraded.json.code);
 
     const names = (r) => ((r.json || {}).Released || []).map((x) => x.Name).sort();
     const flagsOnly = await step('POST ReleaseLocks?dryRun=true', 'POST', '/AccessRoles/Admin/ReleaseLocks?dryRun=true', {});
@@ -395,8 +396,8 @@ async function liveMain() {
     const staleNames = ((stale.json || {}).Users || []).map((u) => u.Name);
     const untouched = await policyOf(lib.Id);
     check('the stale confirmation: 409 Changed naming only the user who changed, and nothing written (the library-only user still on its one library, both still managed)',
-        stale.status === 409 && stale.json && stale.json.Code === 'Changed' && stable(staleNames) === stable([kid.Name]) && untouched.EnableAllFolders === false && (await rowOf(lib.Id)).State === 'Managed' && (await rowOf(kid.Id)).State === 'Managed',
-        { status: stale.status, code: stale.json && stale.json.Code, users: staleNames, lib: untouched.EnableAllFolders });
+        stale.status === 409 && stale.json && stale.json.code === 'Changed' && stable(staleNames) === stable([kid.Name]) && untouched.EnableAllFolders === false && (await rowOf(lib.Id)).State === 'Managed' && (await rowOf(kid.Id)).State === 'Managed',
+        { status: stale.status, code: stale.json && stale.json.code, users: staleNames, lib: untouched.EnableAllFolders });
 
     await postOwnPolicy(kid.Id, { EnableUserPreferenceAccess: false }, 'the kid\'s preference access off again, as the mirror left it');
     const fresh = await step('POST ReleaseLocks?dryRun=true&restoreLibraries=true again', 'POST', '/AccessRoles/Admin/ReleaseLocks?dryRun=true&restoreLibraries=true', {});
@@ -686,7 +687,7 @@ async function scratchMain() {
         await restart('a newer schema version this build can\'t parse');
         const unparsed = await degradedRows('newer, unparsed');
         const refused = await step('POST Degraded/Resolve?dryRun=true on the newer version\'s store', 'POST', '/AccessRoles/Admin/Degraded/Resolve?dryRun=true', {});
-        evidence.newerUnparsed = { ...unparsed, resolve: refused.status, code: refused.json && refused.json.Code };
+        evidence.newerUnparsed = { ...unparsed, resolve: refused.status, code: refused.json && refused.json.code };
         check('the data file of a newer schema version this build can\'t parse: ReadOnlyNewerVersion and Degraded mode listing the kid and the pal (the lenient read), not the viewer, not resolvable (Degraded/Resolve 409 StoreReadOnly); the kid locked, the viewer not',
             unparsed.store === 'ReadOnlyNewerVersion' && lists(unparsed) && (unparsed.degraded.Users || []).map(idN).includes(idN(pal.Id)) && unparsed.degraded.CanResolve === false && refused.status === 409 && evidence.newerUnparsed.code === 'StoreReadOnly'
                 && unparsed.kid.locked && !unparsed.viewer.locked, evidence.newerUnparsed);

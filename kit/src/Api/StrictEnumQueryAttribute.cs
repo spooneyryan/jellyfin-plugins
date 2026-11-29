@@ -19,11 +19,11 @@ namespace Jellyfin.Plugin.Kit.Api;
 /// validation ProblemDetails (<see cref="ApiBehaviorOptions.InvalidModelStateResponseFactory"/>), and the action never runs.
 /// </summary>
 /// <remarks>
-/// <para>Why: Jellyfin 10.11.5 inserts its <c>NullableEnumModelBinderProvider</c> in front of MVC's binders
-/// (<c>Jellyfin.Server/Extensions/ApiServiceCollectionExtensions.cs:134</c>). Its binder converts a nullable enum's value
+/// <para>Why: Jellyfin (10.11.5 and 12.4) inserts its <c>NullableEnumModelBinderProvider</c> in front of MVC's binders
+/// (<c>Jellyfin.Server/Extensions/ApiServiceCollectionExtensions.cs</c>, <c>AddJellyfinApi</c>). Its binder converts a nullable enum's value
 /// with the enum's <c>TypeConverter</c> and, when that fails, leaves the parameter unbound, so it stays <c>null</c> with
-/// only a Debug line; a number binds even when no member has it. A wrong <c>sortBy</c> would silently sort the default way
-/// (found in a Bookmarks sandbox run). A non-nullable enum is MVC's, which already refuses both.</para>
+/// only a Debug line; a number binds even when no member has it. A wrong <c>sortBy</c> would silently sort the default way.
+/// A non-nullable enum is MVC's, which already refuses both.</para>
 /// <para>What it checks: every action parameter bound from the query whose type is an enum or a nullable enum, under its
 /// binder model name; and every public property of that kind of a class-typed <c>[FromQuery]</c> parameter, under each name
 /// MVC may bind it from. A model without a name of its own binds without a prefix (<c>shade</c>), unless a key of the query
@@ -48,7 +48,7 @@ internal sealed class StrictEnumQueryAttribute : Attribute, IActionFilter, IOrde
     /// <summary>
     /// Gets or sets a value indicating whether only a member's name counts: a number is then a 400 too, even one a member has
     /// (User Ratings' <c>sort</c>, where <c>sort=1</c> sorted Oldest). Off by default, where a member's
-    /// number is accepted as before.
+    /// number is accepted too.
     /// </summary>
     public bool NamesOnly { get; set; }
 

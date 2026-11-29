@@ -1,5 +1,5 @@
 {
-  "name": "User Ratings 1.0.4.0, the Settings tab: in the default sandbox as admin, with viewer and viewer2 in their own windows, the desktop layout: the settings page's Settings tab read with GETs only; every setting in its group and order, shown as the server holds it, with its help and default, the restart settings marked, Mirror locked, no select; the inline checks (nobody chosen for \"Only the users chosen below\", a review length under 2000, no kind) send nothing and put the focus on the first setting to fix, Undo puts every value back; another tab and back keeps a change not saved (nothing read), and with nothing changed reads again, a click made while that read is held kept; item 2b through the tab: only viewer chosen, the dry run's dialog first (in the tab's words, the users who can no longer rate), one dry run and one save with the version and only the two settings; viewer2 gets 403 \"Rating is limited to selected members.\" and the read-only note on the details page, still sees viewer's review, deletes their own older row; every user again: viewer2 rates, viewer's row unchanged; Movies out of what can be rated: viewer's read 404 and no section on the next details view, Movies back: the section again; the Top Rated page's restart notice; a save over settings saved meanwhile: the 409, nothing saved, Reload; item 15: every setting but Mirror changed through its control at once, saved after the dialog, held by the server and by PluginConfiguration, kept after the page is reloaded, then every one put back through the tab. Every setting as it began and every rating on Long Test Movie removed at the end.",
+  "name": "User Ratings, the Settings tab: in the default sandbox as admin, with viewer and viewer2 in their own windows, the desktop layout: the settings page's Settings tab read with GETs only; every setting in its group and order, shown as the server holds it, with its help and default, none marked as needing a restart, no select; the inline checks (nobody chosen for \"Only the users chosen below\", a review length under 2000, no kind) send nothing and put the focus on the first setting to fix, Undo puts every value back; another tab and back keeps a change not saved (nothing read), and with nothing changed reads again, a click made while that read is held kept; item 2b through the tab: only viewer chosen, the dry run's dialog first (in the tab's words, the users who can no longer rate), one dry run and one save with the version and only the two settings; viewer2 gets 403 \"Rating is limited to selected members.\" and the read-only note on the details page, still sees viewer's review, deletes their own older row; every user again: viewer2 rates, viewer's row unchanged; Movies out of what can be rated: viewer's read 404 and no section on the next details view, Movies back: the section again; a save over settings saved meanwhile: the 409, nothing saved, Reload; item 15: every setting the tab shows changed through its control at once, saved after the dialog, held by the server and by PluginConfiguration (the settings it doesn't show as they were), kept after the page is reloaded, then every one put back through the tab. Every setting as it began and every rating on Long Test Movie removed at the end.",
   "failOnException": false,
   "timeout": 30000,
   "steps": [
@@ -25,14 +25,14 @@
       "reload": true
     },
     {
-      "name": "viewer: User Ratings 1.0.4.0 started",
+      "name": "viewer: User Ratings started",
       "waitFor": "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)",
       "timeout": 40000
     },
     {
-      "name": "the served script is 1.0.4.0",
-      "assert": "window.__jfkit.jfur.version === '1.0.4.0'",
-      "message": "User Ratings 1.0.4.0 is not the script the page loaded"
+      "name": "the served script is this checkout's build for the sandbox's Jellyfin line",
+      "assert": "window.__jfkit.jfur.version === (parseInt(ApiClient.appVersion(), 10) >= 12 ? '2.1.0.0' : '1.1.0.0')",
+      "message": "the page loaded another build of User Ratings And Reviews than this checkout's"
     },
     {
       "context": "viewer2"
@@ -56,14 +56,14 @@
       "reload": true
     },
     {
-      "name": "viewer2: User Ratings 1.0.4.0 started",
+      "name": "viewer2: User Ratings started",
       "waitFor": "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)",
       "timeout": 40000
     },
     {
-      "name": "the served script is 1.0.4.0",
-      "assert": "window.__jfkit.jfur.version === '1.0.4.0'",
-      "message": "User Ratings 1.0.4.0 is not the script the page loaded"
+      "name": "the served script is this checkout's build for the sandbox's Jellyfin line",
+      "assert": "window.__jfkit.jfur.version === (parseInt(ApiClient.appVersion(), 10) >= 12 ? '2.1.0.0' : '1.1.0.0')",
+      "message": "the page loaded another build of User Ratings And Reviews than this checkout's"
     },
     {
       "context": "main"
@@ -87,14 +87,14 @@
       "reload": true
     },
     {
-      "name": "admin: User Ratings 1.0.4.0 started",
+      "name": "admin: User Ratings started",
       "waitFor": "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)",
       "timeout": 40000
     },
     {
-      "name": "the served script is 1.0.4.0",
-      "assert": "window.__jfkit.jfur.version === '1.0.4.0'",
-      "message": "User Ratings 1.0.4.0 is not the script the page loaded"
+      "name": "the served script is this checkout's build for the sandbox's Jellyfin line",
+      "assert": "window.__jfkit.jfur.version === (parseInt(ApiClient.appVersion(), 10) >= 12 ? '2.1.0.0' : '1.1.0.0')",
+      "message": "the page loaded another build of User Ratings And Reviews than this checkout's"
     },
     {
       "name": "the settings before the run",
@@ -104,8 +104,8 @@
     },
     {
       "name": "the settings this run changes are at their defaults",
-      "assert": "(() => { const s = __vars.before.Settings; return s.EnableRatings === true && s.EnableReviews === true && s.WhoCanRate === 'AllUsers' && s.RaterUserIds.length === 0 && s.RateableItemTypes.indexOf('Movie') >= 0 && s.RateableItemTypes.indexOf('Trailer') < 0 && s.EnableTopRatedPage === true && s.MirrorToUserData === false && s.ReviewsPageSize < 50 && s.MaxReviewLength < 20000 && s.MinRatingsForAverage < 10 && s.SnapshotsToKeep < 365 && s.DetachedRetentionDays < 36500 && s.ModerationLogDays < 3650; })()",
-      "message": "start with the defaults for EnableRatings, EnableReviews, WhoCanRate (AllUsers, nobody chosen), RateableItemTypes (Movie in, Trailer out), EnableTopRatedPage and MirrorToUserData, and every number under its largest"
+      "assert": "(() => { const s = __vars.before.Settings; return s.EnableRatings === true && s.EnableReviews === true && s.WhoCanRate === 'AllUsers' && s.RaterUserIds.length === 0 && s.RateableItemTypes.indexOf('Movie') >= 0 && s.RateableItemTypes.indexOf('Trailer') < 0 && s.ReviewsPageSize < 50 && s.MaxReviewLength < 20000 && s.MinRatingsForAverage < 10 && s.SnapshotsToKeep < 365 && s.DetachedRetentionDays < 36500 && s.ModerationLogDays < 3650; })()",
+      "message": "start with the defaults for EnableRatings, EnableReviews, WhoCanRate (AllUsers, nobody chosen), RateableItemTypes (Movie in, Trailer out), and every number under its largest"
     },
     {
       "name": "viewer's and viewer2's ids",
@@ -166,7 +166,7 @@
     },
     {
       "name": "the page, its tabs, and the Settings tab mounted with every setting",
-      "waitFor": "!!document.querySelector('#UserRatingsConfigPage:not(.hide) #UserRatingsTabs') && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && !!document.querySelector('#UserRatingsSettingsRoot .jfur-set-save:not(.hide)')",
+      "waitFor": "!!document.querySelector('#UserRatingsConfigPage:not(.hide) #UserRatingsTabs') && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 24 && !!document.querySelector('#UserRatingsSettingsRoot .jfur-set-save:not(.hide)')",
       "timeout": 30000
     },
     {
@@ -181,7 +181,7 @@
     },
     {
       "name": "every setting shown as the server holds it: a switch's aria-checked, a number's value, the choice checked, the users and kinds ticked; each with its help and default",
-      "assert": "(() => { const canon = (v) => Array.isArray(v) ? JSON.stringify(v.map(x => String(x).replace(/-/g, '').toLowerCase()).sort()) : JSON.stringify(v); const s = __vars.before.Settings; const root = document.querySelector('#UserRatingsSettingsRoot'); const fields = Array.from(root.querySelectorAll('.jfur-set-row')).map(r => r.getAttribute('data-jfur-field')); if (JSON.stringify(fields) !== \"[\\\"EnableRatings\\\",\\\"EnableReviews\\\",\\\"WhoCanRate\\\",\\\"RaterUserIds\\\",\\\"RateableItemTypes\\\",\\\"RequirePlayedToRate\\\",\\\"MaxReviewLength\\\",\\\"AllowSpoilerFlag\\\",\\\"HideReviewsFromHiddenUsers\\\",\\\"HideReviewsFromDisabledUsers\\\",\\\"ShowReviewerAvatars\\\",\\\"ShowAverageChip\\\",\\\"ShowHistogram\\\",\\\"MinRatingsForAverage\\\",\\\"SectionExpandedByDefault\\\",\\\"ShowDetailButton\\\",\\\"ReviewsPageSize\\\",\\\"EnableWebUi\\\",\\\"ReportWebAnchorProblems\\\",\\\"SnapshotsToKeep\\\",\\\"DetachedRetentionDays\\\",\\\"ModerationLogDays\\\",\\\"DeletedUserPolicy\\\",\\\"ShowJellyfinEnhancedBanner\\\",\\\"ShowOnPosters\\\",\\\"PosterBadgeContent\\\",\\\"PosterBadgePosition\\\",\\\"EnableTopRatedPage\\\",\\\"RegisterPluginPages\\\",\\\"PageHostMode\\\",\\\"ShowFallbackNav\\\",\\\"MirrorToUserData\\\"]\") { return false; } return fields.every(k => { const r = root.querySelector('[data-jfur-field=\"' + k + '\"]'); const v = s[k]; const help = r.querySelector('.jfur-set-help').textContent; if (help.indexOf('Default: ') < 0) { return false; } if (typeof v === 'boolean') { return r.querySelector('[role=switch]').getAttribute('aria-checked') === String(v); } if (typeof v === 'number') { return r.querySelector('input').value === String(v); } if (typeof v === 'string') { const c = r.querySelector('[role=radio][aria-checked=\"true\"]'); return !!c && c.getAttribute('data-jfur-value') === v; } const on = Array.from(r.querySelectorAll('[role=checkbox][aria-checked=\"true\"]')).map(b => b.getAttribute('data-jfur-value')); return canon(on) === canon(v); }); })()"
+      "assert": "(() => { const canon = (v) => Array.isArray(v) ? JSON.stringify(v.map(x => String(x).replace(/-/g, '').toLowerCase()).sort()) : JSON.stringify(v); const s = __vars.before.Settings; const root = document.querySelector('#UserRatingsSettingsRoot'); const fields = Array.from(root.querySelectorAll('.jfur-set-row')).map(r => r.getAttribute('data-jfur-field')); if (JSON.stringify(fields) !== \"[\\\"EnableRatings\\\",\\\"EnableReviews\\\",\\\"WhoCanRate\\\",\\\"RaterUserIds\\\",\\\"RateableItemTypes\\\",\\\"RequirePlayedToRate\\\",\\\"MaxReviewLength\\\",\\\"AllowSpoilerFlag\\\",\\\"HideReviewsFromHiddenUsers\\\",\\\"HideReviewsFromDisabledUsers\\\",\\\"ShowReviewerAvatars\\\",\\\"ShowAverageChip\\\",\\\"ShowHistogram\\\",\\\"MinRatingsForAverage\\\",\\\"SectionExpandedByDefault\\\",\\\"ShowDetailButton\\\",\\\"ReviewsPageSize\\\",\\\"EnableWebUi\\\",\\\"ReportWebAnchorProblems\\\",\\\"SnapshotsToKeep\\\",\\\"DetachedRetentionDays\\\",\\\"ModerationLogDays\\\",\\\"DeletedUserPolicy\\\",\\\"ShowJellyfinEnhancedBanner\\\"]\") { return false; } return fields.every(k => { const r = root.querySelector('[data-jfur-field=\"' + k + '\"]'); const v = s[k]; const help = r.querySelector('.jfur-set-help').textContent; if (help.indexOf('Default: ') < 0) { return false; } if (typeof v === 'boolean') { return r.querySelector('[role=switch]').getAttribute('aria-checked') === String(v); } if (typeof v === 'number') { return r.querySelector('input').value === String(v); } if (typeof v === 'string') { const c = r.querySelector('[role=radio][aria-checked=\"true\"]'); return !!c && c.getAttribute('data-jfur-value') === v; } const on = Array.from(r.querySelectorAll('[role=checkbox][aria-checked=\"true\"]')).map(b => b.getAttribute('data-jfur-value')); return canon(on) === canon(v); }); })()"
     },
     {
       "name": "the number fields as drawn",
@@ -201,11 +201,11 @@
     },
     {
       "name": "the settings' groups, in order",
-      "assert": "JSON.stringify(__vars.groups) === \"[\\\"Ratings and reviews\\\",\\\"Reviewers\\\",\\\"Details page\\\",\\\"Web client\\\",\\\"Data and retention\\\",\\\"Jellyfin Enhanced\\\",\\\"Coming with version 1.1\\\"]\""
+      "assert": "JSON.stringify(__vars.groups) === \"[\\\"Ratings and reviews\\\",\\\"Reviewers\\\",\\\"Details page\\\",\\\"Web client\\\",\\\"Data and retention\\\",\\\"Jellyfin Enhanced\\\"]\""
     },
     {
-      "name": "the restart settings say so; Mirror can't be turned on; no select",
-      "assert": "['EnableTopRatedPage', 'RegisterPluginPages', 'PageHostMode'].every(k => document.querySelector('#UserRatingsSettingsRoot [data-jfur-field=\"' + k + '\"] .jfur-set-help').textContent.endsWith(' Takes effect after a restart.')) && document.querySelector('#UserRatingsSettingsRoot [data-jfur-field=\"MirrorToUserData\"] [role=switch]').disabled === true && document.querySelectorAll('#UserRatingsSettingsRoot select').length === 0"
+      "name": "no setting shown needs a restart; no select",
+      "assert": "Array.from(document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-help')).every(h => !h.textContent.endsWith(' Takes effect after a restart.')) && document.querySelectorAll('#UserRatingsSettingsRoot select').length === 0"
     },
     {
       "name": "screenshot: the Settings tab",
@@ -422,7 +422,7 @@
     },
     {
       "name": "2b: saved: the dialog closed, the settings read again, the toast",
-      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
+      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 24 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
       "timeout": 15000
     },
     {
@@ -562,7 +562,7 @@
     },
     {
       "name": "2b back: saved: the dialog closed, the settings read again, the toast",
-      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
+      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 24 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
       "timeout": 15000
     },
     {
@@ -654,7 +654,7 @@
     },
     {
       "name": "kinds: saved: the dialog closed, the settings read again, the toast",
-      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
+      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 24 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
       "timeout": 15000
     },
     {
@@ -706,7 +706,7 @@
     },
     {
       "name": "kinds back: saved without a question (nothing to say): no dialog, the settings read again, the toast",
-      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
+      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 24 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
       "timeout": 15000
     },
     {
@@ -750,79 +750,6 @@
     },
     {
       "context": "main"
-    },
-    {
-      "name": "restart: the Top Rated page off",
-      "click": "#UserRatingsSettingsRoot [data-jfur-field=\"EnableTopRatedPage\"] [role=switch]"
-    },
-    {
-      "name": "restart: the requests so far",
-      "script": "window.__saveMark = __jfurDetails.requests.length; return true;"
-    },
-    {
-      "name": "restart: Save",
-      "click": "#UserRatingsSettingsRoot .jfur-set-save"
-    },
-    {
-      "name": "restart: the dry run's dialog, the focus on Cancel",
-      "waitFor": "!!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && document.activeElement === document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]').querySelector('.jfur-set-cancel')",
-      "timeout": 15000
-    },
-    {
-      "name": "restart: what the dialog says",
-      "eval": "({ changes: Array.from(document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]').querySelectorAll('.jfur-set-changes li')).map(li => li.textContent), means: Array.from(document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]').querySelectorAll('.jfur-set-consequences li')).map(li => li.textContent), markup: document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]').querySelectorAll('.jfur-set-changes b, .jfur-set-consequences b').length })",
-      "save": "topRated",
-      "full": true
-    },
-    {
-      "name": "restart: the dialog's Save",
-      "click": ".jfur-panel[role=\"dialog\"] .jfur-set-confirm"
-    },
-    {
-      "name": "restart: saved: the dialog closed, the settings read again, the toast",
-      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
-      "timeout": 15000
-    },
-    {
-      "name": "restart: the dialog says it takes effect after a restart",
-      "assert": "__vars.topRated.means.indexOf('Takes effect after the server restarts: Top Rated page.') >= 0"
-    },
-    {
-      "name": "restart: the notice names it",
-      "waitFor": "(() => { const n = document.querySelector('#UserRatingsSettingsRoot .jfur-set-message .jfur-notice-text'); return !!n && n.textContent === 'Restart the server for these to take effect: Top Rated page.'; })()",
-      "timeout": 10000
-    },
-    {
-      "name": "restart: the Top Rated page on again",
-      "click": "#UserRatingsSettingsRoot [data-jfur-field=\"EnableTopRatedPage\"] [role=switch]"
-    },
-    {
-      "name": "restart back: the requests so far",
-      "script": "window.__saveMark = __jfurDetails.requests.length; return true;"
-    },
-    {
-      "name": "restart back: Save",
-      "click": "#UserRatingsSettingsRoot .jfur-set-save"
-    },
-    {
-      "name": "restart back: the dry run's dialog, the focus on Cancel",
-      "waitFor": "!!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && document.activeElement === document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]').querySelector('.jfur-set-cancel')",
-      "timeout": 15000
-    },
-    {
-      "name": "restart back: what the dialog says",
-      "eval": "({ changes: Array.from(document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]').querySelectorAll('.jfur-set-changes li')).map(li => li.textContent), means: Array.from(document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]').querySelectorAll('.jfur-set-consequences li')).map(li => li.textContent), markup: document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]').querySelectorAll('.jfur-set-changes b, .jfur-set-consequences b').length })",
-      "save": "topRatedBack",
-      "full": true
-    },
-    {
-      "name": "restart back: the dialog's Save",
-      "click": ".jfur-panel[role=\"dialog\"] .jfur-set-confirm"
-    },
-    {
-      "name": "restart back: saved: the dialog closed, the settings read again, the toast",
-      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
-      "timeout": 15000
     },
     {
       "name": "409: mark",
@@ -875,7 +802,7 @@
     },
     {
       "name": "409: the Settings tab mounted again",
-      "waitFor": "!!window.ApiClient && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && !!document.querySelector('#UserRatingsSettingsRoot .jfur-set-save:not(.hide)')",
+      "waitFor": "!!window.ApiClient && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 24 && !!document.querySelector('#UserRatingsSettingsRoot .jfur-set-save:not(.hide)')",
       "timeout": 40000
     },
     {
@@ -889,14 +816,14 @@
       "assert": "(() => { const canon = (v) => Array.isArray(v) ? JSON.stringify(v.map(x => String(x).replace(/-/g, '').toLowerCase()).sort()) : JSON.stringify(v); return Object.keys(__vars.before.Settings).every(k => canon(__vars.preAll.Settings[k]) === canon(__vars.before.Settings[k])); })()"
     },
     {
-      "name": "all: every setting but Mirror changed through its control (each switch flipped, each number one more, each choice the next, only viewer chosen, Trailers added)",
-      "script": "const s = __vars.before.Settings; const want = {}; for (const k of Object.keys(s)) { const v = s[k]; if (k === 'MirrorToUserData') { continue; } if (typeof v === 'boolean') { want[k] = !v; } else if (typeof v === 'number') { want[k] = v + 1; } else if (typeof v === 'string') { const names = Array.from(document.querySelectorAll('#UserRatingsSettingsRoot [data-jfur-field=\"' + k + '\"] [role=radio]')).map(b => b.getAttribute('data-jfur-value')); const at = names.findIndex(n => n.toLowerCase() === v.toLowerCase()); want[k] = names[(at + 1) % names.length]; } } want.WhoCanRate = 'SelectedUsers'; want.RaterUserIds = [__vars.viewerId]; want.RateableItemTypes = s.RateableItemTypes.concat(['Trailer']); const root = document.querySelector('#UserRatingsSettingsRoot'); const rowOf = (k) => root.querySelector('[data-jfur-field=\"' + k + '\"]'); const idOf = (x) => String(x).replace(/-/g, '').toLowerCase(); for (const k of Object.keys(want)) { const v = want[k]; const r = rowOf(k); if (!r) { throw new Error('no row for ' + k); } if (typeof v === 'boolean') { const b = r.querySelector('[role=switch]'); if ((b.getAttribute('aria-checked') === 'true') !== v) { b.click(); } } else if (typeof v === 'number') { const i = r.querySelector('input'); i.value = String(v); i.dispatchEvent(new Event('input', { bubbles: true })); } else if (typeof v === 'string') { const c = r.querySelector('[role=radio][data-jfur-value=\"' + v + '\"]'); if (!c) { throw new Error(k + ' has no choice ' + v); } c.click(); } else if (Array.isArray(v)) { for (const b of r.querySelectorAll('[role=checkbox]')) { const on = v.some(x => idOf(x) === idOf(b.getAttribute('data-jfur-value'))); if ((b.getAttribute('aria-checked') === 'true') !== on) { b.click(); } } } } return want;",
+      "name": "all: every setting the tab shows changed through its control (each switch flipped, each number one more, each choice the next, only viewer chosen, Trailers added)",
+      "script": "const s = __vars.before.Settings; const want = {}; for (const k of [\"EnableRatings\",\"EnableReviews\",\"WhoCanRate\",\"RaterUserIds\",\"RateableItemTypes\",\"RequirePlayedToRate\",\"MaxReviewLength\",\"AllowSpoilerFlag\",\"HideReviewsFromHiddenUsers\",\"HideReviewsFromDisabledUsers\",\"ShowReviewerAvatars\",\"ShowAverageChip\",\"ShowHistogram\",\"MinRatingsForAverage\",\"SectionExpandedByDefault\",\"ShowDetailButton\",\"ReviewsPageSize\",\"EnableWebUi\",\"ReportWebAnchorProblems\",\"SnapshotsToKeep\",\"DetachedRetentionDays\",\"ModerationLogDays\",\"DeletedUserPolicy\",\"ShowJellyfinEnhancedBanner\"]) { const v = s[k]; if (typeof v === 'boolean') { want[k] = !v; } else if (typeof v === 'number') { want[k] = v + 1; } else if (typeof v === 'string') { const names = Array.from(document.querySelectorAll('#UserRatingsSettingsRoot [data-jfur-field=\"' + k + '\"] [role=radio]')).map(b => b.getAttribute('data-jfur-value')); const at = names.findIndex(n => n.toLowerCase() === v.toLowerCase()); want[k] = names[(at + 1) % names.length]; } } want.WhoCanRate = 'SelectedUsers'; want.RaterUserIds = [__vars.viewerId]; want.RateableItemTypes = s.RateableItemTypes.concat(['Trailer']); const root = document.querySelector('#UserRatingsSettingsRoot'); const rowOf = (k) => root.querySelector('[data-jfur-field=\"' + k + '\"]'); const idOf = (x) => String(x).replace(/-/g, '').toLowerCase(); for (const k of Object.keys(want)) { const v = want[k]; const r = rowOf(k); if (!r) { throw new Error('no row for ' + k); } if (typeof v === 'boolean') { const b = r.querySelector('[role=switch]'); if ((b.getAttribute('aria-checked') === 'true') !== v) { b.click(); } } else if (typeof v === 'number') { const i = r.querySelector('input'); i.value = String(v); i.dispatchEvent(new Event('input', { bubbles: true })); } else if (typeof v === 'string') { const c = r.querySelector('[role=radio][data-jfur-value=\"' + v + '\"]'); if (!c) { throw new Error(k + ' has no choice ' + v); } c.click(); } else if (Array.isArray(v)) { for (const b of r.querySelectorAll('[role=checkbox]')) { const on = v.some(x => idOf(x) === idOf(b.getAttribute('data-jfur-value'))); if ((b.getAttribute('aria-checked') === 'true') !== on) { b.click(); } } } } return want;",
       "save": "want",
       "full": true
     },
     {
-      "name": "all: 31 settings changed",
-      "assert": "Object.keys(__vars.want).length === 31"
+      "name": "all: 24 settings changed",
+      "assert": "Object.keys(__vars.want).length === 24"
     },
     {
       "name": "all: no message",
@@ -931,12 +858,12 @@
     },
     {
       "name": "all: saved: the dialog closed, the settings read again, the toast",
-      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
+      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 24 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
       "timeout": 15000
     },
     {
-      "name": "all: the dialog lists 31 changes; the restart settings named",
-      "assert": "__vars.allDialog.changes.length === 31 && __vars.allDialog.means.some(m => m.indexOf('Takes effect after the server restarts: ') === 0)"
+      "name": "all: the dialog lists 24 changes, none that needs a restart",
+      "assert": "__vars.allDialog.changes.length === 24 && !__vars.allDialog.means.some(m => m.indexOf('Takes effect after the server restarts: ') === 0)"
     },
     {
       "name": "all: the settings as the server holds them now",
@@ -945,8 +872,8 @@
       "full": true
     },
     {
-      "name": "all: the server holds each as sent, Mirror as it was",
-      "assert": "(() => { const canon = (v) => Array.isArray(v) ? JSON.stringify(v.map(x => String(x).replace(/-/g, '').toLowerCase()).sort()) : JSON.stringify(v); return Object.keys(__vars.want).every(k => canon(__vars.allSaved.Settings[k]) === canon(__vars.want[k])) && __vars.allSaved.Settings.MirrorToUserData === __vars.before.Settings.MirrorToUserData && __vars.allSaved.Version !== __vars.before.Version; })()"
+      "name": "all: the server holds each as sent, the settings the tab doesn't show as they were",
+      "assert": "(() => { const canon = (v) => Array.isArray(v) ? JSON.stringify(v.map(x => String(x).replace(/-/g, '').toLowerCase()).sort()) : JSON.stringify(v); return Object.keys(__vars.want).every(k => canon(__vars.allSaved.Settings[k]) === canon(__vars.want[k])) && Object.keys(__vars.before.Settings).filter(k => !Object.prototype.hasOwnProperty.call(__vars.want, k)).every(k => canon(__vars.allSaved.Settings[k]) === canon(__vars.before.Settings[k])) && __vars.allSaved.Version !== __vars.before.Version; })()"
     },
     {
       "name": "all: PluginConfiguration holds them too",
@@ -964,7 +891,7 @@
     },
     {
       "name": "all: the Settings tab mounted again",
-      "waitFor": "!!window.ApiClient && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && !!document.querySelector('#UserRatingsSettingsRoot .jfur-set-save:not(.hide)')",
+      "waitFor": "!!window.ApiClient && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 24 && !!document.querySelector('#UserRatingsSettingsRoot .jfur-set-save:not(.hide)')",
       "timeout": 40000
     },
     {
@@ -1000,7 +927,7 @@
     },
     {
       "name": "all back: saved: the dialog closed, the settings read again, the toast",
-      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
+      "waitFor": "!document.querySelector('.jfur-panel[role=\"dialog\"][aria-modal=\"true\"]') && (() => { const r = __jfurDetails.requests.slice(window.__saveMark); const i = r.findIndex(x => x.method === 'POST' && x.path === '/UserRatings/Admin/Settings' && x.query.indexOf('dryRun=false') >= 0 && x.status === 200); return i >= 0 && r.slice(i + 1).some(x => x.method === 'GET' && x.path === '/UserRatings/Admin/Settings' && x.status === 200) && document.querySelector('#UserRatingsSettingsRoot .jfur-set-undo').disabled && document.querySelector('#UserRatingsSettingsRoot .jfur-set-save').getAttribute('aria-disabled') === 'false' && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 24 && Array.from(document.querySelectorAll('.jfur-toast')).some(t => t.textContent === 'Settings saved.'); })()",
       "timeout": 15000
     },
     {

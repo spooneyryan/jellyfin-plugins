@@ -28,9 +28,11 @@
 //   7. the Music folder made unavailable, renamed away, then an empty folder in its place (an empty mount point): a scan
 //      and User Ratings' maintenance task (its verify sweep) each time detach nothing, and every rating is attached after
 //      the folder is back;
-//   8. the removeRoot wipe: the Music folder away and the Music library renamed with refreshLibrary, so
-//      core's ValidateTopLibraryFolders(removeRoot) removes the albums; their ratings stay held, and show again on the same
-//      ids once the library has its name back and the folder is back (a run that stopped half way renames it back);
+//   8. the removeRoot wipe: the Music folder away and the Music library renamed with refreshLibrary. On Jellyfin 10.11
+//      core's ValidateTopLibraryFolders(removeRoot) removes the albums, and their ratings stay held; Jellyfin 12 skips the
+//      unavailable folder and keeps the albums, so their ratings stay on them, nothing held. Either way nothing detaches,
+//      and the ratings show on the same ids once the library has its name back and the folder is back (a run that stopped
+//      half way renames it back). The sandbox's line (its web.version) picks the expectation;
 //   9. a dangling junction: Test Artist B's folder a junction to the hold folder (the album keeps its
 //      id and its rating), then its target offline: a scan and the verify sweep hold the rating, and it shows again once
 //      the folder is back;
@@ -48,6 +50,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PRODUCTION_PORT } from './sandbox-policy.mjs';
+import { sandboxLine } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROBE = 'ur-lifecycle-probe';
@@ -81,6 +84,8 @@ const port = Number(state.Port);
 if (!Number.isInteger(port) || port <= 0 || port === PRODUCTION_PORT) throw new Error(`refusing port ${state.Port} (8096 is the real server)`);
 const baseUrl = (state.BaseUrl || '').replace(/\/+$/, '');
 const origin = `http://127.0.0.1:${port}`;
+// '12' or '10.11': step 8 expects each line's own removeRoot behaviour.
+const jellyfinLine = sandboxLine(sandboxRoot);
 const users = readJson(path.join(sandboxRoot, 'credentials.json')).users || {};
 for (const name of ['admin', 'viewer', 'viewer2']) {
     if (!users[name] || !users[name].token || !users[name].id) throw new Error(`no ${name} in credentials.json; run Initialize-Sandbox.ps1`);
@@ -96,6 +101,8 @@ const media = path.join(sandboxes, 'media');
 const workDir = path.join(sandboxRoot, 'lifecycle-probe');
 const hold = path.join(workDir, 'hold');
 const logDir = path.resolve(state.LogDir || path.join(sandboxRoot, 'log'));
+// The probe moves media files aside and back: only inside the checkout's .sandbox folder, and only on drive C: (a
+// checkout on another drive is refused).
 for (const p of [media, workDir, hold, logDir]) {
     if (!inside(p, sandboxes) || /programdata/i.test(p) || !/^c:/i.test(p)) throw new Error(`refusing to work in ${p}: not in the sandboxes' folder ${sandboxes} on C:`);
 }
@@ -333,13 +340,16 @@ async function activity(since, type = ACTIVITY_TYPE) {
     return (r.json.Items || []).filter((e) => e.Type === type).map((e) => ({ name: e.Name, severity: e.Severity, date: e.Date, userId: guid(e.UserId) }));
 }
 
-// User Ratings' lifecycle lines in the sandbox's log since `since`: [{ utc, level, text }].
+// User Ratings' lifecycle lines in the sandbox's log since `since`: [{ utc, level, text }]. Each rating's own line
+// ("Rating <id> moved from item ...") is at Debug, which dev-server.ps1 turns on for the plugins in the sandbox's
+// config\logging.json (Set-SandboxPluginLogLevel; a logging.json that sets "Jellyfin.Plugin.UserRatings" to another level
+// keeps it, and these checks then fail).
 function lifecycleLog(since) {
     const lines = [];
     const files = fs.existsSync(logDir) ? fs.readdirSync(logDir).filter((f) => /^log_\d{8}\.log$/.test(f)).map((f) => path.join(logDir, f)) : [];
     for (const file of files.filter((f) => fs.statSync(f).mtimeMs >= since - 60000)) {
         for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-            const m = /^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d\.\d{3}) ([+-]\d\d:\d\d)\] \[(\w{3})\] \[\d+\] Jellyfin\.Plugin\.UserRatings\.Kit\.Lifecycle: (.*)$/.exec(line);
+            const m = /^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d\.\d{3}) ([+-]\d\d:\d\d)\] \[(\w{3})\] \[\d+\] Jellyfin\.Plugin\.UserRatings\.Lifecycle\.\w+: (.*)$/.exec(line);
             if (!m) continue;
             const utc = Date.parse(`${m[1]}T${m[2]}${m[3]}`);
             if (utc >= since - 1000) lines.push({ utc, level: m[4], text: m[5] });
@@ -695,9 +705,21 @@ try {
     const verifierWipe = await runMaintenance('Music library renamed, its folder away');
     const wipe = await counts();
     const heldWipe = [albumA, albumB].map((a) => heldOn(wipe, a.id));
-    check('the removeRoot wipe: core removed both albums from its database (GET /Items?ids= lists neither); a scan and the verify sweep detach nothing, both albums\' ratings held as LibraryFolderUnavailable',
-        wiped && wipe.detached === steady.detached && wipe.attached === steady.attached && heldWipe.every((h) => h && h.Reason === 'LibraryFolderUnavailable' && h.MassDetach === false),
-        { wiped, counts: wipe, held: heldWipe, verifier: verifierWipe, reads: [await itemRead(albumA.id), await itemRead(albumB.id)], core: coreSkipped(wipeStart), seconds: Math.round((Date.now() - wipeStart) / 1000), scan: wipeScan.end - wipeScan.started });
+    const wipeReads = [await itemRead(albumA.id), await itemRead(albumB.id)];
+    const wipeCore = coreSkipped(wipeStart);
+    const wipeDetail = { line: jellyfinLine, wiped, counts: wipe, held: heldWipe, verifier: verifierWipe, reads: wipeReads, core: wipeCore, seconds: Math.round((Date.now() - wipeStart) / 1000), scan: wipeScan.end - wipeScan.started };
+    if (jellyfinLine === '12') {
+        // Jellyfin 12's validation skips the unavailable folder ("is inaccessible or empty, skipping") and removes
+        // nothing; its user queries leave the renamed library's items out meanwhile, so "wiped" says nothing here.
+        check('the removeRoot wipe (Jellyfin 12): core skipped the unavailable Music folder and removed neither album (GET /Items/{id} 200 for both); a scan and the verify sweep detach nothing, nothing held, both ratings still on their albums',
+            wipeCore.skipped > 0 && wipeCore.removed === 0 && wipeReads.every((s) => s === 200)
+            && wipe.detached === steady.detached && wipe.attached === steady.attached && heldWipe.every((h) => h === null)
+            && await onItem(onAlbumA, albumA.id) && await onItem(onAlbumB, albumB.id), wipeDetail);
+    } else {
+        check('the removeRoot wipe: core removed both albums from its database (GET /Items?ids= lists neither); a scan and the verify sweep detach nothing, both albums\' ratings held as LibraryFolderUnavailable',
+            wiped && wipe.detached === steady.detached && wipe.attached === steady.attached && heldWipe.every((h) => h && h.Reason === 'LibraryFolderUnavailable' && h.MassDetach === false),
+            wipeDetail);
+    }
     await renameLibrary(RENAMED_LIBRARY, 'Music');
     move(at(MUSIC_AWAY), at('Music'));
     context.musicAway = false;

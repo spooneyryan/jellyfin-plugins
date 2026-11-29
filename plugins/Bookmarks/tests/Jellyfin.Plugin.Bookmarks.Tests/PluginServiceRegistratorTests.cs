@@ -60,61 +60,72 @@ public sealed class PluginServiceRegistratorTests
         Assert.Equal(30, new Configuration.PluginConfiguration().MissingClipRetentionDays);
 
         // The kit's users services: the deleted-user consumer (scoped, as Jellyfin's EventManager resolves it), the
-        // reconciler, and its owners, each the kit's KitComponent (created on its own since 1.1): the bookmark store's and
-        // the developer user data demo's.
+        // reconciler, and its owners, each the kit's KitComponent (created on its own): the bookmark store's and, in a build
+        // with the developer demos, the user data demo's.
         Assert.Equal(ServiceLifetime.Scoped, Assert.Single(services, d => d.ServiceType == typeof(MediaBrowser.Controller.Events.IEventConsumer<Jellyfin.Data.Events.Users.UserDeletedEventArgs>)).Lifetime);
         Assert.Single(services, d => d.ServiceType == typeof(Kit.Users.UserReconciler));
         Assert.Equal(
-            [typeof(BookmarkUserDataOwner).FullName, typeof(UserDataDemoOwner).FullName],
+            new[]
+            {
+                typeof(BookmarkUserDataOwner).FullName,
+#if KIT_DEMOS
+                typeof(UserDataDemoOwner).FullName,
+#endif
+            },
             services.Where(d => d.ServiceType == typeof(KitComponent<Kit.Users.IUserDataOwner>)).Select(d => ((KitComponent<Kit.Users.IUserDataOwner>)d.ImplementationInstance!).Name));
         Assert.DoesNotContain(services, d => d.ServiceType == typeof(Kit.Users.IUserDataOwner));
-        Assert.Single(services, d => d.ServiceType == typeof(IBookmarkUserDataDemo));
         Assert.Single(services, d => d.ServiceType == typeof(IBookmarkRecordsAdmin));
         Assert.Equal(Guid.Parse(Plugin.PluginId), BookmarksKit.Options.PluginId);
         Assert.Equal(Kit.Users.DeletedUserPolicy.KeepAsOrphan, BookmarksKit.Options.DeletedUserPolicy(new ServiceCollection().AddSingleton(Bookmarks.Tests.TestSupport.TestData.ConfigurationProvider()).BuildServiceProvider()));
         Assert.Equal("KeepAsOrphan", new Configuration.PluginConfiguration().DeletedUserPolicy);
-        Assert.False(new Configuration.PluginConfiguration().EnableUserDataDemo);
 
-        // The kit's item identity, used by the identity service and the developer identity demo.
+        // The kit's item identity, used by the identity service.
         Assert.Single(services, d => d.ServiceType == typeof(Kit.Library.MoveJournalReader));
         Assert.Single(services, d => d.ServiceType == typeof(Kit.Library.IdentityResolver));
-        Assert.Single(services, d => d.ServiceType == typeof(IBookmarkIdentityDemo));
         Assert.Equal(ServiceLifetime.Singleton, Assert.Single(services, d => d.ServiceType == typeof(BookmarkIdentityService)).Lifetime);
 
-        // The kit's library-change monitor, with its consumers, each the kit's KitComponent: the developer
-        // library change demo, the library demo and, after them, the identity service.
+        // The kit's library-change monitor, with its consumers, each the kit's KitComponent: the identity service, after the
+        // library change demo and the library demo in a build with the developer demos.
         Assert.Equal(ServiceLifetime.Singleton, Assert.Single(services, d => d.ServiceType == typeof(Kit.Library.LibraryChangeMonitor)).Lifetime);
         Assert.Equal(
-            [typeof(BookmarkLibraryChangeDemo).FullName, typeof(LibraryDemoRecords).FullName, typeof(BookmarkIdentityService).FullName],
+            new[]
+            {
+#if KIT_DEMOS
+                typeof(BookmarkLibraryChangeDemo).FullName, typeof(LibraryDemoRecords).FullName,
+#endif
+                typeof(BookmarkIdentityService).FullName,
+            },
             services.Where(d => d.ServiceType == typeof(KitComponent<Kit.Library.ILibraryChangeConsumer>)).Select(d => ((KitComponent<Kit.Library.ILibraryChangeConsumer>)d.ImplementationInstance!).Name));
         Assert.DoesNotContain(services, d => d.ServiceType == typeof(Kit.Library.ILibraryChangeConsumer));
-        Assert.Single(services, d => d.ServiceType == typeof(IBookmarkLibraryChangeDemo));
-        Assert.False(new Configuration.PluginConfiguration().EnableLibraryChangeDemo);
 
         // The kit's record lifecycle and library reads: the verify sweep, the detached records, LibraryAccess,
-        // FreshUserData and the daily maintenance, with the bookmarks and the developer library demo as owners; the
-        // settings' defaults: the demo off, detached records kept for good, no developer clock offset, 7 snapshots.
+        // FreshUserData and the daily maintenance, with the bookmarks (after the library demo in a build with the developer
+        // demos) as owners; the settings' defaults: detached records kept for good, 7 snapshots.
         Assert.Single(services, d => d.ServiceType == typeof(Kit.Library.AttachedRecordVerifier));
         Assert.Single(services, d => d.ServiceType == typeof(Kit.Library.DetachedRecords));
         Assert.Single(services, d => d.ServiceType == typeof(Kit.Library.LibraryAccess));
         Assert.Single(services, d => d.ServiceType == typeof(Kit.Library.FreshUserData));
         Assert.Single(services, d => d.ServiceType == typeof(Kit.Hosting.KitMaintenance));
-        // Each owner and step is the kit's KitComponent, created on its own: the demo, if it couldn't be
-        // created, would cost only itself.
+        // Each owner and step is the kit's KitComponent, created on its own: one that couldn't be created would cost only
+        // itself.
+        string?[] recordOwners =
+        [
+#if KIT_DEMOS
+            typeof(LibraryDemoRecords).FullName,
+#endif
+            typeof(BookmarkIdentityService).FullName,
+        ];
         Assert.Equal(
-            [typeof(LibraryDemoRecords).FullName, typeof(BookmarkIdentityService).FullName],
+            recordOwners,
             services.Where(d => d.ServiceType == typeof(KitComponent<Kit.Library.IAttachedRecordOwner>)).Select(d => ((KitComponent<Kit.Library.IAttachedRecordOwner>)d.ImplementationInstance!).Name));
         Assert.Equal(
-            [typeof(LibraryDemoRecords).FullName, typeof(BookmarkIdentityService).FullName],
+            recordOwners,
             services.Where(d => d.ServiceType == typeof(KitComponent<Kit.Library.IDetachedRecordOwner>)).Select(d => ((KitComponent<Kit.Library.IDetachedRecordOwner>)d.ImplementationInstance!).Name));
         Assert.DoesNotContain(services, d => d.ServiceType == typeof(Kit.Library.IAttachedRecordOwner) || d.ServiceType == typeof(Kit.Library.IDetachedRecordOwner) || d.ServiceType == typeof(IKitMaintenanceStep));
-        Assert.Single(services, d => d.ServiceType == typeof(IBookmarkLibraryDemo));
         Assert.Equal(
             ["Archive", "ClipArtwork", "ClipFiles", "MissingClips", "Reattach", "ResolveDetached", "Snapshots", "Users", "VerifySweep"],
             services.Where(d => d.ServiceType == typeof(KitComponent<IKitMaintenanceStep>)).Select(d => ((KitComponent<IKitMaintenanceStep>)d.ImplementationInstance!).Name).Order(StringComparer.Ordinal));
-        Assert.False(new Configuration.PluginConfiguration().EnableLibraryDemo);
         Assert.Equal(0, new Configuration.PluginConfiguration().DetachedRetentionDays);
-        Assert.Equal(0, new Configuration.PluginConfiguration().DeveloperClockOffsetDays);
         Assert.Equal(7, new Configuration.PluginConfiguration().SnapshotsToKeep);
 
         // The clip worker, the library-change monitor, the verify sweep, the identity service, the source of the clip
@@ -136,6 +147,32 @@ public sealed class PluginServiceRegistratorTests
         Assert.Equal(typeof(IndexHtmlInjectionStartupFilter), Assert.Single(services, d => d.ServiceType == typeof(IStartupFilter)).ImplementationType);
         Assert.Single(services, d => d.ServiceType == typeof(EmbeddedScript));
         Assert.Single(services, d => d.ServiceType == typeof(IEmbeddedScript));
+    }
+
+    [Fact]
+    public void TheDeveloperDemos_AreRegistered_OnlyInABuildWithThem()
+    {
+        var services = Register(JellyfinLine.ServerVersion);
+        var demoServices = services.Select(d => d.ServiceType).Where(t => t.Name.Contains("Demo", StringComparison.Ordinal)).Select(t => t.Name).Order(StringComparer.Ordinal);
+        var demoPages = BookmarksKit.Options.Pages.Select(p => p.Key).Where(k => k.StartsWith("demo-", StringComparison.Ordinal));
+#if KIT_DEMOS
+        Assert.Equal(
+            ["BookmarkLibraryChangeDemo", "IBookmarkIdentityDemo", "IBookmarkLibraryChangeDemo", "IBookmarkLibraryDemo", "IBookmarkUserDataDemo", "LibraryDemoRecords", "UserDataDemoOwner"],
+            demoServices);
+        Assert.Equal([KitDemoServices.DemoPageA, KitDemoServices.DemoPageB], demoPages);
+        Assert.IsType<DeveloperClock>(BookmarksKit.Options.Clock(new ServiceCollection().AddSingleton(TestSupport.TestData.ConfigurationProvider()).BuildServiceProvider()));
+        var configuration = new Configuration.PluginConfiguration();
+        Assert.False(configuration.EnableIdentityDemo || configuration.EnableUserDataDemo || configuration.EnableLibraryChangeDemo || configuration.EnableLibraryDemo || configuration.EnablePageDemo);
+        Assert.Equal(0, configuration.DeveloperClockOffsetDays);
+#else
+        // A build without the demos (every Release build unless -p:IncludeKitDemos=true): no demo service, page,
+        // setting or clock, and none of their types in the assembly.
+        Assert.Empty(demoServices);
+        Assert.Empty(demoPages);
+        Assert.Same(TimeProvider.System, BookmarksKit.Options.Clock(new ServiceCollection().BuildServiceProvider()));
+        Assert.DoesNotContain(typeof(Configuration.PluginConfiguration).GetProperties(), p => p.Name.Contains("Demo", StringComparison.Ordinal) || p.Name.StartsWith("Developer", StringComparison.Ordinal));
+        Assert.DoesNotContain(typeof(Plugin).Assembly.GetTypes(), t => t.Namespace?.StartsWith("Jellyfin.Plugin.Bookmarks", StringComparison.Ordinal) == true && (t.Name.Contains("Demo", StringComparison.Ordinal) || t.Name == "DeveloperClock"));
+#endif
     }
 
     [Fact]

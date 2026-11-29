@@ -4,7 +4,7 @@ Generates the sandbox test media with the installed ffmpeg.
 
 .DESCRIPTION
 Creates short testsrc2 videos with a sine tone, and sine-tone FLAC tracks for the Music library, under .sandbox\media
-(C: only, never the server's media drive). Existing files are kept, so the script can be re-run; -Force regenerates the standard set.
+(on drive C: only: the script never writes media to another drive, where a real server's library may be). Existing files are kept, so the script can be re-run; -Force regenerates the standard set.
 
 Standard set (Initialize-Sandbox.ps1 creates one library per top folder):
   Movies\        duplicate title+year (also in Movies 2), a remake pair with different [tmdbid-] tags, a remake pair
@@ -71,7 +71,7 @@ Import-Module (Join-Path $PSScriptRoot 'JellyfinSandbox.psm1') -Force
 if (-not $MediaRoot) { $MediaRoot = Join-Path (Get-SandboxRoot) 'media' }
 $MediaRoot = Assert-SafePath -Path $MediaRoot -What 'media folder'
 if (-not $MediaRoot.StartsWith('C:\', [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw "Refusing to write media to ${MediaRoot}: sandbox media stays on C:."
+    throw "Refusing to write media to ${MediaRoot}: sandbox media is written only on drive C:, never on a drive that may hold a real library."
 }
 
 if (-not (Test-Path -LiteralPath $FfmpegPath)) { throw "ffmpeg not found at $FfmpegPath; pass -FfmpegPath." }

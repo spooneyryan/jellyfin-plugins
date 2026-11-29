@@ -88,7 +88,7 @@ public sealed class UsersApiTests
         var (ok, change) = await api.JsonAsync(HttpMethod.Put, Path(kid), body: new { RoleIds = new[] { role }, LockOverrides = new { QuickConnect = "Unlock" }, IfUpdatedAt = token });
 
         Assert.Equal(409, blind);
-        Assert.Equal(AccessRolesException.Changed, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)problem!["code"]);
         Assert.Equal(200, ok);
         Assert.Equal("UserOverride", (string?)change!["Effective"]!["Locks"]!["QuickConnect"]!["Source"]);
         Assert.False((bool)change["Effective"]!["Locks"]!["QuickConnect"]!["Locked"]!);
@@ -134,7 +134,7 @@ public sealed class UsersApiTests
         var (ok, change) = await api.JsonAsync(HttpMethod.Put, Path(kid), body: new { Libraries = new { Mode = "Only", ConfirmNoLibraries = true } });
 
         Assert.Equal(409, refused);
-        Assert.Equal(AccessRolesException.NoLibraries, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.NoLibraries, (string?)problem!["code"]);
         Assert.Equal("kid", (string?)problem["Users"]![0]!["Name"]);
         Assert.Equal(200, ok);
         Assert.True((bool)change!["Effective"]!["Libraries"]!["NoLibrariesConfirmed"]!);
@@ -152,13 +152,18 @@ public sealed class UsersApiTests
         var (ok, change) = await api.JsonAsync(HttpMethod.Put, Path(admin) + "?confirmNoFullAdmin=true", body: new { RoleIds = new[] { role } });
 
         Assert.Equal(409, refused);
-        Assert.Equal(AccessRolesException.NoFullAdministrator, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.NoFullAdministrator, (string?)problem!["code"]);
         Assert.Equal(200, ok);
         var effective = change!["Effective"]!;
         Assert.True((bool)effective["IsAdministrator"]!);
         Assert.All(effective["Locks"]!.AsObject(), l => Assert.Equal("Administrator", (string?)l.Value!["Source"]));
         Assert.Equal(["Kids"], effective["Libraries"]!["Visible"]!.AsArray().Select(v => (string?)v!["Name"]));
         Assert.Contains(effective["Warnings"]!.AsArray(), w => ((string?)w)!.StartsWith("Library roles apply to administrators too", StringComparison.Ordinal));
+
+        // The confirmation is audited once, with the save's reason; the refused attempt left nothing.
+        var confirmed = Assert.Single(api.Audit.Read(0, 50, null, AuditActions.LockoutGuardConfirmed, null).Items);
+        Assert.Equal("Admin", confirmed.Actor.Kind);
+        Assert.NotEqual("Sync", confirmed.Details!["Reason"]!.ToString());
     }
 
     [Fact]
@@ -177,7 +182,7 @@ public sealed class UsersApiTests
         var (ok, change) = await api.JsonAsync(HttpMethod.Put, Path(viewer) + "?onUnmanage=Restore", body: new { RoleIds = Array.Empty<Guid>(), IfUpdatedAt = token });
 
         Assert.Equal(400, refused);
-        Assert.Equal(AccessRolesException.UnmanageChoiceRequired, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.UnmanageChoiceRequired, (string?)problem!["code"]);
         Assert.Equal(200, ok);
         Assert.Equal("NotManaged", (string?)change!["Effective"]!["State"]);
         var leaving = change["Preview"]!["Users"]![0]!["LeavesManagement"]!;
@@ -346,7 +351,7 @@ public sealed class UsersApiTests
         Assert.Equal(200, dry);
         Assert.Equal([kid.Id.ToString("N")], preview!["Changed"]!.AsArray().Select(c => (string?)c));
         Assert.Equal(409, stale);
-        Assert.Equal(AccessRolesException.Changed, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)problem!["code"]);
         Assert.Equal(["viewer"], problem["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
         Assert.Contains("viewer was changed since you read", (string?)problem["detail"], StringComparison.Ordinal);
         Assert.False(kidAfterStale, "nothing was written, not even for the user who didn't change");
@@ -378,7 +383,7 @@ public sealed class UsersApiTests
         Assert.Equal(200, dry);
         Assert.Equal("Keep", (string?)Assert.Single(preview!["Preview"]!["Users"]!.AsArray())!["LeavesManagement"]!["Choice"]);
         Assert.Equal(409, stale);
-        Assert.Equal(AccessRolesException.Changed, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)problem!["code"]);
         Assert.Equal(1, stillManaged);
         Assert.Equal(200, ok);
         Assert.Empty(api.Store.Current.Assignments);
@@ -402,13 +407,13 @@ public sealed class UsersApiTests
         var (staleDry, staleProblem) = await api.JsonAsync(HttpMethod.Post, "/AccessRoles/Admin/Users/Bulk?dryRun=true", body: new { remove.UserIds, remove.RemoveRoleIds, IfUpdatedAt = new[] { new { UserId = kid.Id, UpdatedUtc = (DateTime?)null }, new { UserId = viewer.Id, UpdatedUtc = (DateTime?)null } } });
 
         Assert.Equal(400, dry);
-        Assert.Equal(AccessRolesException.UnmanageChoiceRequired, (string?)dryProblem!["Code"]);
+        Assert.Equal(AccessRolesException.UnmanageChoiceRequired, (string?)dryProblem!["code"]);
         Assert.Equal(["kid", "viewer"], dryProblem["Preview"]!["UnmanageChoiceRequired"]!.AsArray().Select(u => (string?)u!["Name"]).Order(StringComparer.Ordinal));
         Assert.Equal(2, dryProblem["Preview"]!["Users"]!.AsArray().Count);
         Assert.Equal(400, real);
         Assert.Null(realProblem!["Preview"]);
         Assert.Equal(409, staleDry);
-        Assert.Equal(AccessRolesException.Changed, (string?)staleProblem!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)staleProblem!["code"]);
         Assert.Null(staleProblem["Preview"]);
         Assert.Equal(2, api.Store.Current.Assignments.Count);
     }
@@ -736,7 +741,7 @@ public sealed class UsersApiTests
         Assert.Single(alsoDefault!["DefaultRole"]!.AsArray());
         Assert.Empty(defaultsCleared!["DefaultRole"]!.AsArray());
         Assert.Equal(409, realDelete);
-        Assert.Equal(AccessRolesException.DefaultRole, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.DefaultRole, (string?)problem!["code"]);
         Assert.Equal([role], api.Store.Current.DefaultRoleIds);
     }
 
@@ -843,7 +848,7 @@ public sealed class UsersApiTests
         Assert.Equal(token, (string?)previewAgain!["Preview"]!["PreviewToken"]);
         Assert.All(preview["Preview"]!["Users"]!.AsArray(), u => Assert.Empty(u!["LibrariesAdded"]!.AsArray()));
         Assert.Equal(409, stale);
-        Assert.Equal(AccessRolesException.Changed, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)problem!["code"]);
         Assert.Equal(["kid", "viewer"], problem["Users"]!.AsArray().Select(u => (string?)u!["Name"]).Order(StringComparer.Ordinal));
         Assert.Contains("isn't what its preview showed any more", (string?)problem["detail"], StringComparison.Ordinal);
         Assert.Null(problem["Preview"]);
@@ -875,7 +880,7 @@ public sealed class UsersApiTests
         var (older, _) = await api.JsonAsync(HttpMethod.Put, Path(kid), body: Give());
 
         Assert.Equal(409, stale);
-        Assert.Equal(AccessRolesException.Changed, (string?)problem!["Code"]);
+        Assert.Equal(AccessRolesException.Changed, (string?)problem!["code"]);
         Assert.Equal(["kid"], problem["Users"]!.AsArray().Select(u => (string?)u!["Name"]));
         Assert.False(kidAfterStale, "nothing was written");
 
@@ -949,7 +954,7 @@ public sealed class UsersApiTests
         var (ok, _) = await api.JsonAsync(HttpMethod.Put, Path(admin) + "?confirmNoFullAdmin=true&ifPreview=" + token, body: new { RoleIds = new[] { role } });
 
         Assert.Equal(409, refused);
-        Assert.Equal(AccessRolesException.NoFullAdministrator, (string?)problem["Code"]);
+        Assert.Equal(AccessRolesException.NoFullAdministrator, (string?)problem["code"]);
         Assert.True((bool)problem["Preview"]!["NoFullAdministrator"]!);
         Assert.Equal(200, ok);
     }

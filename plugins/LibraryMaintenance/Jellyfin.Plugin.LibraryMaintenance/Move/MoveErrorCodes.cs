@@ -40,23 +40,26 @@ internal static class MoveErrorCodes
     /// <summary>Blocker: another process has one of the unit's files or folders open.</summary>
     public const string InUse = "move.in-use";
 
-    /// <summary>Blocker: not enough free space on the destination drive.</summary>
+    /// <summary>Blocker: not enough free space on the destination drive. Not raised yet: the move job's check.</summary>
     public const string InsufficientSpace = "move.insufficient-space";
 
-    /// <summary>Blocker in 1.1: the destination is on another drive; such moves come in a later version.</summary>
+    /// <summary>Blocker: the destination is on another drive, and Move only renames on one drive.</summary>
     public const string CrossVolumeLater = "move.cross-volume-later";
 
     /// <summary>Blocker: the destination folder can't be written, or its drive couldn't be identified.</summary>
     public const string NotWritable = "move.not-writable";
 
-    /// <summary>The plan changed since it was shown (409).</summary>
+    /// <summary>The plan changed since it was shown (409). Not raised yet: the move job's answer.</summary>
     public const string PlanStale = "move.plan-stale";
 
-    /// <summary>The plan is no longer cached (410).</summary>
+    /// <summary>The plan is no longer cached (410). Not raised yet: the move job's answer.</summary>
     public const string PlanExpired = "move.plan-expired";
 
     /// <summary>Blocker and 409: Duplicates or another move job holds the item or a version partner.</summary>
     public const string ItemBusy = "move.item-busy";
+
+    // The codes below up to UnsupportedOs, and ImagesRefetched, are the move job's answers. Not raised yet: the job isn't
+    // built. They stay listed (with their titles in Web/js/48-move-texts.js) so the job's codes are fixed in one place.
 
     /// <summary>The queue is full (409).</summary>
     public const string QueueFull = "move.queue-full";
@@ -76,7 +79,7 @@ internal static class MoveErrorCodes
     /// <summary>The original place can't be restored (409).</summary>
     public const string MoveBackUnavailable = "move.moveback-unavailable";
 
-    /// <summary>Moving media works on Windows only in this version (503).</summary>
+    /// <summary>Moving media needs a Windows server (503).</summary>
     public const string UnsupportedOs = "move.unsupported-os";
 
     /// <summary>Warning: a library scan is running; a job waits for it.</summary>
@@ -100,7 +103,7 @@ internal static class MoveErrorCodes
     /// <summary>Warning: a file that looks like a sidecar but is another video, or an extra in a shared folder, stays.</summary>
     public const string SidecarLeftBehind = "move.sidecar-left-behind";
 
-    /// <summary>Warning (a job's result): images had to be fetched again.</summary>
+    /// <summary>Warning (a job's result): images had to be fetched again. Not raised yet: the move job's.</summary>
     public const string ImagesRefetched = "move.images-refetched";
 
     /// <summary>Gets every code above, for the tests' pinned list.</summary>

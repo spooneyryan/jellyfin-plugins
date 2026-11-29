@@ -54,15 +54,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         serviceCollection.AddSingleton<IPluginConfigurationProvider, PluginConfigurationProvider>();
 
-        // The saved clouds: data/tagcloud/clouds.json, snapshots in data/tagcloud/snapshots.
+        // The saved clouds: data/tagcloud/clouds.json, its snapshots in the snapshots folder beside it.
         serviceCollection.AddSingleton(services =>
         {
             var paths = services.GetRequiredService<KitPaths>();
             return new SavedCloudOwner(
                 Path.Combine(paths.Root, SavedCloudOwner.FileName),
-                paths.Snapshots,
-                TagCloudKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Storage"),
-                TagCloudKit.Options.Clock(services));
+                services.KitLogger(KitLogComponents.Storage),
+                services.KitClock());
         });
 
         // The index: the titles and their tags, genres and studios from the library, the people in one grouped
@@ -72,24 +71,26 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton(services => new PeopleReader(
             services.GetRequiredService<ILibraryManager>(),
             () => services.GetService<IDbContextFactory<JellyfinDbContext>>(),
-            TagCloudKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "People")));
+            services.PluginLogger<PeopleReader>()));
         serviceCollection.AddSingleton(services => new TagCloudIndex(
             services.GetRequiredService<TitleReader>(),
             services.GetRequiredService<PeopleReader>(),
             services.GetRequiredService<IPluginConfigurationProvider>(),
-            TagCloudKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Index"),
-            TagCloudKit.Options.Clock(services)));
+            services.PluginLogger<TagCloudIndex>(),
+            services.KitClock()));
         serviceCollection.AddHostedService(services => new TagCloudIndexWorker(
             applicationHost,
             services.GetRequiredService<TagCloudIndex>(),
-            TagCloudKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "IndexWorker")));
+            services.PluginLogger<TagCloudIndexWorker>(),
+            services.KitClock()));
 
         // Library changes: the kit's monitor batches Jellyfin's item events for the index's consumer, and
         // Library/TagCloudPostScanTask flushes it as a full pass inside every scan.
         serviceCollection.AddKitLibraryChanges();
         serviceCollection.AddSingleton(services => new TagCloudLibraryConsumer(
             services.GetRequiredService<TagCloudIndex>(),
-            services.GetRequiredService<IPluginConfigurationProvider>()));
+            services.GetRequiredService<IPluginConfigurationProvider>(),
+            services.PluginLogger<TagCloudLibraryConsumer>()));
         serviceCollection.AddKitLibraryConsumer<TagCloudLibraryConsumer>();
 
         // Users and data: a deleted user's clouds, the reconciler, and Diagnostics' Users entry.
@@ -110,13 +111,17 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<LibraryAccess>(),
             services.GetRequiredService<ILibraryManager>(),
             services.GetRequiredService<IPluginConfigurationProvider>(),
+            services.PluginLogger<TagCloudQueryService>(),
             services.GetService<IImageProcessor>(),
             services.GetService<IUserDataManager>()));
         serviceCollection.AddSingleton<ITagCloudClouds>(services => new TagCloudCloudService(
             services.GetRequiredService<SavedCloudOwner>(),
             services.GetRequiredService<IUserManager>(),
             services.GetRequiredService<IPluginConfigurationProvider>(),
-            TagCloudKit.Options.Clock(services)));
-        serviceCollection.AddSingleton<ITagCloudAdmin>(services => new TagCloudAdminService(services.GetRequiredService<TagCloudIndex>()));
+            services.KitClock(),
+            services.PluginLogger<TagCloudCloudService>()));
+        serviceCollection.AddSingleton<ITagCloudAdmin>(services => new TagCloudAdminService(
+            services.GetRequiredService<TagCloudIndex>(),
+            services.PluginLogger<TagCloudAdminService>()));
     }
 }

@@ -160,13 +160,16 @@ public sealed class BookmarkPreferencesTests : IDisposable
         Assert.True(capabilities.ShowPlayerButtons);
         Assert.True(capabilities.SuggestChapterNames);
 
-        // The My Bookmarks page is there since 1.1.0, on while EnableBookmarksPage is; the My Clips page since 1.2.0, on
-        // while EnableClipsPage is (Pages.Clips; false in 1.1.x, which had no such page).
+        // The My Bookmarks page is on while EnableBookmarksPage is; the My Clips page while EnableClipsPage is (Pages.Clips).
         Assert.True(capabilities.Pages.Bookmarks);
         Assert.True(capabilities.Pages.Clips);
         Assert.True(BookmarksKit.HasPage(BookmarksKit.BookmarksPage));
         Assert.True(BookmarksKit.HasPage(BookmarksKit.ClipsPage));
-        Assert.True(BookmarksKit.HasPage(BookmarksKit.DemoPageA));
+#if KIT_DEMOS
+        Assert.True(BookmarksKit.HasPage(KitDemoServices.DemoPageA));
+#else
+        Assert.False(BookmarksKit.HasPage("demo-a"));
+#endif
         Assert.False(BookmarksKit.HasPage("nope"));
 
         _configuration.BookmarkNowShortcut = "  Ctrl+Shift+K ";

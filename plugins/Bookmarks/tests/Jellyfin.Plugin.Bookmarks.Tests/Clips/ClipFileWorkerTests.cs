@@ -420,7 +420,7 @@ public sealed partial class ClipFileWorkerTests : IAsyncLifetime
     {
         // A remake while the old clip is held open completes under a fresh name, and the old path is in PendingFileDeletes
         // until the stream closes. The stream is a real one on NTFS, as a download or preview holds it.
-        // Since Bookmarks 1.2.1 a remake under its own file's name tries to replace the file first (keepsItsName).
+        // A remake under its own file's name tries to replace the file first (keepsItsName).
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows refuses to delete a file open without delete sharing.");
         _planner.ReplacePreviousFile = keepsItsName;
         var service = await StartAsync(PhysicalClipFileSystem.Instance);

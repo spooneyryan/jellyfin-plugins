@@ -42,8 +42,7 @@ public static partial class WebCouplingChecks
 
     /// <summary>
     /// Gets jellyfin-web's anchor names that plugin code never writes (their selectors live in <c>Web/anchors.json</c>) and
-    /// the kit writes only in <c>KIT_ANCHORS</c>: the kit's own list plus the anchors of Bookmarks 1.0 and of the
-    /// kit's planned modules.
+    /// the kit writes only in <c>KIT_ANCHORS</c>: the kit's own anchors and those the plugins' features rely on.
     /// </summary>
     public static IReadOnlyList<string> AnchorDenylist { get; } =
     [

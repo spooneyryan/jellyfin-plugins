@@ -260,9 +260,10 @@ public sealed class ClipStorageWorkerTests : IAsyncLifetime
     [Theory]
     [InlineData(unchecked((int)0x80070070))]
     [InlineData(unchecked((int)0x80070027))]
+    [InlineData(28)] // ENOSPC, as .NET reports it on Linux
     public async Task AFullDiskWhenTheFinishedClipIsMovedIntoPlace_IsTheClipDriveIsFull(int hresult)
     {
-        // An IOException with HResult 0x80070070 or 0x80070027 during ReserveOutput or the final File.Move.
+        // An IOException saying the disk is full (Windows or Linux) during ReserveOutput or the final File.Move.
         var fileSystem = new FakeClipFileSystem { MoveFailure = (path, attempt) => new IOException("There is not enough space on the disk.", hresult) };
         var bookmark = await AddAsync();
         var service = Create(fileSystem);

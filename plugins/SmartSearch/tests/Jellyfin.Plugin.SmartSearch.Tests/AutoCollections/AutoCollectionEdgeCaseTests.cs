@@ -162,7 +162,7 @@ public sealed class AutoCollectionEdgeCaseTests : IDisposable
         Assert.Equal("Renamed by a user", blank.Name);
         Assert.Equal("Renamed by a user", box.Name);
 
-        // Nor is one another auto-collection has (in any case): names stay unique among them, and the run writes its own back.
+        // Nor is one another dynamic collection has (in any case): names stay unique among them, and the run writes its own back.
         await host.CreateAsync(_world.Admin, true, AutoCollectionHost.Def("Others", Sorted(Keep)));
         box.Name = "OTHERS";
         var clash = await host.RefreshAsync(_world.Admin, true, created.Id);

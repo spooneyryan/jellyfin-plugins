@@ -19,19 +19,8 @@ internal static class ImportJson
     private static JsonSerializerOptions Create()
     {
         var options = new JsonSerializerOptions(JsonStoreFormat.Options);
-        options.Converters.Insert(0, new AnyFormGuidConverter());
+        options.Converters.Insert(0, new AnyFormatGuidConverter(AnyFormatGuidConverter.Hyphenated));
         options.MakeReadOnly(populateMissingResolver: true);
         return options;
-    }
-
-    // A Guid in any form Guid.TryParse reads; a Guid? is read through it too (System.Text.Json's nullable wrapper).
-    private sealed class AnyFormGuidConverter : JsonConverter<Guid>
-    {
-        public override Guid Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-            => reader.TokenType == JsonTokenType.String && Guid.TryParse(reader.GetString(), out var id)
-                ? id
-                : throw new JsonException("Not a Guid.");
-
-        public override void Write(Utf8JsonWriter writer, Guid value, JsonSerializerOptions options) => writer.WriteStringValue(value);
     }
 }

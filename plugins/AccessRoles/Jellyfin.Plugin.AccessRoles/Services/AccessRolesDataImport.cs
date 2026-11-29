@@ -73,7 +73,7 @@ internal static class AccessRolesDataImport
 
     /// <summary>
     /// A user's roles and overrides (their assignment) left out because libraries their own <c>Remove</c> list leaves out
-    /// aren't found here (since 1.0.1): without them the user would see more than the export had
+    /// aren't found here: without them the user would see more than the export had
     /// them see (in <c>All</c> or <c>Inherit</c> mode, every library or every one their roles give). The skipped record
     /// names them. Its <c>Add</c> list losing a library only narrows, so that is imported, the library reported.
     /// </summary>
@@ -588,11 +588,9 @@ internal static class AccessRolesDataImport
         return result;
     }
 
-    // A library's folders as a set, to compare: letter case and a trailing separator don't count (Windows paths).
-    private static HashSet<string> Folders(IEnumerable<string>? paths) => (paths ?? [])
-        .Where(p => !string.IsNullOrWhiteSpace(p))
-        .Select(p => p.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
-        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    // A library's folders as a set, to compare (LibraryPaths.Set: white space and trailing separators don't count, letter
+    // case counts where the server's file system tells it apart).
+    private static HashSet<string> Folders(IEnumerable<string>? paths) => LibraryPaths.Set(paths);
 
     /// <summary>An export's library found here.</summary>
     /// <param name="ExportId">The export's id.</param>
@@ -613,7 +611,7 @@ internal static class AccessRolesDataImport
     internal sealed record UnmatchedLibrary(Guid ExportId, string? Name, IReadOnlyList<string> Locations, string Reason);
 
     /// <summary>A record, or part of one, the import left out.</summary>
-    /// <param name="Kind"><c>Role</c>, <c>RoleLibrary</c>, <c>Assignment</c> (1.0.1), <c>UserLibrary</c>, <c>AssignmentRole</c> or
+    /// <param name="Kind"><c>Role</c>, <c>RoleLibrary</c>, <c>Assignment</c>, <c>UserLibrary</c>, <c>AssignmentRole</c> or
     /// <c>DefaultRole</c>.</param>
     /// <param name="Id">The export's id of what was left out (an assignment's: this server's id of the user).</param>
     /// <param name="Name">Its name, when known.</param>

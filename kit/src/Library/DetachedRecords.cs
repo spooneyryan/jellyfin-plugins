@@ -475,7 +475,7 @@ internal sealed class DetachedRecords
     /// The owner's archived records in its store's shape, for an export's <c>Archive</c>. One archived for the owner's
     /// own reason (<see cref="ArchiveForReasonAsync"/>) carries it in <see cref="ExportReasonProperty"/>, and when it
     /// began in <see cref="ExportReasonSinceProperty"/>, so an import keeps both for any owner
-    /// (<see cref="ReadExported"/>); a detached record's entry is its record alone, as before.
+    /// (<see cref="ReadExported"/>); a detached record's entry is its record alone.
     /// </summary>
     /// <param name="owner">The owner.</param>
     /// <returns>Copies of the records.</returns>

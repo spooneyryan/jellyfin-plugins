@@ -637,7 +637,7 @@ public sealed class MissingClipSweepTests : IDisposable
     public async Task AFolderWithoutItsMarker_GetsItWhenEveryOneOfItsClipsIsThere_AndIsJudgedFromThen_ButNotBefore()
     {
         // Bookmarks 1.1 wrote no marker: its clips there, none gone, prove the folder, and the run writes the marker (the
-        // backfill) with a token it records, and judges the folder. Since 1.2.0 a folder whose clips aren't
+        // backfill) with a token it records, and judges the folder. A folder whose clips aren't
         // all there isn't proven by those that are (Unproven); one without any of them there stays unrecognised (NoMarker).
         var old = await AddClipFolderAsync("old", marked: false);
         var there = await _clips.AddAsync(Alice, new ClipSpec { Name = "there", Folder = Path.Combine(old, "alice") }, Ct);
@@ -664,7 +664,7 @@ public sealed class MissingClipSweepTests : IDisposable
             Assert.Same(record, _clips.Store.Get(record.Id));
         }
 
-        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.EndsWith("1 clip folders given their marker file", StringComparison.Ordinal));
+        Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.Contains("1 clip folders given their marker file, in ", StringComparison.Ordinal));
         Assert.Contains(_logger.At(LogLevel.Information), e => e.Message.StartsWith("2 clip folders were left out (0 not there, 1 there but not recognised by their marker file, 1 without their marker file and with some of their clips gone,", StringComparison.Ordinal));
 
         // From then on the marker proves the folder, also once its clips are deleted one by one.
@@ -1176,7 +1176,6 @@ public sealed class MissingClipSweepTests : IDisposable
             () => throw new InvalidOperationException("No verify sweep in these tests."),
             () => detached,
             TestData.ConfigurationProvider(_configuration),
-            _clips.Directory.Combine("data", "snapshots"),
             _logger,
             _clock);
         _owner = owner;

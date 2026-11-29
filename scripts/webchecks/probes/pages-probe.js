@@ -1,4 +1,4 @@
-// Frame probe for the kit's page hosting, promoted from an earlier prototype's probe. Loaded
+// Frame probe for the kit's page hosting. Loaded
 // with webcheck's initScript step, so it runs in every document before any page script, and samples every animation
 // frame (requestAnimationFrame runs right before paint):
 //   - a flash frame: FallbackRoute's own "Page not found" heading is rendered while the location is one of the plugin's

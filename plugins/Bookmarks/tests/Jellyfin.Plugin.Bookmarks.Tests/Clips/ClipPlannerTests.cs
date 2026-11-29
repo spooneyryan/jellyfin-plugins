@@ -218,7 +218,25 @@ public sealed partial class ClipPlannerTests : IDisposable
 
         var ex = Assert.Throws<ClipExtractionException>(() => _planner.Plan(Bookmark(), BookmarkClipMode.Accurate));
 
-        Assert.Equal("The clip folder in the plugin's settings isn't a valid folder path.", ex.Message);
+        Assert.Equal("The clip folder in the plugin's settings isn't a full folder path, such as D:\\Clips or /media/clips.", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("clips")]
+    [InlineData("media/clips")]
+    [InlineData("./clips")]
+    [InlineData("\\clips")] // the current drive's root on Windows: not a full path either
+    public void Plan_ARelativeClipFolder_IsRefused_NotResolvedAgainstTheWorkingDirectory(string folder)
+    {
+        // A relative folder would be under the server's working directory (C:\Windows\System32 for the Windows service, /
+        // in a container), and recorded as a clip folder for good.
+        _configuration.ClipOutputPath = folder;
+
+        var ex = Assert.Throws<ClipExtractionException>(() => _planner.Plan(Bookmark(), BookmarkClipMode.Accurate));
+
+        Assert.Equal(ClipRootPaths.InvalidFolderMessage, ex.Message);
+        Assert.False(ClipRootPaths.IsFullPath(folder));
+        Assert.True(ClipRootPaths.IsFullPath(_directory.Combine("clips")));
     }
 
     [Fact]
@@ -359,6 +377,18 @@ public sealed partial class ClipPlannerTests : IDisposable
     }
 
     [Fact]
+    public void Plan_AnAccurateClip_WithAnFfmpegWithoutLibx264_IsRefusedPlainly_AFastOneIsNot()
+    {
+        _mediaEncoder.Setup(m => m.SupportsEncoder(It.IsAny<string>())).Returns<string>(name => name is "aac" or "mpeg4");
+
+        var ex = Assert.Throws<ClipExtractionException>(() => _planner.Plan(Bookmark(), BookmarkClipMode.Accurate));
+
+        Assert.True(ex.FfmpegLacking);
+        Assert.StartsWith("This server's ffmpeg can't make Accurate clips (it has no libx264 encoder).", ex.Message, StringComparison.Ordinal);
+        Assert.NotNull(_planner.Plan(Bookmark(), BookmarkClipMode.Fast));
+    }
+
+    [Fact]
     public void Plan_NoFfmpeg_Throws()
     {
         _mediaEncoder.SetupGet(m => m.EncoderPath).Returns(string.Empty);
@@ -373,7 +403,7 @@ public sealed partial class ClipPlannerTests : IDisposable
     [InlineData(null, "secret plans\nline two", "Heat (1995)")]
     public void Plan_FileNameAndTitle_UseTheName_NeverTheNote(string? name, string? note, string stem)
     {
-        // Since 1.2.0 a clip's file name and its title metadata take the bookmark's name, never its note
+        // A clip's file name and its title metadata take the bookmark's name, never its note
         // (admins see the file names and paths, and download the files); a bookmark without a name gives the video's name and
         // the range alone.
         var plan = _planner.Plan(Bookmark() with { Name = name, Note = note }, BookmarkClipMode.Accurate);
@@ -491,7 +521,7 @@ public sealed partial class ClipPlannerTests : IDisposable
     [Fact]
     public async Task Plan_ARemakeKeepsItsOwnFilesName_ToReplaceIt_UnlessSomethingElseHoldsThatPath()
     {
-        // Bookmarks 1.2.1: a remake took " (2)" (since 1.1) whether its own file was there or gone; it keeps its own file's name
+        // Bookmarks 1.2.1: a remake took " (2)" whether its own file was there or gone; it keeps its own file's name
         // now, to replace the file (ReplacesOwnFile), while nothing else holds that path.
         var data = _directory.Combine("data", "bookmarks");
         var previous = Path.Combine(data, "clips", "alice", "Bank job - Heat (1995) [00.01.00-00.01.30].mp4");
@@ -561,7 +591,7 @@ public sealed partial class ClipPlannerTests : IDisposable
         Assert.Equal(ClipFileOps.FolderUnreachableClipMessage, ex.Message);
         Assert.IsType<ClipFolderUnreachableException>(ex.InnerException);
 
-        // Since 1.2.0 the first look-up that fails is asked once more, a pause later: two.
+        // The first look-up that fails is asked once more, a pause later: two.
         Assert.Equal(2, lookups);
         Assert.False(Directory.Exists(Path.Combine(data, "clips", "alice")));
     }

@@ -2,8 +2,10 @@
 // The 1.0.0 -> 1.1.0 upgrade of Bookmarks in a sandbox that ran Bookmarks 1.0.0 first, and the way back
 // (plugins/Bookmarks/DEVELOPMENT.md, "The upgrade from 1.0" and "Going back to 1.0"). Node 22 built-ins only.
 // Loopback only, never port 8096. The sandbox users' tokens come from credentials.json and are never printed.
+// It expects Jellyfin 10.11: Bookmarks 1.0.0 is a 10.11 plugin and doesn't load on Jellyfin 12, so there is no 1.0 store
+// to upgrade on that line.
 //
-//   node scripts/bookmarks-upgrade-probe.mjs --sandbox <name> --phase seed        [--out result.json]   # Bookmarks 1.0.0 running
+//   node scripts/bookmarks-upgrade-probe.mjs --sandbox <name> --phase seed       [--out result.json]   # Bookmarks 1.0.0 running
 //   node scripts/bookmarks-upgrade-probe.mjs --sandbox <name> --phase upgraded    --v1 <file> [--expect-copy <name>] [--out result.json]
 //   node scripts/bookmarks-upgrade-probe.mjs --sandbox <name> --phase downgraded  [--out result.json]   # 1.0.0 again, the .v1-* copy put back
 //

@@ -128,7 +128,7 @@ public sealed class AutoCollectionTriggerTests : IDisposable
         // At its trigger's time: the scheduled pass.
         await Within(task.ExecuteAsync(new Progress<double>(), Ct));
         Assert.Equal(SmartSearchAutoCollectionRunReason.Daily, _host.State.Find(id)!.LastReason!.Value);
-        Assert.Equal("Smart Search: Refresh auto-collections", task.Name);
+        Assert.Equal("Smart Search: Refresh dynamic collections", task.Name);
         Assert.Equal(new TimeSpan(4, 0, 0).Ticks, Assert.Single(task.GetDefaultTriggers()).TimeOfDayTicks);
 
         // At any other time: the dashboard's Run, a pass by hand.

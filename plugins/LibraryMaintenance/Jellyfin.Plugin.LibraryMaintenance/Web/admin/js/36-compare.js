@@ -1,4 +1,4 @@
-// A group card's comparison (read-only, since 1.0.5): "Compare copies" opens a panel in the card that asks the server for
+// A group card's comparison (read-only): "Compare copies" opens a panel in the card that asks the server for
 // the group's copies (GET …/Duplicates/Groups/{id}/Compare, one group at a time, never for the list) and shows them side
 // by side: one column per file, a row per detail, the best value of each detail the copies differ in marked "Best" (the
 // server's Best) and each row whose values differ marked "Differs". On a narrow screen every row stacks its copies, each
@@ -154,7 +154,7 @@ function lmCompareRows() {
             return { key: '', text: none };
         }
 
-        return { key: list.join('\n'), nodes: [lmEl('span', { class: lmClass('compare-count'), text: lmCount(list.length, noun, noun + 's') })].concat(lmCompareList(list, noun + 's')) };
+        return { key: list.join('\n'), nodes: [lmEl('span', { class: lmClass('compare-count'), text: kit.format.count(list.length, noun, noun + 's') })].concat(lmCompareList(list, noun + 's')) };
     };
     return [
         ['Folder', null, function (c) {
@@ -235,9 +235,9 @@ function lmCompareRows() {
             }
 
             const parts = [
-                p.UsersPlayed ? lmCount(p.UsersPlayed, 'user', 'users') + ' played' : null,
+                p.UsersPlayed ? kit.format.count(p.UsersPlayed, 'user', 'users') + ' played' : null,
                 p.UsersInProgress ? p.UsersInProgress + ' in progress' : null,
-                p.PlayCount ? lmCount(p.PlayCount, 'play', 'plays') : null
+                p.PlayCount ? kit.format.count(p.PlayCount, 'play', 'plays') : null
             ].filter(Boolean);
             return plain(parts.length ? parts.join(' · ') : 'Not played');
         }]
@@ -247,7 +247,7 @@ function lmCompareRows() {
 // A copy's column heading: its number, file name, role and file state, and Open (its details page).
 function lmCompareHeading(compare, copy, n) {
     const chips = [];
-    if (lmGuid(copy.ItemId) === lmGuid(compare.SuggestedKeepId)) {
+    if (kit.id(copy.ItemId) === kit.id(compare.SuggestedKeepId)) {
         chips.push(lmChip('Suggested keep', 'keep'));
     }
 
@@ -278,7 +278,7 @@ function lmCompareTable(compare) {
     const copies = compare.Copies || [];
     const best = {};
     (compare.Best || []).forEach(function (b) {
-        best[b.Field] = (b.ItemIds || []).map(lmGuid);
+        best[b.Field] = (b.ItemIds || []).map(kit.id);
     });
     const head = lmEl('tr', null, [lmEl('td', { class: lmClass('compare-corner') })].concat(copies.map(function (copy, i) {
         return lmCompareHeading(compare, copy, i + 1);
@@ -297,7 +297,7 @@ function lmCompareTable(compare) {
             differs ? lmEl('span', { class: lmClass('compare-differs'), text: 'Differs' }) : null
         ]);
         return lmEl('tr', { class: differs ? lmClass('compare-row-differs') : null, 'data-row': row[0] }, [label].concat(cells.map(function (cell, i) {
-            const isBest = !!winners && winners.indexOf(lmGuid(copies[i].ItemId)) >= 0;
+            const isBest = !!winners && winners.indexOf(kit.id(copies[i].ItemId)) >= 0;
             return lmEl('td', { class: lmClass('compare-cell') + (isBest ? ' ' + lmClass('compare-best') : ''), 'data-copy': 'Copy ' + (i + 1) }, [
                 isBest ? lmEl('span', { class: lmClass('compare-best-mark'), text: 'Best' }) : null
             ].concat(cell.nodes || [lmEl('span', { text: cell.text })]));
@@ -362,9 +362,9 @@ function lmCompareSection(group, opts) {
     function load() {
         const mine = ++generation;
         status.textContent = 'Comparing the copies…';
-        lmClear(content);
+        kit.clear(content);
         const query = (opts && opts.query && opts.query()) || {};
-        lmSettle(lmGet('Duplicates/Groups/' + encodeURIComponent(id) + '/Compare', { query: query })).then(function (answer) {
+        kit.settle(lmGet('Duplicates/Groups/' + encodeURIComponent(id) + '/Compare', { query: query })).then(function (answer) {
             if (mine !== generation) {
                 return;
             }
@@ -372,7 +372,7 @@ function lmCompareSection(group, opts) {
             if (answer.ok && answer.value && Array.isArray(answer.value.Copies)) {
                 loaded = true;
                 const compare = answer.value;
-                status.textContent = lmCount(compare.Copies.length, 'copy', 'copies') + ' compared' + (compare.Truncated ? ' (the first ' + compare.Copies.length + ')' : '') + '.';
+                status.textContent = kit.format.count(compare.Copies.length, 'copy', 'copies') + ' compared' + (compare.Truncated ? ' (the first ' + compare.Copies.length + ')' : '') + '.';
                 // Focusable, so a keyboard can scroll it sideways when the copies are wider than the card.
                 content.append(kit.makeFocusable(lmEl('div', { class: lmClass('compare-scroll'), 'aria-label': 'The comparison table' }, lmCompareTable(compare))));
                 return;

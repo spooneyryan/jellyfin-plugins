@@ -7,7 +7,7 @@ namespace Jellyfin.Plugin.AccessRoles.Rules;
 internal enum RuleOwner
 {
     /// <summary>
-    /// The settings locks (since 0.9.5): the Profile, Quick Connect and Jellyfin Enhanced rejects and the configuration and
+    /// The settings locks: the Profile, Quick Connect and Jellyfin Enhanced rejects and the configuration and
     /// display-preference merges, applied by <c>AccessRulesActionFilter</c> to signed-in non-admins.
     /// </summary>
     Settings,
@@ -22,7 +22,7 @@ internal enum RuleOwner
     /// The admin surfaces and the server-wide hardening (the <c>AdminSurfaces</c> and <c>UserDirectory</c> locks,
     /// configuration reads, the restart block, the public user list, library leak hardening): applied by
     /// <c>AccessRulesActionFilter</c> through <c>ServerHardening</c> to non-admins (anonymous callers too for the restart
-    /// block and the public user list) since 0.9.7.
+    /// block and the public user list).
     /// </summary>
     ServerHardening,
 

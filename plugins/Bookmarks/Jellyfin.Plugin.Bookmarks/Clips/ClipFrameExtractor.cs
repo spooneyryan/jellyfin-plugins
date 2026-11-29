@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// The real <see cref="IClipFrameExtractor"/> (since 1.7.0 / 2.5.0): Jellyfin's configured ffmpeg (the encoder path the clip
+/// The real <see cref="IClipFrameExtractor"/>: Jellyfin's configured ffmpeg (the encoder path the clip
 /// jobs use, <c>IMediaEncoder.EncoderPath</c>, read at every use) runs <see cref="FfmpegFrameCommandBuilder"/>'s command
 /// through the clip jobs' runner (<see cref="IFfmpegRunner"/>: below-normal priority, killed when it stalls or is cancelled,
 /// the tail of its errors in the exception).

@@ -10,6 +10,7 @@ using Jellyfin.Plugin.Bookmarks.Model;
 using Jellyfin.Plugin.Bookmarks.Storage;
 using Jellyfin.Plugin.Bookmarks.Tasks;
 using Jellyfin.Plugin.Kit.Api;
+using Jellyfin.Plugin.Kit.Hosting;
 using Jellyfin.Plugin.Kit.Interop;
 using Jellyfin.Plugin.Kit.Library;
 using Jellyfin.Plugin.Kit.Storage;
@@ -19,6 +20,7 @@ using MediaBrowser.Model.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.Bookmarks.Services;
 
@@ -35,7 +37,7 @@ namespace Jellyfin.Plugin.Bookmarks.Services;
 /// verify sweep checks every bookmark's video.</para>
 /// <para>A restore keeps what the data knows now about this server's clip files: the clip folders recorded since the
 /// snapshot (a clip file there stays reachable) and the files waiting to be deleted (the retry never deletes one a record
-/// uses). Since 1.2.0 a restored record naming a path its clip file has left since (renamed, or made again) names
+/// uses). A restored record naming a path its clip file has left since (renamed, or made again) names
 /// the file again (<see cref="ClipFileOps.RelinkRenamed"/>: the record the data had before, else the renames' history), and so
 /// does an import's, Replace or Merge; never a file another record names. Both finish the clip file renames not finished
 /// first.</para>
@@ -56,7 +58,6 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
 
     private readonly IPluginConfigurationProvider _configuration;
     private readonly IBookmarkStore _store;
-    private readonly string _snapshotDirectory;
     private readonly UserReconciler _reconciler;
     private readonly IUserManager _userManager;
     private readonly DetachedRecords _detached;
@@ -76,7 +77,6 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
     /// </summary>
     /// <param name="configuration">The plugin settings (exported for reference, and <c>SnapshotsToKeep</c>).</param>
     /// <param name="store">The bookmark store.</param>
-    /// <param name="snapshotDirectory">The snapshot folder (<c>BookmarkPaths.SnapshotsDirectory</c>).</param>
     /// <param name="reconciler">The kit's reconciler (deleted users for the import, the check afterwards).</param>
     /// <param name="userManager">The user manager.</param>
     /// <param name="detached">The kit's detached records, for the archive.</param>
@@ -91,12 +91,11 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
     /// none by default, and the confirmation is then refused (503).</param>
     /// <param name="files">The clip file operations, which name a restored or imported record's renamed clip file again and
     /// finish the renames not finished first; none by default (a test's tools), and nothing is relinked.</param>
-    /// <param name="clipFolders">The check of a clip folder typed on the settings page (since 1.2.1); none by default, and
+    /// <param name="clipFolders">The check of a clip folder typed on the settings page; none by default, and
     /// the check then knows nothing.</param>
     public BookmarkAdminTools(
         IPluginConfigurationProvider configuration,
         IBookmarkStore store,
-        string snapshotDirectory,
         UserReconciler reconciler,
         IUserManager userManager,
         DetachedRecords detached,
@@ -113,7 +112,6 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(store);
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         ArgumentNullException.ThrowIfNull(reconciler);
         ArgumentNullException.ThrowIfNull(userManager);
         ArgumentNullException.ThrowIfNull(detached);
@@ -124,7 +122,6 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
         ArgumentNullException.ThrowIfNull(logger);
         _configuration = configuration;
         _store = store;
-        _snapshotDirectory = snapshotDirectory;
         _reconciler = reconciler;
         _userManager = userManager;
         _detached = detached;
@@ -157,13 +154,14 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
         var envelope = ExportEnvelope.Create(
             BookmarksKit.Options,
             data,
-            ExportUser.For(stored, document.KnownUsers ?? KnownUsers.Empty, ServerUsers(), _reconciler.DeletedUserIds),
+            ExportUser.For(stored, document.KnownUsers ?? KnownUsers.Empty, KitUsers.NamesById(_userManager), _reconciler.DeletedUserIds),
             _configuration.GetConfiguration(),
             archive,
             _serverId,
             _timeProvider.GetUtcNow().UtcDateTime);
         _logger.LogInformation(
-            "An admin exported the bookmark data: {Records} records of {Users} users, {Archived} archived",
+            "An admin ({UserId}) exported the bookmark data: {Records} records of {Users} users, {Archived} archived",
+            context.User.GetUserId(),
             document.Bookmarks.Count,
             stored.Count,
             archive.Count);
@@ -211,13 +209,13 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
             parsed,
             adapter,
             BookmarksKit.Options,
-            ServerUsers(),
+            KitUsers.NamesById(_userManager),
             _reconciler.DeletedUserIds,
-            _snapshotDirectory,
             _logger,
             cancellationToken).ConfigureAwait(false);
         if (!parsed.DryRun)
         {
+            _logger.LogInformation("An admin ({UserId}) imported bookmark data ({Mode}, users mapped by {MapUsersBy})", request.HttpContext.User.GetUserId(), parsed.Mode, parsed.MapUsersBy);
             await AfterDataChangedAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -232,10 +230,10 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
     /// <inheritdoc />
     public IDictionary<string, object?> GetSnapshots() => new Dictionary<string, object?>(StringComparer.Ordinal)
     {
-        ["Snapshots"] = _store.Documents.ListSnapshots(_snapshotDirectory).Select(s => s.ToDictionary()).ToList(),
+        ["Snapshots"] = _store.Documents.ListSnapshots().Select(s => s.ToDictionary()).ToList(),
         ["KeepSnapshotsBeforeUtc"] = _store.Documents.KeepSnapshotsBeforeUtc,
         ["KeptBecause"] = _store.Documents.KeptSnapshotsIncident?.ToString(),
-        ["SnapshotsToKeep"] = Math.Max(0, _configuration.GetConfiguration().SnapshotsToKeep),
+        ["SnapshotsToKeep"] = SnapshotRotation.DailySnapshotsToKeep(_configuration.GetConfiguration().SnapshotsToKeep),
         ["StoreReadOnly"] = _store.IsReadOnly,
         ["StoreReadOnlyReason"] = _store.ReadOnlyReason?.ToString(),
         ["Recoverable"] = _store.Documents.CanRecover,
@@ -272,7 +270,7 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
         }
 
         var before = _store.Documents.Current;
-        var restored = await _store.Documents.RestoreSnapshotAsync(_snapshotDirectory, name, cancellationToken).ConfigureAwait(false);
+        var restored = await _store.Documents.RestoreSnapshotAsync(name, cancellationToken).ConfigureAwait(false);
         var endedUtc = _timeProvider.GetUtcNow().UtcDateTime;
         var jobsEnded = 0;
         var relinked = 0;
@@ -284,6 +282,7 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
                 return _files is null ? after : _files.RelinkRenamed(after, before, out relinked);
             },
             cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation("An admin ({UserId}) restored the bookmark data from the snapshot {Snapshot}: {Bookmarks} bookmarks, {ClipJobsEnded} clip jobs ended, {ClipsRelinked} clips relinked", adminId, name, kept.Bookmarks.Count(b => b is not null && BookmarkRecordRules.IsLive(b)), jobsEnded, relinked);
         if (jobsEnded > 0)
         {
             _logger.LogInformation("The restored snapshot had {Count} clip jobs queued or being made; they were marked failed, to be made again", jobsEnded);
@@ -302,9 +301,9 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
     public async Task<IDictionary<string, object?>> StartEmptyAsync(Guid adminId, CancellationToken cancellationToken)
     {
         var reason = _store.ReadOnlyReason;
-        var recovery = await _store.Documents.RecoverAsync(_snapshotDirectory, null, startEmpty: true, cancellationToken).ConfigureAwait(false);
+        var recovery = await _store.Documents.RecoverAsync(null, startEmpty: true, cancellationToken).ConfigureAwait(false);
         _logger.LogWarning(
-            "An admin ({AdminId}) started the bookmark data empty while it was read-only ({Reason}); kept: {MovedAside} and every snapshot",
+            "An admin ({UserId}) started the bookmark data empty while it was read-only ({Reason}); kept: {MovedAside} and every snapshot",
             adminId,
             reason,
             recovery.MovedAside.Count == 0 ? "nothing moved aside" : string.Join(", ", recovery.MovedAside));
@@ -319,7 +318,7 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
     {
         var result = await _reconciler.StartMarksEmptyAsync(cancellationToken).ConfigureAwait(false);
         _logger.LogWarning(
-            "An admin ({AdminId}) started the list of users deleted on this server (kit-users.json) empty while it couldn't be read; kept: {MovedAside}, and {MarksKept} marks made since the server started",
+            "An admin ({UserId}) started the list of users deleted on this server (kit-users.json) empty while it couldn't be read; kept: {MovedAside}, and {MarksKept} marks made since the server started",
             adminId,
             result["MovedAside"] is IReadOnlyList<string> { Count: > 0 } moved ? string.Join(", ", moved) : "nothing moved aside",
             result["MarksKept"]);
@@ -327,16 +326,13 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
     }
 
     /// <inheritdoc />
-    public IDictionary<string, object?> RunMaintenance()
+    public IDictionary<string, object?> RunMaintenance(Guid adminId)
     {
-        var tasks = _taskManager() ?? throw new PluginException(PluginErrorKind.Unavailable, "The server's scheduled tasks aren't available right now.");
-        tasks.QueueScheduledTask<BookmarksMaintenanceTask>();
-        _logger.LogInformation("An admin queued the daily maintenance to run now");
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["Queued"] = true,
-            ["Task"] = "Bookmarks: Maintenance"
-        };
+        // One line, once the task is queued (QueueNow throws the 503 first when the task manager isn't there), naming the
+        // admin: the kit's own line, which can't name them, is left out.
+        var queued = KitMaintenance.QueueNow<BookmarksMaintenanceTask>(_taskManager(), NullLogger.Instance);
+        _logger.LogInformation("An admin ({UserId}) queued the Bookmarks maintenance task to run now", adminId);
+        return queued;
     }
 
     /// <inheritdoc />
@@ -373,7 +369,7 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
         if (!dry)
         {
             // The marks are the start of the retention's countdown: the data before them is kept as a snapshot.
-            await _store.Documents.PreOpSnapshotAsync(_snapshotDirectory, SnapshotOperations.Other, cancellationToken).ConfigureAwait(false);
+            await _store.Documents.PreOpSnapshotAsync(SnapshotOperations.Other, cancellationToken).ConfigureAwait(false);
         }
 
         return await sweep.ConfirmFolderAsync(rootId, dry, adminId, cancellationToken).ConfigureAwait(false);
@@ -431,14 +427,14 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
     {
         var reason = _store.ReadOnlyReason;
         var startedUtc = _timeProvider.GetUtcNow().UtcDateTime.AddSeconds(-1);
-        var recovery = await _store.Documents.RecoverAsync(_snapshotDirectory, name, startEmpty: false, cancellationToken).ConfigureAwait(false);
+        var recovery = await _store.Documents.RecoverAsync(name, startEmpty: false, cancellationToken).ConfigureAwait(false);
         var document = _store.Documents.Current;
         var jobsEnded = document.Bookmarks.Count(b => b is not null && BookmarkRecordRules.IsLive(b)
             && b.Clip is { Status: BookmarkClipStatus.Failed } clip
             && string.Equals(clip.Error, RestoredClipJobMessage, StringComparison.Ordinal)
             && clip.CompletedAt >= startedUtc);
         _logger.LogWarning(
-            "An admin ({AdminId}) restored the bookmark data from the snapshot {Snapshot} while it was read-only ({Reason}); kept: {MovedAside} and every snapshot",
+            "An admin ({UserId}) restored the bookmark data from the snapshot {Snapshot} while it was read-only ({Reason}); kept: {MovedAside} and every snapshot",
             adminId,
             recovery.RestoredFrom,
             reason,
@@ -478,7 +474,4 @@ internal sealed class BookmarkAdminTools : IBookmarkAdminTools
 
         _verifier()?.Queue(VerifySweepReason.DataRestored);
     }
-
-    private Dictionary<Guid, string> ServerUsers()
-        => KitUsers.GetAll(_userManager).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Username);
 }

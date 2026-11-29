@@ -64,6 +64,8 @@ internal sealed class SavedCloudStoreConformance : StoreConformance<SavedCloudDo
 
     public override int CountRecords(SavedCloudDocument document) => document.Clouds.Count;
 
+    // The suite's read-only messages are those of a store with the kit's recovery page; the plugin's store has none (its
+    // messages are pinned in Services/CloudServiceTests), so the suite runs the same store with it.
     public override JsonDocumentStore<SavedCloudDocument> CreateStore(
         string file,
         int currentVersion,
@@ -72,7 +74,7 @@ internal sealed class SavedCloudStoreConformance : StoreConformance<SavedCloudDo
         ILogger logger,
         TimeProvider timeProvider)
         => currentVersion == CurrentVersion && migrations.Count == 0
-            ? SavedCloudOwner.CreateStore(file, logger, timeProvider)
+            ? SavedCloudOwner.CreateStore(file, logger, timeProvider, recoveryPage: true)
             : base.CreateStore(file, currentVersion, createEmpty, migrations, logger, timeProvider);
 
     private static byte[] ReadFixture(string name)

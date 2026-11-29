@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
-/// <summary>One run of an auto-collection, as its history keeps it (the last 20, newest first).</summary>
+/// <summary>One run of a dynamic collection, as its history keeps it (the last 20, newest first).</summary>
 public sealed class SmartSearchAutoCollectionHistoryDto
 {
     /// <summary>Gets or sets when it ran.</summary>

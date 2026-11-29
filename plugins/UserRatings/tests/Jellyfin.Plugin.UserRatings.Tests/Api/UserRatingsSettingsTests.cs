@@ -16,6 +16,7 @@ using Jellyfin.Plugin.UserRatings.Storage;
 using Jellyfin.Plugin.UserRatings.Tests.Services;
 using Jellyfin.Plugin.UserRatings.Tests.Storage;
 using MediaBrowser.Controller.Entities.Movies;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
 
@@ -193,7 +194,12 @@ public sealed class UserRatingsSettingsTests : IAsyncLifetime
         xml.Serialize(file, S.Configuration);
         file.Position = 0;
         Assert.Equal(after, RatingsSettingsFields.Version((PluginConfiguration)xml.Deserialize(file)!));
-        Assert.Contains(S.Store.Logger.Entries, e => e.Message.Contains("User Ratings' settings were saved: EnableRatings, EnableReviews, WhoCanRate", StringComparison.Ordinal));
+        var savedLine = Assert.Single(S.Store.Logger.Entries, e => e.Message.StartsWith("Settings saved: EnableRatings, EnableReviews, WhoCanRate", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Information, savedLine.Level);
+        // Who saved, by id; the users who can rate counted, never named.
+        Assert.Contains(" by " + S.Admin.Id.ToString("N"), savedLine.Message, StringComparison.Ordinal);
+        Assert.Contains("EnableRatings: On -> Off", savedLine.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(S.Viewer.Id.ToString("N"), savedLine.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -293,6 +299,10 @@ public sealed class UserRatingsSettingsTests : IAsyncLifetime
             Assert.Equal(RatingsSettingsService.InvalidSettingCode + field, problem.Code);
             Assert.StartsWith(field + " ", problem.Detail, StringComparison.Ordinal);
             Assert.EndsWith("Nothing was saved.", problem.Detail, StringComparison.Ordinal);
+            if (field == "MirrorToUserData")
+            {
+                Assert.Equal("MirrorToUserData does nothing in this plugin, so it can't be turned on. Nothing was saved.", problem.Detail);
+            }
         }
 
         Assert.Equal(version, RatingsSettingsFields.Version(S.Configuration));

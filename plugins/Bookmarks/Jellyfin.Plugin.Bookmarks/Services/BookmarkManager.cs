@@ -60,6 +60,18 @@ internal sealed class BookmarkManager : IBookmarkManager
     public const int MaxNoteLength = 500;
 
     /// <summary>
+    /// The longest <c>MediaSourceId</c> a new bookmark takes. Jellyfin's media source ids are 32 hexadecimal characters;
+    /// without a bound one request could fill <c>bookmarks.json</c>, which every change by any user rewrites.
+    /// </summary>
+    public const int MaxMediaSourceIdLength = 64;
+
+    /// <summary>
+    /// The most live bookmarks one user can make (<c>POST /Bookmarks</c>). Far above any real use; it keeps one account or
+    /// script from making every other user's changes slow. An import isn't held to it.
+    /// </summary>
+    public const int MaxBookmarksPerUser = 10_000;
+
+    /// <summary>
     /// The most ids one bulk delete takes.
     /// </summary>
     public const int MaxBulkDelete = 200;
@@ -151,6 +163,18 @@ internal sealed class BookmarkManager : IBookmarkManager
         if (request.ItemId.Equals(Guid.Empty))
         {
             throw BookmarkException.Invalid("An item id is required.");
+        }
+
+        if (request.MediaSourceId is { } sourceId && sourceId.Trim().Length > MaxMediaSourceIdLength)
+        {
+            throw BookmarkException.Invalid(string.Create(CultureInfo.InvariantCulture, $"The video's version id can be at most {MaxMediaSourceIdLength} characters."));
+        }
+
+        // An import, a restore or a remap may have left a user above the limit (nothing is lost to it), so the sentence
+        // doesn't claim an exact count.
+        if (_store.GetLive(user.Id, null).Count >= MaxBookmarksPerUser)
+        {
+            throw BookmarkException.Conflict(string.Create(CultureInfo.InvariantCulture, $"You have reached the limit of {MaxBookmarksPerUser:N0} bookmarks one person can keep. Delete some to add more."));
         }
 
         var item = FindVideo(request.ItemId, user)
@@ -380,6 +404,12 @@ internal sealed class BookmarkManager : IBookmarkManager
                 throw new BookmarkException(PluginErrorKind.Unavailable, ex.Message);
             }
 
+            // What this server's ffmpeg lacks is the admin's to fix: said in the log too (Diagnostics' Ffmpeg has it).
+            if (ex.FfmpegLacking)
+            {
+                _logger.LogWarning("Refused the {Mode} clip of bookmark {BookmarkId}: {Problem}", clipMode, bookmarkId, ex.Message);
+            }
+
             throw new BookmarkException(ex.Message, ex);
         }
 
@@ -522,7 +552,7 @@ internal sealed class BookmarkManager : IBookmarkManager
             PauseWhileNaming = preferences?.PauseWhileNaming ?? false,
             SuggestChapterNames = configuration.SuggestChapterNames,
 
-            // Each page once the build has it (My Bookmarks since 1.1.0, My Clips since 1.2.0) and the admin didn't turn
+            // Each page once the build has it (My Bookmarks, My Clips) and the admin didn't turn
             // it off. Pages.Clips also decides the delete dialogs' default: kept clips are listed in My
             // Clips, so the clip stays unless the user ticks "Also delete its clip".
             Pages = new BookmarkPagesDto
@@ -804,7 +834,14 @@ internal sealed class BookmarkManager : IBookmarkManager
             change,
             user,
             forAdmin: false,
-            fileOutcome: null,
+            fileOutcome: outcome =>
+            {
+                // The owner's delete of a clip file, by id (the file's path holds the bookmark's name: Debug only).
+                if (outcome == ClipFileOutcome.Done)
+                {
+                    _logger.LogInformation("User {UserId} deleted the clip file of bookmark {BookmarkId}", user.Id, bookmarkId);
+                }
+            },
             cancellationToken);
 
     // A rename of the bookmark's clip file not finished finished now, or 503 while it can't be (its clip folder

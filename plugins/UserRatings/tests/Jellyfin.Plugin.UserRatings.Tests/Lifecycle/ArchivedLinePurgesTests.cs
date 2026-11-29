@@ -45,6 +45,28 @@ public sealed class ArchivedLinePurgesTests : IDisposable
         Assert.False(none.Mentions(id));
     }
 
+    [Fact]
+    public async Task AfterACommit_NothingRecorded_LeavesTheArchiveAlone_AndAFailedRewriteStaysPending_WithAWarning()
+    {
+        var reads = 0;
+        var purges = new ArchivedLinePurges(_fx.Store, _fx.Logger, () =>
+        {
+            reads++;
+            throw new IOException("Synthetic: the archive's folder can't be reached.");
+        });
+
+        await purges.RunAfterCommitAsync(0, "nothing");
+        Assert.Equal(0, reads);
+        Assert.Empty(_fx.Logger.At(LogLevel.Warning));
+
+        var id = Guid.NewGuid();
+        await _fx.Store.WriteAsync(w => ArchivedLinePurges.Record(w, ArchivedLinePurges.ArchiveView.Unknown, [id]), Ct);
+        await purges.RunAfterCommitAsync(1, "a synthetic removal");
+        Assert.Equal(1, reads);
+        Assert.Equal([id], ArchivedLinePurges.PendingOf(_fx.Store.GetMeta(ArchivedLinePurges.Key)));
+        Assert.Single(_fx.Logger.At(LogLevel.Warning), e => e.Message.Contains("the daily maintenance tries again", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("an invalid line")]
     [InlineData("a truncated last line")]

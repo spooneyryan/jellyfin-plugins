@@ -7,8 +7,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.TestSupport;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.SmartSearch.AutoCollections;
+using Jellyfin.Plugin.SmartSearch.Storage;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using static Jellyfin.Plugin.SmartSearch.Tests.AutoCollections.AutoCollectionTestData;
 
@@ -177,6 +181,24 @@ public sealed class AutoCollectionStoreTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.UpdateHeldAsync(held, d => d, Ct));
     }
 
+    [Fact]
+    public async Task AnUnreadableDefinitionsOrQueriesFile_NamesTheWayOut_WithoutTheSettingsPage()
+    {
+        // The settings page restores a snapshot only while the store can be written, so the message names the manual way.
+        using var folder = new TempDirectory();
+        await File.WriteAllTextAsync(Path.Combine(folder.Path, AutoCollectionStore.FileName), "{ not json", Ct);
+        await File.WriteAllTextAsync(Path.Combine(folder.Path, SavedQueryStore.FileName), "{ not json", Ct);
+        using var definitions = Store(folder.Path);
+        using var queries = new SavedQueryStore(Path.Combine(folder.Path, SavedQueryStore.FileName), () => new NoSavedQueryReferences(), NullLogger.Instance);
+
+        foreach (var message in new[] { definitions.Documents.StatusMessage, queries.Documents.StatusMessage })
+        {
+            Assert.NotNull(message);
+            Assert.Contains("To go on, stop the server", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("settings page", message, StringComparison.Ordinal);
+        }
+    }
+
     [Theory]
     [InlineData("{ not json")]
     [InlineData("{\"Version\":1,\"States\":[1,2]}")]
@@ -192,6 +214,61 @@ public sealed class AutoCollectionStoreTests
         Assert.False(state.Documents.IsReadOnly);
         Assert.Equal(3, state.Find(id)!.LastMemberCount);
         Assert.NotEmpty(Directory.GetFiles(folder.Path, AutoCollectionStateStore.FileName + ".corrupt-*"));
+    }
+
+    [Fact]
+    public void AMissingStateFile_WhileDefinitionsHaveCollections_IsWarnedAboutOnce()
+    {
+        using var folder = new TempDirectory();
+        var log = new ListLogger();
+        using var state = new AutoCollectionStateStore(Path.Combine(folder.Path, AutoCollectionStateStore.FileName), log);
+        var creator = Guid.NewGuid();
+        AutoCollectionDefinition[] definitions = [Definition(creator, null, collectionId: Guid.NewGuid()), Definition(creator, null, "Second", collectionId: Guid.NewGuid()), Definition(creator, null, "New one")];
+
+        state.WarnIfLost(definitions);
+        state.WarnIfLost(definitions);
+
+        var warning = Assert.Single(log.At(LogLevel.Warning));
+        Assert.Equal("The dynamic collections' run state file is missing, although 2 dynamic collections have a collection; it starts empty. Edits made by hand that no run had sorted yet and held removals are lost, and the next run of each dynamic collection holds its removals for a review", warning.Message);
+    }
+
+    [Fact]
+    public async Task AFirstStart_AnImport_OrAStateFileThere_IsNotWarnedAbout()
+    {
+        var creator = Guid.NewGuid();
+        AutoCollectionDefinition[] bound = [Definition(creator, null, collectionId: Guid.NewGuid())];
+
+        // A first start, or definitions imported without a collection: nothing was lost.
+        using (var folder = new TempDirectory())
+        {
+            var log = new ListLogger();
+            using var state = new AutoCollectionStateStore(Path.Combine(folder.Path, AutoCollectionStateStore.FileName), log);
+            state.WarnIfLost([]);
+            Assert.Empty(log.At(LogLevel.Warning));
+        }
+
+        using (var folder = new TempDirectory())
+        {
+            var log = new ListLogger();
+            using var state = new AutoCollectionStateStore(Path.Combine(folder.Path, AutoCollectionStateStore.FileName), log);
+            state.WarnIfLost([Definition(creator, null)]);
+            Assert.Empty(log.At(LogLevel.Warning));
+        }
+
+        // The file is there.
+        using (var folder = new TempDirectory())
+        {
+            var file = Path.Combine(folder.Path, AutoCollectionStateStore.FileName);
+            using (var writer = StateStore(folder.Path))
+            {
+                await writer.UpdateAsync(bound[0].Id, _ => new AutoCollectionState { Status = SmartSearchAutoCollectionStatus.Ok }, Ct);
+            }
+
+            var log = new ListLogger();
+            using var state = new AutoCollectionStateStore(file, log);
+            state.WarnIfLost(bound);
+            Assert.Empty(log.At(LogLevel.Warning));
+        }
     }
 
     [Fact]

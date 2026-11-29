@@ -81,13 +81,13 @@ internal static class SettingsSections
     public static IReadOnlyList<AccessRolesLock> NotEnforcedYet { get; } = [];
 
     /// <summary>
-    /// Gets the locks besides the settings sections that the server enforces since 0.9.7: what a store that can't
+    /// Gets the locks besides the settings sections that the server enforces: what a store that can't
     /// be trusted locks for every non-admin too (fail closed).
     /// </summary>
     public static IReadOnlyList<AccessRolesLock> ServerEnforcedSurfaces { get; } = [AccessRolesLock.AdminSurfaces, AccessRolesLock.UserDirectory];
 
     /// <summary>
-    /// Gets whether the server enforces a lock in this build: not one of <see cref="NotEnforcedYet"/> (none since 0.9.7), and
+    /// Gets whether the server enforces a lock in this build: not one of <see cref="NotEnforcedYet"/> (it is empty), and
     /// never the hidden-only sections (<see cref="HiddenOnly"/>: their settings live in the browser or the app, so the web
     /// hides them and the server has nothing to enforce).
     /// </summary>

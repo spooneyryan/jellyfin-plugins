@@ -10,7 +10,7 @@ internal sealed record FreshUserDataResult
 {
     /// <summary>
     /// Gets core's cached instance of the item, which now holds the rows just read. Save through it:
-    /// <c>SaveUserData</c> rehydrates the snapshot of the instance it is given (<c>UserDataManager.cs:83</c>), so core's
+    /// <c>SaveUserData</c> rehydrates the snapshot of the instance it is given (on 10.11 and 12), so core's
     /// later reads of that instance see the change.
     /// </summary>
     public required BaseItem Item { get; init; }
@@ -28,7 +28,7 @@ internal sealed record FreshUserDataResult
 
     /// <summary>
     /// Gets a value indicating whether the cached instance had a user-data snapshot before the read. False is the
-    /// 10.11.5 case this exists for: core set it to null after a change to a child, and <c>GetUserData</c> would have
+    /// case this exists for: core set it to null after a change to a child, and <c>GetUserData</c> would have
     /// answered with a blank record.
     /// </summary>
     public bool HadSnapshot { get; init; }

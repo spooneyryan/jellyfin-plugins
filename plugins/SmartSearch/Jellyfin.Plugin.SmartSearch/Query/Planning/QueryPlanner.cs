@@ -234,7 +234,7 @@ internal sealed class QueryPlanner
     }
 
     /// <summary>
-    /// Creates a query with a user's access: a search's <c>new InternalItemsQuery(user)</c>, the auto-collections'
+    /// Creates a query with a user's access: a search's <c>new InternalItemsQuery(user)</c>, the dynamic collections'
     /// <c>SetUser</c>, then <c>BlockUnratedItems</c> as <c>/Items</c> sets it, and <c>GroupByPresentationUniqueKey = false</c>.
     /// Alternate versions are returned as separate items, as on 10.11 (Jellyfin 12 hides them unless asked), so a rule only
     /// a secondary version meets still finds the set, and the version collapse sees every member.

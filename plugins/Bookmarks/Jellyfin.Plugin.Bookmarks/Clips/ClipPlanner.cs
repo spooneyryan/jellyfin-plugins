@@ -86,6 +86,12 @@ internal sealed class ClipPlanner : IClipPlanner
             throw new ClipExtractionException("ffmpeg isn't configured on this server.");
         }
 
+        // An Accurate clip encodes (libx264, aac): a distribution's smaller ffmpeg may have neither.
+        if (mode == BookmarkClipMode.Accurate && FfmpegRequirements.AccurateClipProblem(_mediaEncoder) is { } lacking)
+        {
+            throw new ClipExtractionException(lacking) { FfmpegLacking = true };
+        }
+
         var user = _userManager.GetUserById(bookmark.UserId)
             ?? throw new ClipExtractionException("The bookmark's owner no longer exists.");
         // An adopted clip has no library item, and 10.11.5 throws for an empty id.
@@ -98,7 +104,7 @@ internal sealed class ClipPlanner : IClipPlanner
 
         var root = GetRoot(configuration);
         var outputDirectory = configuration.OrganizeClipsByUser
-            ? Path.Combine(root, ClipFileNaming.BuildFolderName(user.Username, user.Id.ToString("N", CultureInfo.InvariantCulture)))
+            ? ClipFileNaming.UserFolder(root, user.Username, user.Id.ToString("N", CultureInfo.InvariantCulture))
             : root;
 
         // The bookmark's name, never its note (admins see file names and paths): a bookmark without a name gives a clip
@@ -106,14 +112,12 @@ internal sealed class ClipPlanner : IClipPlanner
         var fileName = ClipFileNaming.BuildFileName(bookmark.ItemName, BookmarkNames.ClipFileLabel(bookmark), bookmark.StartTicks, endTicks, mode);
 
         // A name is taken by any file there, or by a clip being written right now
-        // (its .partial file); since 1.2.0 also by any record's path, its file there or not (a "File missing"
+        // (its .partial file); also by any record's path, its file there or not (a "File missing"
         // record would otherwise name the new clip's file, and its Forget or Delete, or its remake's clean-up, delete it), a
         // file waiting to be deleted and a rename's paths: the rule renames choose by (ClipFileOps.NameTaken). A clip folder
-        // that can't answer a look-up (a drive that isn't ready, a share that doesn't answer) ends the plan at the first one
-        // (since 1.2.0): before, every one of up to a thousand names was asked about, on the request's thread or under the
-        // worker's name gate. A look-up that fails is asked once more, a pause later. The bookmark's own previous clip
-        // doesn't take its name since Bookmarks 1.2.1 (Bookmarks 1.1 gave a remake a fresh name, " (2)" and on, so it
-        // never had to replace a file that may be in use): a remake whose name is its own file's writes its .partial
+        // that can't answer a look-up (a drive that isn't ready, a share that doesn't answer) ends the plan at the first one, rather than asking about each of up to a thousand names on
+        // the request's thread or under the worker's name gate. A look-up that fails is asked once more, a pause later. The bookmark's own previous clip
+        // doesn't take its name: a remake whose name is its own file's writes its .partial
         // and replaces the file at the end, or takes a fresh name then if the file is in use. Its file is reusable only
         // while nothing else holds it (ClipFileOps.ReusableOwnPath).
         var own = _files?.ReusableOwnPath(bookmark.Id, bookmark.Clip?.FilePath);
@@ -249,7 +253,7 @@ internal sealed class ClipPlanner : IClipPlanner
         var range = string.Create(
             CultureInfo.InvariantCulture,
             $"{FormatClock(bookmark.StartTicks)}-{FormatClock(endTicks)}");
-        // The file's title metadata as its name, in its order (since 1.7.0 / 2.5.0 the name first, then the video's): never
+        // The file's title metadata as its name, in its order (the name first, then the video's): never
         // the note, which an admin's download would carry.
         return BookmarkNames.ClipFileLabel(bookmark) is not { } label
             ? $"{bookmark.ItemName} ({range})"

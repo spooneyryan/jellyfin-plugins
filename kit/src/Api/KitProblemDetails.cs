@@ -14,7 +14,7 @@ namespace Jellyfin.Plugin.Kit.Api;
 /// </summary>
 /// <remarks>
 /// The body is <c>title</c> (the reason phrase), <c>status</c>, <c>detail</c> (the message) and, only for the two
-/// 403 kinds the client words differently, <c>type</c>: exactly what Bookmarks 1.0 sent, served as
+/// 403 kinds the client words differently, <c>type</c>, served as
 /// <c>application/problem+json</c>. An error with a <see cref="PluginException.Code"/> adds it as <c>code</c>. No kit error ever carries Jellyfin's <c>ParentalControl</c> error code, which makes
 /// jellyfin-web sign the user out.
 /// </remarks>

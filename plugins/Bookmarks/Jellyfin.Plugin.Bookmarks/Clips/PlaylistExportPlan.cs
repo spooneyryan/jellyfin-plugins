@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// A playlist export worked out (since 1.5.0 / 2.3.0, <see cref="PlaylistExportPlanner"/>): the videos joined and those left
+/// A playlist export worked out (<see cref="PlaylistExportPlanner"/>): the videos joined and those left
 /// out, the joined file's format, the estimates, and where it goes.
 /// </summary>
 internal sealed record PlaylistExportPlan
@@ -54,8 +54,14 @@ internal sealed record PlaylistExportPlan
     /// <summary>Gets the poster image to copy beside it (the playlist's own, else its first video's), or <c>null</c>.</summary>
     public string? PosterPath { get; init; }
 
-    /// <summary>Gets why it can't be made (no videos, too many), or <c>null</c> when it can.</summary>
+    /// <summary>Gets why it can't be made (this server's ffmpeg, no videos, too many), or <c>null</c> when it can.</summary>
     public string? Problem { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the <see cref="Problem"/> is what this server's ffmpeg lacks
+    /// (<see cref="FfmpegRequirements.ExportProblem"/>), the admin's to fix.
+    /// </summary>
+    public bool FfmpegLacking { get; init; }
 
     /// <summary>Gets a value indicating whether it is very large (<see cref="PlaylistExportEstimator.IsLarge"/>).</summary>
     public bool IsLarge => PlaylistExportEstimator.IsLarge(Duration, EstimatedBytes);

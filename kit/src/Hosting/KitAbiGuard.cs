@@ -6,6 +6,7 @@ using MediaBrowser.Common.Plugins;
 using MediaBrowser.Controller;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Kit.Hosting;
 
@@ -13,8 +14,9 @@ namespace Jellyfin.Plugin.Kit.Hosting;
 /// The ABI guard, the first statement of every plugin's <c>RegisterServices</c>.
 /// </summary>
 /// <remarks>
-/// <para>Jellyfin's loader has no ABI ceiling: 12.1 marks a plugin supported whenever the server is at least its
-/// <c>targetAbi</c>, so a 10.11 build would load Active on 12 and fail only when it calls a changed API.
+/// <para>Jellyfin's loader has no ABI ceiling: it marks a plugin supported whenever the server is at least its
+/// <c>targetAbi</c> (<c>PluginManager.cs</c>, <c>_appVersion >= targetAbi</c>, in 10.11.5 and 12.4), so a 10.11 build
+/// would load Active on 12 and fail only when it calls a changed API.
 /// The guard compares <c>IApplicationHost.ApplicationVersion</c> with the compiled <see cref="KitBuild.JellyfinTarget"/>:
 /// a <c>10.11</c> build accepts any 10.11.x server, a <c>12</c> build any 12.x server.</para>
 /// <para>On a mismatch, or when the check itself fails, it logs one Error and registers nothing but
@@ -105,9 +107,11 @@ internal static class KitAbiGuard
             services.AddSingleton(status);
             return status.IsActive;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Only reachable if the service collection or the logger threw; stay inert rather than half registered.
+            // Only reachable if the service collection or the logger threw; stay inert rather than half registered, and
+            // try once to say so (KitStartupLog never throws).
+            KitStartupLog.Error(KitOptions.FallbackLoggerCategory + "." + LoggerComponent, RegistrationFailedMessage(options?.PluginName, ex));
             return false;
         }
     }
@@ -173,6 +177,29 @@ internal static class KitAbiGuard
     }
 
     /// <summary>
+    /// Logs at Debug that a task Jellyfin started did nothing, under <c>&lt;plugin assembly&gt;.Kit.&lt;component&gt;</c>
+    /// (an inert build registers no <see cref="KitOptions"/>, so the category comes from the task's assembly). Without a
+    /// logger factory nothing is written. Never throws.
+    /// </summary>
+    /// <param name="services">The server's service provider.</param>
+    /// <param name="task">The task's type.</param>
+    /// <param name="component">The logger component, for example <c>Maintenance</c>.</param>
+    /// <param name="reason">Why it did nothing.</param>
+    public static void LogTaskSkipped(IServiceProvider services, Type task, string component, string reason)
+    {
+        try
+        {
+            services.GetService<ILoggerFactory>()?
+                .CreateLogger($"{task.Assembly.GetName().Name}.Kit.{component}")
+                .LogDebug("{Task} did nothing: {Reason}", task.Name, reason);
+        }
+        catch (Exception)
+        {
+            // Only a Debug line is lost; the task ends as it would have.
+        }
+    }
+
+    /// <summary>
     /// Decides whether a build for <paramref name="target"/> runs on the server. A failing check counts as a mismatch.
     /// </summary>
     /// <param name="pluginName">The plugin's display name, for the message.</param>
@@ -208,7 +235,8 @@ internal static class KitAbiGuard
                 targetText ?? "unknown",
                 serverText,
                 false,
-                $"{pluginName} couldn't check the Jellyfin version ({ex.GetType().Name}: {ex.Message}): the plugin is inactive.");
+                $"{pluginName} couldn't check the server's Jellyfin version ({ex.GetType().Name}: {ex.Message}), so the plugin is inactive. "
+                + RestartAdvice(pluginName));
         }
     }
 
@@ -236,11 +264,25 @@ internal static class KitAbiGuard
             || (int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minor) && server.Minor == minor);
     }
 
+    /// <summary>
+    /// The Error <see cref="Register"/> writes when registering the plugin's services itself failed.
+    /// </summary>
+    /// <param name="pluginName">The plugin's display name, when known.</param>
+    /// <param name="ex">What failed.</param>
+    /// <returns>The message.</returns>
+    internal static string RegistrationFailedMessage(string? pluginName, Exception ex)
+        => $"{pluginName ?? "A plugin"} couldn't register its services ({ex.GetType().Name}: {ex.Message}), so the plugin is inactive. "
+            + RestartAdvice(pluginName ?? "the plugin");
+
     // The Jellyfin line a build must target to run on this server: 10.x lines are major.minor, later ones major only.
     private static string GetLine(Version server)
         => server.Major == 10
             ? string.Create(CultureInfo.InvariantCulture, $"{server.Major}.{server.Minor}")
             : server.Major.ToString(CultureInfo.InvariantCulture);
+
+    // What an admin can do about a failure that isn't a wrong build: usually a restart; a damaged install, a reinstall.
+    private static string RestartAdvice(string pluginName)
+        => $"Restart the server. If you see this again after the restart, reinstall {pluginName} from the plugin catalog.";
 
     private static string Format(Version version) => version.Build >= 0 ? version.ToString(3) : version.ToString();
 

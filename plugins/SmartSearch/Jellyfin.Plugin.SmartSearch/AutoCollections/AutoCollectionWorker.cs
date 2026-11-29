@@ -6,6 +6,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Kit.Api;
 using Jellyfin.Plugin.Kit.Hosting;
+using Jellyfin.Plugin.SmartSearch.Api.Models;
 using Jellyfin.Plugin.SmartSearch.Query.Execution;
 using MediaBrowser.Controller;
 using Microsoft.Extensions.Logging;
@@ -13,7 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// The one place auto-collections are run from: requests and passes queue here and run one at a time.
+/// The one place dynamic collections are run from: requests and passes queue here and run one at a time.
 /// </summary>
 /// <remarks>
 /// <para><b>Coalescing</b>: a definition has at most one waiting run; a second request joins it (the stronger kind and
@@ -222,6 +223,8 @@ internal sealed class AutoCollectionWorker : KitBackgroundService, IAutoCollecti
     /// <inheritdoc />
     protected override async Task RunAsync(CancellationToken stoppingToken)
     {
+        // Before any run writes the state: a lost state file says so once, while the file is still missing.
+        _state.WarnIfLost(_store.Current.Definitions);
         try
         {
             while (true)
@@ -355,6 +358,8 @@ internal sealed class AutoCollectionWorker : KitBackgroundService, IAutoCollecti
         }
         catch (PluginException ex)
         {
+            // Only the request's answer (a pass's run has none to answer): logged here, where it would otherwise be lost.
+            Logger.LogDebug("A run of dynamic collection {DefinitionId} ({Reason}) was refused: {Code}", definitionId, reason, ex.Code ?? ex.Kind.ToString());
             failure = ex;
         }
         catch (Exception ex)
@@ -380,7 +385,12 @@ internal sealed class AutoCollectionWorker : KitBackgroundService, IAutoCollecti
         var ids = settings.Enabled ? _store.Current.Definitions.Where(d => d is not null && d.Enabled).Select(d => d.Id).ToList() : [];
         var cache = new PassItemCache(settings.PassCacheMaxItems);
         var conditions = new AutoCollectionRunConditions(cache, TimeProvider.GetUtcNow().UtcDateTime, pass.ScanRunning, new AudienceMemo(), pass.Startup);
-        Logger.LogInformation("Auto-collections: a {Reason} pass over {Count} definitions starts.", pass.Reason, ids.Count);
+        // One Information line per pass, at its end with the counts; a pass with nothing to run (the feature unused or
+        // off) logs at Debug: every scan and every night has one.
+        var level = ids.Count > 0 ? LogLevel.Information : LogLevel.Debug;
+        Logger.LogDebug("A {Reason} pass over {Count} dynamic collections starts", pass.Reason, ids.Count);
+        var started = TimeProvider.GetTimestamp();
+        int written = 0, unchanged = 0, held = 0, stopped = 0, failed = 0;
         try
         {
             for (var i = 0; i < ids.Count; i++)
@@ -405,7 +415,27 @@ internal sealed class AutoCollectionWorker : KitBackgroundService, IAutoCollecti
                     _lastRun[id] = TimeProvider.GetUtcNow();
                 }
 
+                var runStarted = TimeProvider.GetUtcNow().UtcDateTime;
                 await SettleAsync(id, pass.Reason, () => _runner.RunAsync(id, pass.Reason, stoppingToken, conditions), joined, stoppingToken).ConfigureAwait(false);
+                switch (_state.Find(id))
+                {
+                    case { Status.Value: SmartSearchAutoCollectionStatus.Ok } ok when ok.LastSuccessUtc >= runStarted && ok.LastAdded + ok.LastRemoved + ok.LastDeadLinks > 0:
+                        written++;
+                        break;
+                    case { Status.Value: SmartSearchAutoCollectionStatus.Ok }:
+                        unchanged++;
+                        break;
+                    case { Status.Value: SmartSearchAutoCollectionStatus.Guarded }:
+                        held++;
+                        break;
+                    case { Status.Value: SmartSearchAutoCollectionStatus.Error }:
+                        failed++;
+                        break;
+                    default:
+                        stopped++;
+                        break;
+                }
+
                 foreach (var progress in pass.Progress)
                 {
                     progress.Report(100.0 * (i + 1) / ids.Count);
@@ -414,7 +444,17 @@ internal sealed class AutoCollectionWorker : KitBackgroundService, IAutoCollecti
 
             PassesRun++;
             LastPassCache = cache;
-            Logger.LogInformation("Auto-collections: the {Reason} pass ended ({Hits} items shared, {Loads} loaded).", pass.Reason, cache.Hits, cache.Loads);
+            Logger.Log(
+                level,
+                "The {Reason} pass ended in {ElapsedMs} ms: {Written} dynamic collections updated, {Unchanged} unchanged, {Held} held for a review, {Stopped} stopped, {Failed} failed",
+                pass.Reason,
+                (long)TimeProvider.GetElapsedTime(started).TotalMilliseconds,
+                written,
+                unchanged,
+                held,
+                stopped,
+                failed);
+            Logger.LogDebug("The {Reason} pass shared {Hits} items between its runs and loaded {Loads}", pass.Reason, cache.Hits, cache.Loads);
             pass.Done.TrySetResult();
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -451,7 +491,7 @@ internal sealed class AutoCollectionWorker : KitBackgroundService, IAutoCollecti
     // preview it read are used up as by any run's end; the next run tries again.
     private async Task FailedAsync(Guid definitionId, SmartSearchAutoCollectionRunReason reason, Exception ex)
     {
-        Logger.LogError(ex, "Auto-collection {Id} failed to run ({Reason}); the next run tries again.", definitionId, reason);
+        Logger.LogError(ex, "Dynamic collection {DefinitionId} failed to run ({Reason}); the next run tries again", definitionId, reason);
         if (_store.Find(definitionId) is null)
         {
             return;
@@ -478,7 +518,7 @@ internal sealed class AutoCollectionWorker : KitBackgroundService, IAutoCollecti
         }
         catch (Exception stateFailure)
         {
-            Logger.LogError(stateFailure, "Auto-collection {Id}: its failure couldn't be stored.", definitionId);
+            Logger.LogError(stateFailure, "Dynamic collection {DefinitionId}: its failure couldn't be stored", definitionId);
         }
     }
 

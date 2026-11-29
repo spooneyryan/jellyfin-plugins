@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// The free-space guard for clip output (since 1.1.0): the checks when a clip is asked for and when its job starts, the
+/// The free-space guard for clip output: the checks when a clip is asked for and when its job starts, the
 /// watchdog while ffmpeg writes, the disk-full wording of a failed job, and Diagnostics <c>ClipStorage</c> for the current
 /// clip folder.
 /// </summary>
@@ -35,8 +35,8 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// with <c>MinFreeSpaceMegabytes</c> read again each time; below half of it the job is stopped
 /// (<see cref="ClipStopReason.LowDiskSpace"/>) and fails with <see cref="AlmostFullMessage"/>.</para>
 /// <para><b>Disk full</b> (<see cref="DescribeFailureAsync"/>): "No space left on device" in ffmpeg's error lines,
-/// ffmpeg's exit code -28, or an <see cref="IOException"/> with <c>0x80070070</c> or <c>0x80070027</c> (reserving the
-/// output, moving the finished clip into place) make the job's error <see cref="DriveFullMessage"/>; so does any other
+/// ffmpeg's exit code (-28 on Windows, 228 on Linux), or an <see cref="IOException"/> saying the disk is full
+/// (<see cref="IoErrors.IsDiskFull"/>: reserving the output, moving the finished clip into place) make the job's error <see cref="DriveFullMessage"/>; so does any other
 /// failure after the job wrote its output when a probe then finds less than half the reserve left (a full disk reported
 /// as <c>ERROR_HANDLE_DISK_FULL</c> reads "Invalid argument" in ffmpeg, as measured on Windows).</para>
 /// <para>Users' messages name no drive, path or number; admins' name the drive and the numbers. Log lines name
@@ -56,10 +56,13 @@ internal sealed class ClipStorageGuard
     /// </summary>
     public const long LowFreeSpaceMargin = Gigabyte;
 
-    /// <summary>ffmpeg's exit code for <c>AVERROR(ENOSPC)</c>, a full disk.</summary>
+    /// <summary>ffmpeg's exit code for <c>AVERROR(ENOSPC)</c>, a full disk, on Windows.</summary>
     public const int FfmpegNoSpaceExitCode = -28;
 
-    /// <summary>ffmpeg's text for a full disk on Windows.</summary>
+    /// <summary>The same exit code on Linux and macOS, where an exit code is one byte, so -28 arrives as 228.</summary>
+    public const int FfmpegNoSpaceExitCodeUnix = 228;
+
+    /// <summary>ffmpeg's text for a full disk (the C library's text for <c>ENOSPC</c>).</summary>
     public const string NoSpaceText = "No space left on device";
 
     /// <summary>The 503 message a user gets when the space would run short.</summary>
@@ -73,9 +76,6 @@ internal sealed class ClipStorageGuard
 
     /// <summary>The error of a job that failed on a full disk.</summary>
     public const string DriveFullMessage = "The clip drive is full.";
-
-    private const int DiskFull = unchecked((int)0x80070070);
-    private const int HandleDiskFull = unchecked((int)0x80070027);
 
     private readonly IDriveSpaceProbe _probe;
     private readonly IBookmarkStore _store;
@@ -164,7 +164,7 @@ internal sealed class ClipStorageGuard
     public TimeSpan WatchdogInterval { get; }
 
     /// <summary>
-    /// Gets or sets the estimates of the jobs that aren't bookmarks' clip jobs (the playlist exports, since 1.5.0 / 2.3.0)
+    /// Gets or sets the estimates of the jobs that aren't bookmarks' clip jobs (the playlist exports)
     /// that wait or run, but the one with the given id: counted with the clip jobs' estimates by every check.
     /// </summary>
     internal Func<Guid, long>? OtherReservations { get; set; }
@@ -198,9 +198,9 @@ internal sealed class ClipStorageGuard
     }
 
     /// <summary>
-    /// Says why a failure is a full disk, from the failure alone: ffmpeg's exit code -28 or "No space left on device" in its
-    /// error lines, or an <see cref="IOException"/> with <c>ERROR_DISK_FULL</c> or <c>ERROR_HANDLE_DISK_FULL</c>, on
-    /// the exception or one inside it.
+    /// Says why a failure is a full disk, from the failure alone: ffmpeg's exit code (-28, or 228 on Linux) or "No space
+    /// left on device" in its error lines, or an <see cref="IOException"/> whose <c>HResult</c> is a full disk
+    /// (<see cref="IoErrors.IsDiskFull"/>), on the exception or one inside it.
     /// </summary>
     /// <param name="exception">The failure.</param>
     /// <returns>What gave it away, for the log; <c>null</c> when nothing does.</returns>
@@ -208,9 +208,9 @@ internal sealed class ClipStorageGuard
     {
         for (var e = exception; e is not null; e = e.InnerException)
         {
-            if (e is ClipExtractionException { ExitCode: FfmpegNoSpaceExitCode })
+            if (e is ClipExtractionException { ExitCode: FfmpegNoSpaceExitCode or FfmpegNoSpaceExitCodeUnix } ffmpeg)
             {
-                return "ffmpeg's exit code -28";
+                return string.Create(CultureInfo.InvariantCulture, $"ffmpeg's exit code {ffmpeg.ExitCode}");
             }
 
             if (e is ClipExtractionException && e.Message.Contains(NoSpaceText, StringComparison.OrdinalIgnoreCase))
@@ -220,7 +220,9 @@ internal sealed class ClipStorageGuard
 
             if (e is IOException && IsDiskFull(e.HResult))
             {
-                return string.Create(CultureInfo.InvariantCulture, $"0x{e.HResult:X8}");
+                return e.HResult < 0
+                    ? string.Create(CultureInfo.InvariantCulture, $"0x{e.HResult:X8}")
+                    : string.Create(CultureInfo.InvariantCulture, $"errno {e.HResult}");
             }
         }
 
@@ -228,12 +230,11 @@ internal sealed class ClipStorageGuard
     }
 
     /// <summary>
-    /// Whether an <c>HResult</c> is a full disk: <c>0x80070070</c> (<c>ERROR_DISK_FULL</c>) or <c>0x80070027</c>
-    /// (<c>ERROR_HANDLE_DISK_FULL</c>).
+    /// Whether an <c>HResult</c> is a full disk, on Windows or elsewhere (<see cref="IoErrors.IsDiskFull"/>).
     /// </summary>
     /// <param name="hresult">The <c>HResult</c>.</param>
     /// <returns>Whether it is one.</returns>
-    public static bool IsDiskFull(int? hresult) => hresult is DiskFull or HandleDiskFull;
+    public static bool IsDiskFull(int? hresult) => IoErrors.IsDiskFull(hresult);
 
     /// <summary>
     /// Probes a folder off the calling thread, giving up after the probe timeout (<see cref="DriveSpaceStatus.Unknown"/>,
@@ -262,15 +263,16 @@ internal sealed class ClipStorageGuard
     /// <param name="outputFolder">The folder the clip will be written to (the user's folder in the clip folder, which need not
     /// exist yet).</param>
     /// <param name="estimatedBytes">The clip's estimated size.</param>
-    /// <param name="bookmarkId">The bookmark; its own job, if one is waiting, isn't counted twice.</param>
+    /// <param name="of">What is checked: a clip (its own job, if one is waiting, isn't counted twice), an export, or
+    /// <see cref="ClipJobRef.None"/> for an estimate, whose refusal isn't logged.</param>
     /// <param name="cancellationToken">Stops waiting for the probe.</param>
     /// <returns>The check.</returns>
-    public async Task<ClipSpaceCheck> CheckBeforeQueueAsync(string outputFolder, long? estimatedBytes, Guid bookmarkId, CancellationToken cancellationToken)
+    public async Task<ClipSpaceCheck> CheckBeforeQueueAsync(string outputFolder, long? estimatedBytes, ClipJobRef of, CancellationToken cancellationToken)
     {
-        var check = await CheckAsync(outputFolder, estimatedBytes, EstimatedBytesOfOtherJobs(bookmarkId, includeQueued: true), cancellationToken).ConfigureAwait(false);
-        if (check.Refused)
+        var check = await CheckAsync(outputFolder, estimatedBytes, EstimatedBytesOfOtherJobs(of.Id, includeQueued: true), cancellationToken).ConfigureAwait(false);
+        if (check.Refused && of.IsLogged)
         {
-            _logger.LogInformation("Refused a clip of bookmark {BookmarkId}: {Reason}", bookmarkId, check.Describe());
+            _logger.LogInformation("Refused a {Job:l} {JobId}: {Reason}", of.Kind, of.Id, check.Describe());
         }
 
         return check;
@@ -282,15 +284,15 @@ internal sealed class ClipStorageGuard
     /// </summary>
     /// <param name="outputFolder">The folder the clip will be written to.</param>
     /// <param name="estimatedBytes">The clip's estimated size.</param>
-    /// <param name="bookmarkId">The bookmark.</param>
+    /// <param name="of">The clip or export.</param>
     /// <param name="cancellationToken">Stops waiting for the probe.</param>
     /// <returns>The check.</returns>
-    public async Task<ClipSpaceCheck> CheckAtClaimAsync(string outputFolder, long? estimatedBytes, Guid bookmarkId, CancellationToken cancellationToken)
+    public async Task<ClipSpaceCheck> CheckAtClaimAsync(string outputFolder, long? estimatedBytes, ClipJobRef of, CancellationToken cancellationToken)
     {
-        var check = await CheckAsync(outputFolder, estimatedBytes, EstimatedBytesOfOtherJobs(bookmarkId, includeQueued: false), cancellationToken).ConfigureAwait(false);
+        var check = await CheckAsync(outputFolder, estimatedBytes, EstimatedBytesOfOtherJobs(of.Id, includeQueued: false), cancellationToken).ConfigureAwait(false);
         if (check.Refused)
         {
-            _logger.LogWarning("The clip of bookmark {BookmarkId} was refused when it was about to start: {Reason}", bookmarkId, check.Describe());
+            _logger.LogWarning("The {Job:l} {JobId} was refused when it was about to start: {Reason}", of.Kind, of.Id, check.Describe());
         }
 
         return check;
@@ -304,10 +306,10 @@ internal sealed class ClipStorageGuard
     /// </summary>
     /// <param name="outputFolder">The folder the clip is written to.</param>
     /// <param name="job">The job to stop.</param>
-    /// <param name="bookmarkId">The bookmark, for the log.</param>
+    /// <param name="of">The clip or export, for the log.</param>
     /// <param name="cancellationToken">Ends the watch: the job finished or was stopped.</param>
     /// <returns>A task that completes when the watch ends.</returns>
-    public async Task WatchAsync(string outputFolder, RunningClip job, Guid bookmarkId, CancellationToken cancellationToken)
+    public async Task WatchAsync(string outputFolder, RunningClip job, ClipJobRef of, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
         try
@@ -324,7 +326,7 @@ internal sealed class ClipStorageGuard
                 var space = await ProbeAsync(outputFolder, cancellationToken).ConfigureAwait(false);
                 if (space is { Status: DriveSpaceStatus.Ok, AvailableBytes: long available } && available < min / 2)
                 {
-                    _logger.LogWarning("Stopped the clip of bookmark {BookmarkId}: {Reason}", bookmarkId, BelowHalf(space.VolumeName, available, min));
+                    _logger.LogWarning("Stopped the {Job:l} {JobId}: {Reason}", of.Kind, of.Id, BelowHalf(space.VolumeName, available, min));
                     job.Stop(ClipStopReason.LowDiskSpace);
                     return;
                 }
@@ -345,14 +347,14 @@ internal sealed class ClipStorageGuard
     /// <param name="exception">The failure.</param>
     /// <param name="outputFolder">The job's folder, when it was planned.</param>
     /// <param name="wroteOutput">Whether the job reserved its output (so ffmpeg or the final move failed).</param>
-    /// <param name="bookmarkId">The bookmark, for the log.</param>
+    /// <param name="of">The clip or export, for the log.</param>
     /// <returns>The job's error, or <c>null</c> when the failure isn't a full disk.</returns>
-    public async Task<string?> DescribeFailureAsync(Exception exception, string? outputFolder, bool wroteOutput, Guid bookmarkId)
+    public async Task<string?> DescribeFailureAsync(Exception exception, string? outputFolder, bool wroteOutput, ClipJobRef of)
     {
         ArgumentNullException.ThrowIfNull(exception);
         if (DiskFullSignal(exception) is { } signal)
         {
-            _logger.LogWarning("The clip of bookmark {BookmarkId} failed: the clip drive is full ({Signal})", bookmarkId, signal);
+            _logger.LogWarning("The {Job:l} {JobId} failed: the clip drive is full ({Signal})", of.Kind, of.Id, signal);
             return DriveFullMessage;
         }
 
@@ -365,7 +367,7 @@ internal sealed class ClipStorageGuard
         var space = await ProbeAsync(outputFolder, CancellationToken.None).ConfigureAwait(false);
         if (space is { Status: DriveSpaceStatus.Ok, AvailableBytes: long available } && available < min / 2)
         {
-            _logger.LogWarning("The clip of bookmark {BookmarkId} failed: the clip drive is full ({Reason})", bookmarkId, BelowHalf(space.VolumeName, available, min));
+            _logger.LogWarning("The {Job:l} {JobId} failed: the clip drive is full ({Reason})", of.Kind, of.Id, BelowHalf(space.VolumeName, available, min));
             return DriveFullMessage;
         }
 
@@ -542,7 +544,7 @@ internal sealed class ClipStorageGuard
     // check, waiting. A tombstone never has a job.
     private long EstimatedBytesOfOtherJobs(Guid bookmarkId, bool includeQueued)
     {
-        // The playlist exports waiting or running (since 1.5.0 / 2.3.0) count as clip jobs do; an export's own id isn't
+        // The playlist exports waiting or running count as clip jobs do; an export's own id isn't
         // counted twice.
         var total = OtherReservations?.Invoke(bookmarkId) ?? 0L;
         foreach (var record in _store.GetAll())

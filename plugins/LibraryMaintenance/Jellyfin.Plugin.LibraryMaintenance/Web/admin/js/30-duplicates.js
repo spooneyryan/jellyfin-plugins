@@ -4,7 +4,7 @@
 // libraries).
 const LM_INDEX_POLL_MS = 2000;
 
-// The broken version links an index counts (VersionState), in the order the Repair view will list them.
+// The broken version links an index counts (VersionState), in the order the tab lists them.
 const LM_INDEX_STATES = [
     { key: 'Orphaned', label: 'Orphaned versions' },
     { key: 'StaleLinks', label: 'Links to missing items' },
@@ -13,11 +13,6 @@ const LM_INDEX_STATES = [
     { key: 'ListedNotPointing', label: 'Listed versions that point elsewhere' },
     { key: 'Cycle', label: 'Version cycles' }
 ];
-
-function lmCount(value, one, many) {
-    const n = Number(value) || 0;
-    return n.toLocaleString() + ' ' + (n === 1 ? one : many);
-}
 
 // "Index: 9,812 movies in 4 libraries · built 14:02 (1.8 s) · 9,700 entries" (the groups and the reclaimable
 // space join it), or what stands in for it before the first build.
@@ -29,14 +24,14 @@ function lmIndexSummary(index) {
     }
 
     const libraries = index.Libraries || [];
-    const parts = ['Index: ' + lmCount(index.Movies, 'movie', 'movies') + ' in ' + lmCount(libraries.length, 'library', 'libraries')];
+    const parts = ['Index: ' + kit.format.count(index.Movies, 'movie', 'movies') + ' in ' + kit.format.count(libraries.length, 'library', 'libraries')];
     const built = kit.format.dateTime(index.GeneratedUtc, { hour: '2-digit', minute: '2-digit' });
     if (built) {
         const ms = index.BuildMs;
         parts.push('built ' + built + (typeof ms === 'number' ? ' (' + (ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s') + ')' : ''));
     }
 
-    parts.push(lmCount(index.Entries, 'entry', 'entries'));
+    parts.push(kit.format.count(index.Entries, 'entry', 'entries'));
     return parts.join(' · ');
 }
 
@@ -105,7 +100,7 @@ function lmDuplicatesTab(ctx) {
 
         posting = true;
         setRebuild(false);
-        lmSettle(lmPost('Duplicates/Index/Rebuild')).then(function (result) {
+        kit.settle(lmPost('Duplicates/Index/Rebuild')).then(function (result) {
             posting = false;
             settle(result);
         });
@@ -133,14 +128,14 @@ function lmDuplicatesTab(ctx) {
         }
 
         polling = true;
-        lmSettle(lmGet('Duplicates/Index')).then(function (result) {
+        kit.settle(lmGet('Duplicates/Index')).then(function (result) {
             polling = false;
             settle(result);
         });
     }
 
-    function banner(kind, text) {
-        banners.append(kit.notice({ kind: kind, text: text }));
+    function banner(kind, text, action) {
+        banners.append(kit.notice({ kind: kind, text: text, action: action }));
     }
 
     function schedule() {
@@ -151,8 +146,8 @@ function lmDuplicatesTab(ctx) {
 
     function update() {
         groups.update();
-        lmClear(banners);
-        lmClear(details);
+        kit.clear(banners);
+        kit.clear(details);
         const index = ctx.index;
         const error = ctx.indexError;
         if (error) {
@@ -195,7 +190,18 @@ function lmDuplicatesTab(ctx) {
 
         const libraries = index.Libraries || [];
         if (index.Version && libraries.length === 0) {
-            banner('empty', 'No movie libraries found. Duplicates only checks Movies and mixed-content libraries.');
+            if (index.MissingLibraries > 0) {
+                // The index can read none of the libraries chosen in the settings (each is gone, or disabled in
+                // Jellyfin), and the library types aren't the reason.
+                banner('empty', 'The libraries chosen in Settings can\'t be read: they are no longer on this server, or they are disabled in Jellyfin. Choose the libraries again in Settings, or enable them in Jellyfin\'s library settings.',
+                    ctx.openTab ? { label: 'Open Settings', onClick: function () { ctx.openTab('Settings'); } } : undefined);
+            } else {
+                banner('empty', 'No movie libraries found. Duplicates only checks Movies and mixed-content libraries.');
+            }
+        } else if (index.Version && index.MissingLibraries > 0) {
+            // Some of the chosen libraries can't be read and the others are: the groups leave those out.
+            banner('info', kit.format.count(index.MissingLibraries, 'library', 'libraries') + ' chosen in Settings can\'t be read: no longer on this server, or disabled in Jellyfin. The groups come from the others.',
+                ctx.openTab ? { label: 'Open Settings', onClick: function () { ctx.openTab('Settings'); } } : undefined);
         }
 
         const states = index.States || {};
@@ -205,7 +211,7 @@ function lmDuplicatesTab(ctx) {
         if (index.Version && broken.length > 0) {
             details.append(
                 lmEl('h4', { class: lmClass('heading'), text: 'Version links to repair' }),
-                lmEl('p', { class: lmClass('hint'), text: lmCount(index.BrokenEntries, 'entry has', 'entries have') + ' a broken version link. Repair comes in a later version.' }),
+                lmEl('p', { class: lmClass('hint'), text: kit.format.count(index.BrokenEntries, 'entry has', 'entries have') + ' a broken version link.' }),
                 lmEl('table', { class: lmClass('table') }, lmEl('tbody', null, broken.map(function (state) {
                     return lmEl('tr', null, [lmEl('th', { scope: 'row', text: state.label }), lmEl('td', { text: String(states[state.key]) })]);
                 }))));
@@ -217,7 +223,7 @@ function lmDuplicatesTab(ctx) {
                 lmEl('table', { class: lmClass('table') }, lmEl('tbody', null, libraries.map(function (library) {
                     return lmEl('tr', null, [
                         lmEl('th', { scope: 'row', text: String(library.Name || '') }),
-                        lmEl('td', { text: lmCount(library.Movies, 'movie', 'movies') + (library.Kind === 'mixed' ? ' (mixed content)' : '') })
+                        lmEl('td', { text: kit.format.count(library.Movies, 'movie', 'movies') + (library.Kind === 'mixed' ? ' (mixed content)' : '') })
                     ]);
                 }))),
                 lmEl('p', { class: lmClass('hint'), text: 'Every version of a movie counts here, and a movie counts in each library that holds its folder, so these numbers can be higher than Jellyfin\'s own, which shows merged versions once.' }));

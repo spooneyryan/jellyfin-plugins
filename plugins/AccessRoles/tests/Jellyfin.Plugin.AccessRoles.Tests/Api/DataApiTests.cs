@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.AccessRoles.Model;
@@ -10,6 +12,7 @@ using Jellyfin.Plugin.AccessRoles.Storage;
 using Jellyfin.Plugin.AccessRoles.Sync;
 using Jellyfin.Plugin.AccessRoles.Tests.TestSupport;
 using Jellyfin.Plugin.Kit.Storage;
+using Jellyfin.Plugin.Kit.TestSupport.Api;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static Jellyfin.Plugin.AccessRoles.Tests.TestSupport.AccessFixtures;
@@ -80,6 +83,30 @@ public sealed class DataApiTests
         Assert.Single(api.Audit.Read(0, 50, null, "RoleCreated", null).Items);
     }
 
+    [Theory]
+    [InlineData("application/x-www-form-urlencoded")]
+    [InlineData("text/plain")]
+    public async Task AnExportSentAsAFormOrAsText_ReachesTheImportAsTheBytesItIs(string contentType)
+    {
+        // curl -d @export.json sends a form content type; without [RawBody] MVC reads the body as a form and answers its own 400.
+        await using var api = await StartWithFamilyAsync();
+        var export = await ExportAsync(api);
+        await api.Store.UpdateAsync(_ => AccessRolesDocument.CreateEmpty(), TestContext.Current.CancellationToken);
+
+        using var response = await api.Web.SendAsync(HttpMethod.Post, ImportPath, request =>
+        {
+            request.Headers.Add(JellyfinAuth.CallerHeader, "admin");
+            request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(export));
+            request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
+        });
+        var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.True((int)response.StatusCode == 200, $"{contentType}: {(int)response.StatusCode} {text}");
+        var dry = JsonNode.Parse(text)!;
+        Assert.True((bool)dry["DryRun"]!);
+        Assert.Equal(1, (int)dry["Records"]!["Roles"]!["Added"]!);
+    }
+
     [Fact]
     public async Task ASaveWhoseEffectIsntTheDryRuns_Is409Changed_AndLeavesNoSnapshot()
     {
@@ -91,7 +118,7 @@ public sealed class DataApiTests
         await api.Store.UpdateAsync(d => d with { Roles = [Role(9, "Meanwhile")] }, TestContext.Current.CancellationToken);
         var (status, problem) = await api.JsonAsync(HttpMethod.Post, ImportPath + "?dryRun=false&ifPreview=" + Uri.EscapeDataString((string)dry!["Preview"]!["PreviewToken"]!), body: export);
 
-        Assert.Equal((409, AccessRolesException.Changed), (status, (string?)problem!["Code"]));
+        Assert.Equal((409, AccessRolesException.Changed), (status, (string?)problem!["code"]));
         Assert.Equal(["Meanwhile"], api.Store.Current.Roles.Select(r => r.Name));
         Assert.Empty(Snapshots(api));
     }
@@ -118,7 +145,7 @@ public sealed class DataApiTests
 
         var (status, problem) = await api.JsonAsync(HttpMethod.Post, ImportPath + "?dryRun=false", body: sent);
 
-        Assert.Equal((expected, code), (status, (string?)problem!["Code"]));
+        Assert.Equal((expected, code), (status, (string?)problem!["code"]));
         Assert.Same(before, api.Store.Current);
         Assert.Empty(Snapshots(api));
     }
@@ -136,9 +163,9 @@ public sealed class DataApiTests
         var (dryStatus, dry) = await api.JsonAsync(HttpMethod.Post, ImportPath + "?mode=Replace", body: export);
         var (saveStatus, refused) = await api.JsonAsync(HttpMethod.Post, ImportPath + "?mode=Replace&dryRun=false", body: export);
 
-        Assert.Equal((409, AccessRolesException.NoFullAdministrator), (dryStatus, (string?)dry!["Code"]));
+        Assert.Equal((409, AccessRolesException.NoFullAdministrator), (dryStatus, (string?)dry!["code"]));
         Assert.True((bool)dry["Preview"]!["NoFullAdministrator"]!);
-        Assert.Equal((409, AccessRolesException.NoFullAdministrator), (saveStatus, (string?)refused!["Code"]));
+        Assert.Equal((409, AccessRolesException.NoFullAdministrator), (saveStatus, (string?)refused!["code"]));
         Assert.Empty(api.Store.Current.Roles);
         Assert.Empty(Snapshots(api));
 
@@ -239,9 +266,9 @@ public sealed class DataApiTests
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var bytes = System.Text.Encoding.UTF8.GetBytes("""{"Version":2,"Roles":[],"Assignments":[],"Ledger":{}}""");
         await File.WriteAllBytesAsync(file, bytes, token);
-        Directory.CreateDirectory(paths.SnapshotsDirectory);
+        Directory.CreateDirectory(Path.Combine(paths.Root, "snapshots"));
         const string Name = "accessroles-20261018-031000.json";
-        await File.WriteAllTextAsync(Path.Combine(paths.SnapshotsDirectory, Name), """{"Version":1,"Roles":[{"Id":"7a1b2c3d-4e5f-4071-8293-a4b5c6d7e8f9","Name":"Guest","Locks":["Profile"],"Libraries":{"Mode":"NotManaged","Refs":[]},"CreatedUtc":"2026-10-01T00:00:00Z","UpdatedUtc":"2026-10-01T00:00:00Z"}],"Assignments":[],"Ledger":{}}""", token);
+        await File.WriteAllTextAsync(Path.Combine(Path.Combine(paths.Root, "snapshots"), Name), """{"Version":1,"Roles":[{"Id":"7a1b2c3d-4e5f-4071-8293-a4b5c6d7e8f9","Name":"Guest","Locks":["Profile"],"Libraries":{"Mode":"NotManaged","Refs":[]},"CreatedUtc":"2026-10-01T00:00:00Z","UpdatedUtc":"2026-10-01T00:00:00Z"}],"Assignments":[],"Ledger":{}}""", token);
 
         var (status, problem) = await api.JsonAsync(HttpMethod.Post, RestorePath + "?dryRun=false&name=" + Name);
 
@@ -258,7 +285,7 @@ public sealed class DataApiTests
         await using var api = await StartWithFamilyAsync();
         var token = TestContext.Current.CancellationToken;
         var paths = api.Web.Services.GetRequiredService<AccessRolesPaths>();
-        await api.Store.Documents.PreOpSnapshotAsync(paths.SnapshotsDirectory, SnapshotOperations.Other, token);
+        await api.Store.Documents.PreOpSnapshotAsync(SnapshotOperations.Other, token);
         await api.Store.UpdateAsync(d => d with { Roles = [d.Roles[0] with { Name = "Family (changed)", Libraries = d.Roles[0].Libraries with { Refs = [d.Roles[0].Libraries.Refs[0]] } }] }, token);
         var (_, list) = await api.JsonAsync(HttpMethod.Get, "/AccessRoles/Admin/Snapshots");
         var name = (string)list!["Snapshots"]![0]!["Name"]!;
@@ -283,7 +310,7 @@ public sealed class DataApiTests
         Assert.Equal(SyncReasons.StoreRestored, sync.PauseReason());
 
         var (early, refused) = await api.JsonAsync(HttpMethod.Post, "/AccessRoles/Admin/Sync?confirmRestore=true");
-        Assert.Equal((409, AccessRolesException.DryRunRequired), (early, (string?)refused!["Code"]));
+        Assert.Equal((409, AccessRolesException.DryRunRequired), (early, (string?)refused!["code"]));
         var (_, plan) = await api.JsonAsync(HttpMethod.Post, "/AccessRoles/Admin/Sync?dryRun=true");
         var (confirmed, _) = await api.JsonAsync(HttpMethod.Post, "/AccessRoles/Admin/Sync?confirmRestore=true&ifPlan=" + Uri.EscapeDataString((string)plan!["PlanToken"]!));
 
@@ -301,13 +328,13 @@ public sealed class DataApiTests
         var paths = api.Web.Services.GetRequiredService<AccessRolesPaths>();
         var managed = api.Store.Current;
         await api.Store.UpdateAsync(_ => AccessRolesDocument.CreateEmpty(), token);
-        await api.Store.Documents.PreOpSnapshotAsync(paths.SnapshotsDirectory, SnapshotOperations.Other, token);
+        await api.Store.Documents.PreOpSnapshotAsync(SnapshotOperations.Other, token);
         await api.Store.UpdateAsync(_ => managed, token);
         var name = Path.GetFileName(Assert.Single(Snapshots(api)));
 
         var (status, problem) = await api.JsonAsync(HttpMethod.Post, RestorePath + "?dryRun=false&name=" + Uri.EscapeDataString(name));
 
-        Assert.Equal((400, AccessRolesException.UnmanageChoiceRequired), (status, (string?)problem!["Code"]));
+        Assert.Equal((400, AccessRolesException.UnmanageChoiceRequired), (status, (string?)problem!["code"]));
         Assert.False(File.Exists(paths.RestoreHoldFile));
         Assert.Single(Snapshots(api));
         Assert.Equal("Family", api.Store.Current.Roles.Single().Name);
@@ -318,14 +345,14 @@ public sealed class DataApiTests
     {
         await using var api = await StartWithFamilyAsync();
         var paths = api.Web.Services.GetRequiredService<AccessRolesPaths>();
-        Directory.CreateDirectory(paths.SnapshotsDirectory);
-        await File.WriteAllTextAsync(Path.Combine(paths.SnapshotsDirectory, "accessroles-20261018-031000.json"), """{"Version":2,"Roles":[]}""", TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(Path.Combine(paths.Root, "snapshots"));
+        await File.WriteAllTextAsync(Path.Combine(Path.Combine(paths.Root, "snapshots"), "accessroles-20261018-031000.json"), """{"Version":2,"Roles":[]}""", TestContext.Current.CancellationToken);
 
         var (newer, problem) = await api.JsonAsync(HttpMethod.Post, RestorePath + "?name=accessroles-20261018-031000.json");
         var (unknown, _) = await api.JsonAsync(HttpMethod.Post, RestorePath + "?name=accessroles-20200101-000000.json");
         var (none, _) = await api.JsonAsync(HttpMethod.Post, RestorePath);
 
-        Assert.Equal((409, AccessRolesException.NewerSchemaVersion), (newer, (string?)problem!["Code"]));
+        Assert.Equal((409, AccessRolesException.NewerSchemaVersion), (newer, (string?)problem!["code"]));
         Assert.Equal((404, 400), (unknown, none));
     }
 
@@ -364,7 +391,7 @@ public sealed class DataApiTests
 
     private static string[] Snapshots(AccessRolesApi api)
     {
-        var directory = Path.Combine(api.Web.Services.GetRequiredService<AccessRolesPaths>().SnapshotsDirectory, SnapshotOperations.Folder);
+        var directory = Path.Combine(api.Store.Documents.SnapshotDirectory, SnapshotOperations.Folder);
         return Directory.Exists(directory) ? Directory.GetFiles(directory) : [];
     }
 

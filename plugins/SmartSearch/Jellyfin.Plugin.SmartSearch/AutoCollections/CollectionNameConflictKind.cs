@@ -12,6 +12,6 @@ internal enum CollectionNameConflictKind
     /// <summary>The id the new collection would get is taken by another item.</summary>
     ItemIdExists,
 
-    /// <summary>Another auto-collection, not created yet, has this name.</summary>
+    /// <summary>Another dynamic collection, not created yet, has this name.</summary>
     AutoCollection
 }

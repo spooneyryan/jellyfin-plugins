@@ -10,11 +10,13 @@
 //     a query string, a Range request, /WEB/INDEX.HTML and, under a BaseUrl, the BaseUrl in upper case each get 200,
 //     one tag per plugin, no ETag, Last-Modified, Content-Encoding or Accept-Ranges, no-cache and the right length;
 //   - the same behind Jellyfin's legacy /emby and /mediabrowser prefixes (removed by its UsePathTrim inside the BaseUrl),
-//     where the tag's src must also reach the plugin's ClientScript;
+//     where the tag's src must also reach the plugin's ClientScript (Jellyfin 10.11; Jellyfin 12 has no such prefixes,
+//     and both must be 404 without our tags);
 //   - /web (no slash) and, under a BaseUrl, /web/index.html without it are redirects without our tags;
 //   - the tag's src resolves under the BaseUrl to an anonymous ClientScript with an ETag and a 304;
 //   - the bundle, a stylesheet and an API response stay compressed, the stylesheet answers 304, and the bundle is
-//     byte-identical with the plugin's EnableWebUi setting on and off;
+//     byte-identical with the plugin's EnableWebUi setting on and off (a bundle File Transformation patched, whose body
+//     differs from the sandbox's file, is served by it uncompressed and only has to answer 200);
 //   - EnableWebUi=false removes that plugin's tag on the next request and leaves every other tag; true brings it back;
 //   - community tags (Plugin Pages through File Transformation, Jellyfin Enhanced, JavaScript Injector) appear once each
 //     when sandbox.json lists them (the probe first waits for File Transformation's late tags), and the retired
@@ -30,6 +32,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor, sandboxLine } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -77,7 +80,7 @@ const logDir = path.join(sandboxRoot, 'log');
 
 function readPlugin(name) {
     if (!/^[A-Za-z][A-Za-z0-9]{1,39}$/.test(name)) throw new Error(`bad plugin name ${name}`);
-    const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', name, 'build.yaml'), 'utf8');
+    const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', name, buildFileFor(sandboxRoot)), 'utf8');
     const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
     const assembly = ((/^artifacts:\s*\r?\n\s*-\s*"?([^"\r\n]+)\.dll"?/m.exec(yaml)) || [])[1];
     return { name, route: name, guid: scalar('guid'), version: scalar('version'), assembly };
@@ -228,7 +231,8 @@ async function faultCheck(idx) {
     if (at < 0) throw new Error('the sandbox index.html has no </body>');
     // 0xC3 0x28 is not valid UTF-8: the kit's strict decoder throws, and the middleware must serve the file unchanged.
     const broken = Buffer.concat([original.subarray(0, at), Buffer.from('<!-- index-probe fault '), Buffer.from([0xc3, 0x28]), Buffer.from(' -->'), original.subarray(at)]);
-    const warnings = Object.fromEntries(plugins.map((p) => [p.name, new RegExp(`${escapeRegex(p.assembly)}\\.Kit\\.WebInjection.*Adding the "?${escapeRegex(p.name)}"? web UI to index\\.html failed`)]));
+    // The line names the plugin by its display name ("Bookmarks And Clips"); the category is the plugin's own.
+    const warnings = Object.fromEntries(plugins.map((p) => [p.name, new RegExp(`${escapeRegex(p.assembly)}\\.Kit\\.WebInjection: Adding the "?[^"]+"? web UI to index\\.html failed`)]));
     const before = Object.fromEntries(plugins.map((p) => [p.name, countLogLines(warnings[p.name])]));
     let first;
     let second;
@@ -291,11 +295,20 @@ async function main() {
     const upper = summarize(await request('GET', `${baseUrl}/WEB/INDEX.HTML`, BROWSER));
     check('GET /WEB/INDEX.HTML (case): each tag of ours once', upper.status === 200 && plugins.every((p) => upper.ours[p.name] === 1), upper);
 
-    // Jellyfin's UsePathTrim (inside Map(BaseUrl)) serves the web client behind a legacy /emby or /mediabrowser prefix too.
+    // Jellyfin 10.11's UsePathTrim (inside Map(BaseUrl)) serves the web client behind a legacy /emby or /mediabrowser
+    // prefix too. Jellyfin 12 has no such prefixes: both are 404 there, and nothing of ours is in the answer.
+    const legacyPrefixes = sandboxLine(sandboxRoot) !== '12';
     const legacyIdx = `${baseUrl}/emby/web/index.html`;
     const legacyMain = await request('GET', legacyIdx, conditional);
-    checkIndex('GET /emby/web/index.html (legacy prefix, Accept-Encoding and validators): 200, one tag each, the injection\'s headers', legacyMain);
-    checkIndex('GET /MediaBrowser/web/ (legacy prefix, any case): 200, one tag each, the injection\'s headers', await request('GET', `${baseUrl}/MediaBrowser/web/`, BROWSER));
+    const legacyOther = await request('GET', `${baseUrl}/MediaBrowser/web/`, BROWSER);
+    if (legacyPrefixes) {
+        checkIndex('GET /emby/web/index.html (legacy prefix, Accept-Encoding and validators): 200, one tag each, the injection\'s headers', legacyMain);
+        checkIndex('GET /MediaBrowser/web/ (legacy prefix, any case): 200, one tag each, the injection\'s headers', legacyOther);
+    } else {
+        evidence.legacyPrefixes = { emby: legacyMain.status, mediaBrowser: legacyOther.status };
+        check('Jellyfin 12: GET /emby/web/index.html and /MediaBrowser/web/ (no legacy prefixes) are 404 without our tags',
+            [legacyMain, legacyOther].every((r) => r.status === 404 && plugins.every((p) => findTag(r.body.toString('utf8'), p).length === 0)), evidence.legacyPrefixes);
+    }
 
     const bare = await request('GET', `${baseUrl}/web`, BROWSER);
     evidence.webNoSlash = { status: bare.status, headers: pick(bare.headers, HEADERS), bytes: bare.body.length };
@@ -323,6 +336,7 @@ async function main() {
             script.status === 200 && /^(text|application)\/javascript/i.test(script.headers['content-type'] || '') && !!script.headers['etag']
             && /no-cache/i.test(script.headers['cache-control'] || '') && script304.status === 304, evidence.plugins[p.name].clientScript);
 
+        if (!legacyPrefixes) continue;
         const [legacyFound] = findTag(legacyMain.body.toString('utf8'), p);
         const legacyResolved = legacyFound ? new URL(legacyFound.src.replace(/&amp;/g, '&'), `http://127.0.0.1:${port}${legacyIdx}`) : null;
         const legacyUrl = legacyResolved ? legacyResolved.pathname + legacyResolved.search : null;
@@ -344,12 +358,18 @@ async function main() {
     const css = cssPath ? await request('GET', cssPath, { 'Accept-Encoding': 'gzip, br' }) : null;
     const css304 = css ? await request('GET', cssPath, { 'Accept-Encoding': 'gzip, br', 'If-None-Match': css.headers['etag'] || '"x"' }) : null;
     const info = await request('GET', `${baseUrl}/System/Info/Public`, { 'Accept-Encoding': 'gzip', Accept: 'application/json' });
+    // Plugin Pages patches the bundle through File Transformation, which serves its patched copy without compression:
+    // that response is theirs, told apart by a body that differs from the sandbox's file.
+    const bundleFile = path.join(webDir, 'main.jellyfin.bundle.js');
+    const bundleFileSha = fs.existsSync(bundleFile) ? sha(fs.readFileSync(bundleFile)) : null;
     evidence.nonHtml = {
-        bundle: { status: bundleOn.status, headers: pick(bundleOn.headers, HEADERS), decodedSha: sha(decode(bundleOn)) },
+        bundle: { status: bundleOn.status, headers: pick(bundleOn.headers, HEADERS), decodedSha: sha(decode(bundleOn)), fileSha: bundleFileSha },
         css: css ? { path: cssPath, status: css.status, headers: pick(css.headers, HEADERS), conditionalStatus: css304.status } : null,
         api: { status: info.status, headers: pick(info.headers, HEADERS) }
     };
-    check('main.jellyfin.bundle.js stays compressed', bundleOn.status === 200 && !!bundleOn.headers['content-encoding'], evidence.nonHtml.bundle);
+    const bundlePatched = community.has('FileTransformation') && bundleFileSha !== null && evidence.nonHtml.bundle.decodedSha !== bundleFileSha;
+    if (bundlePatched) check('main.jellyfin.bundle.js: File Transformation serves its patched copy (uncompressed, theirs); the stylesheet below carries the compression check', bundleOn.status === 200, evidence.nonHtml.bundle);
+    else check('main.jellyfin.bundle.js stays compressed', bundleOn.status === 200 && !!bundleOn.headers['content-encoding'], evidence.nonHtml.bundle);
     check('a stylesheet stays compressed and answers 304 to If-None-Match', css && css.status === 200 && !!css.headers['content-encoding'] && css304.status === 304, evidence.nonHtml.css);
     check('an API JSON response stays compressed', info.status === 200 && info.headers['content-encoding'] === 'gzip', evidence.nonHtml.api);
 

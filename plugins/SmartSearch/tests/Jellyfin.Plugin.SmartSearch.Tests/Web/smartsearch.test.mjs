@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { createPage } from '../../../../../kit/web/tests/fake-dom.mjs';
+import { createPage, loadKit } from '../../../../../kit/web/tests/fake-dom.mjs';
 
 const file = process.env.KIT_CLIENT_SCRIPT;
 const skip = !file ? 'KIT_CLIENT_SCRIPT is not set' : false;
@@ -81,7 +81,7 @@ function searchServer(total, opts) {
 // runs.
 function setup(options) {
     options = options || {};
-    const page = createPage();
+    const page = createPage({ noReplaceChildren: !!options.noReplaceChildren });
     page.context.location.hash = options.hash || '#/home';
     const layout = options.layout !== undefined ? options.layout : (MODERN_BY_DEFAULT ? 'desktop-legacy' : null);
     if (layout) {
@@ -262,6 +262,22 @@ test('the scope bar: the server\'s kinds as toggles (Movies and Shows by default
 });
 
 // ------------------------------------------------------------------------------------------------ the basic search
+
+test('suggestions the server answers busy for (a value index that failed to build): no error shows, a typed genre still goes in', { skip }, async () => {
+    const s = await shown();
+    s.page.respond('GET', '/SmartSearch/Values/Genres', { status: 503, code: 'Busy', title: 'The server is busy reading the libraries. Try again in a moment.' }, 503);
+    s.page.dispatch(s.q('.jfss-genre-input'), 'focus');
+    type(s, s.q('.jfss-genre-input'), 'hor');
+    await s.page.advance(300);
+    assert.ok(s.page.fetchLog.some((f) => f.path === '/SmartSearch/Values/Genres'));
+    assert.deepEqual(s.all('.jfss-suggestion'), []);
+    assert.deepEqual(s.toasts(), []);
+    type(s, s.q('.jfss-genre-input'), 'Horror');
+    s.page.key(s.q('.jfss-genre-input'), 'Enter');
+    await s.page.advance(300);
+    assert.deepEqual(s.all('.jfss-chip').map((c) => c.textContent), ['Horror']);
+    assert.deepEqual(s.page.errors, []);
+});
 
 test('Search sends the basic form as one All group with the scope and the sort, writes the hash, and remembers the scope', { skip }, async () => {
     const s = await shown();
@@ -499,6 +515,41 @@ test('the results: the count and time, cards linking to the details page with Op
     assert.deepEqual(s.page.errors, []);
 });
 
+test('a browser without replaceChildren (Chrome before 86, as on many TVs): results, Load more, the list view, Advanced and a new search draw as anywhere', { skip }, async () => {
+    const s = await shown({ search: searchServer(60), fields: ALL_FIELDS, noReplaceChildren: true });
+    respondAdvanced(s);
+    assert.equal(s.q('.jfss-results-section').replaceChildren, undefined, 'the fake browser has none');
+    s.q('.jfss-search-button').click();
+    await s.page.advance(100);
+    assert.equal(s.all('.jfss-card').length, 50);
+    s.q('.jfss-pager-more').click();
+    await s.page.advance(100);
+    s.all('.jfss-view')[1].click();
+    assert.equal(s.all('.jfss-row').length, 60);
+    assert.equal(s.all('.jfss-card').length, 0);
+    s.all('.jfss-view')[0].click();
+    type(s, s.q('.jfss-title'), 'alien');
+    s.q('[data-jfss-mode="advanced"]').click();
+    assert.deepEqual(s.all('.jfss-rule-field').map((n) => n.value), ['Title']);
+    s.q('.jfss-group-root > .jfss-group-add .jfss-add-group').click();
+    assert.equal(s.all('.jfss-group:not(.jfss-group-root)').length, 1);
+    s.all('.jfss-group:not(.jfss-group-root) .jfss-remove-node')[0].click();
+    assert.equal(s.all('.jfss-group:not(.jfss-group-root)').length, 0);
+    s.q('.jfss-search-button').click();
+    await s.page.advance(100);
+    assert.equal(s.searches().length, 3);
+    assert.equal(s.all('.jfss-card').length, 50, 'the new search replaced the earlier results');
+    assert.deepEqual(s.page.errors, []);
+});
+
+test('the page\'s scripts empty a node through kit.clear, never replaceChildren itself, which TV browsers before Chrome 86 lack', { skip }, () => {
+    const own = source.split('// ---- Web/js/').slice(1);
+    assert.ok(own.length >= 10, 'the plugin\'s own files in the script');
+    for (const part of own) {
+        assert.doesNotMatch(part, /\.replaceChildren\b/, 'Web/js/' + part.slice(0, part.indexOf('\n')));
+    }
+});
+
 test('a sort or order change searches again with it and keeps it in the hash', { skip }, async () => {
     const s = await shown();
     s.q('.jfss-search-button').click();
@@ -637,7 +688,7 @@ function bobsQuery(extra) {
     return savedQuery(QC, 'Bob\'s picks', Object.assign({ OwnerName: 'bob', IsOwner: false, CanEdit: false, Shared: true, Description: 'Old films' }, extra || {}));
 }
 
-// The saved-query endpoints over an in-memory list (db.queries; db.referenced: ids auto-collections use; db.refusing: id
+// The saved-query endpoints over an in-memory list (db.queries; db.referenced: ids dynamic collections use; db.refusing: id
 // to the code a change of it is refused with, BreaksAutoCollections or ManagerRequired, unless DetachAutoCollections),
 // answering as SmartSearchQueriesController does: 404 QueryNotFound, 409 DuplicateName, IfUpdatedAt and Referenced, 201
 // and 204.
@@ -698,7 +749,7 @@ function savedServer(page, queries) {
 
         const refusal = db.refusing.get(q.Id);
         if (refusal && entry.body.DetachAutoCollections !== true) {
-            return fail(refusal === 'ManagerRequired' ? 403 : 409, refusal, refusal === 'ManagerRequired' ? 'Only a collection manager can change what these auto-collections contain.' : 'This change would stop auto-collections that use this query.', {
+            return fail(refusal === 'ManagerRequired' ? 403 : 409, refusal, refusal === 'ManagerRequired' ? 'Only a collection manager can change what these dynamic collections contain.' : 'This change would stop dynamic collections that use this query.', {
                 autoCollections: [{ id: 'ac1', name: 'Horror 80s', messages: ["A collection can't hold collections."] }, { id: 'ac2', name: 'Sci-fi', messages: [] }]
             });
         }
@@ -726,7 +777,7 @@ function savedServer(page, queries) {
     route('DELETE', /^\/SmartSearch\/Queries\/[^/]+$/, (entry) => {
         const q = find(entry);
         if (db.referenced.has(q.Id) && entry.query.detachAutoCollections !== 'true') {
-            return fail(409, 'Referenced', 'Auto-collections use this query.', { autoCollections: [{ id: 'ac1', name: 'Horror 80s', messages: [] }] });
+            return fail(409, 'Referenced', 'Dynamic collections use this query.', { autoCollections: [{ id: 'ac1', name: 'Horror 80s', messages: [] }] });
         }
 
         db.queries = db.queries.filter((x) => x !== q);
@@ -772,7 +823,7 @@ test('the tabs: Search and Saved queries; the Saved tab lists the user\'s querie
     const rows = s.all('.jfss-saved-row');
     assert.deepEqual(rows.map((r) => r.querySelector('.jfss-saved-open').textContent), ['Alien nights', 'Bob\'s picks', 'Deleted one']);
     assert.equal(rows[0].querySelector('.jfss-saved-open').getAttribute('href'), '#/jfss-search?tab=search&query=' + QA);
-    assert.deepEqual(rows[0].querySelectorAll('.jfss-saved-meta > span').map((m) => m.textContent).filter((t) => !/^Updated /.test(t)), ['Shared', 'Used by 2 auto-collections']);
+    assert.deepEqual(rows[0].querySelectorAll('.jfss-saved-meta > span').map((m) => m.textContent).filter((t) => !/^Updated /.test(t)), ['Shared', 'Used by 2 dynamic collections']);
     assert.ok(rows[0].querySelector('.jfss-saved-updated'), 'the date it was changed');
     assert.deepEqual(rows[0].querySelectorAll('.jfss-saved-action').map((b) => b.getAttribute('aria-label')),
         ['Rename Alien nights', 'Duplicate Alien nights', 'Stop sharing Alien nights', 'Copy the link to Alien nights', 'Delete Alien nights']);
@@ -1157,7 +1208,7 @@ test('F5: the owner shares and stops sharing, confirmed; anyone duplicates a sha
     assert.deepEqual(s.page.errors, []);
 });
 
-test('F6: Delete asks first; when auto-collections use the query, a second question detaches them and deletes it', { skip }, async () => {
+test('F6: Delete asks first; when dynamic collections use the query, a second question detaches them and deletes it', { skip }, async () => {
     const s = await shown({ hash: '#/jfss-search?tab=saved', saved: [savedQuery(QA, 'Alien nights'), savedQuery(QB, 'Used one')] });
     s.db.referenced.add(QB);
     const del = (name) => s.all('.jfss-saved-row').find((r) => r.querySelector('.jfss-saved-open').textContent === name).querySelector('.jfss-delete');
@@ -1180,8 +1231,8 @@ test('F6: Delete asks first; when auto-collections use the query, a second quest
     await s.page.advance(10);
     s.button(s.dialog(), 'Delete').click();
     await s.page.advance(50);
-    assert.equal(s.dialog().querySelector('h3').textContent, 'Auto-collections use this query');
-    assert.equal(s.dialog().querySelector('p').textContent, 'These auto-collections use ⁨Used one⁩: ⁨Horror 80s⁩. Detach them (they keep a copy of this query) and delete it?');
+    assert.equal(s.dialog().querySelector('h3').textContent, 'Dynamic collections use this query');
+    assert.equal(s.dialog().querySelector('p').textContent, 'These dynamic collections use ⁨Used one⁩: ⁨Horror 80s⁩. Detach them (they keep a copy of this query) and delete it?');
     s.button(s.dialog(), 'Detach them and delete').click();
     await s.page.advance(50);
     assert.deepEqual(s.calls('DELETE', '/SmartSearch/Queries/' + QB).map((f) => f.query), [{}, { detachAutoCollections: 'true' }]);
@@ -1189,7 +1240,7 @@ test('F6: Delete asks first; when auto-collections use the query, a second quest
     assert.deepEqual(s.page.errors, []);
 });
 
-test('a change auto-collections refuse offers "Detach these collections, then save", which saves it with them detached', { skip }, async () => {
+test('a change dynamic collections refuse offers "Detach these collections, then save", which saves it with them detached', { skip }, async () => {
     for (const code of ['BreaksAutoCollections', 'ManagerRequired']) {
         const s = await shown({ hash: '#/jfss-search?query=' + QA, saved: [savedQuery(QA, 'Alien nights', { AutoCollectionCount: 2 })] });
         s.db.refusing.set(QA, code);
@@ -1197,9 +1248,9 @@ test('a change auto-collections refuse offers "Detach these collections, then sa
         s.q('.jfss-save').click();
         await s.page.advance(50);
         const dialog = s.dialog();
-        assert.equal(dialog.querySelector('h3').textContent, 'Auto-collections use this query');
+        assert.equal(dialog.querySelector('h3').textContent, 'Dynamic collections use this query');
         assert.deepEqual(Array.from(dialog.querySelectorAll('.jfss-auto-collections li')).map((li) => li.textContent), ['Horror 80s: A collection can\'t hold collections.', 'Sci-fi']);
-        assert.equal(dialog.querySelector('.jfss-detach-note').textContent, 'Detached, each auto-collection keeps a copy of this query as it is saved now and no longer follows your changes.');
+        assert.equal(dialog.querySelector('.jfss-detach-note').textContent, 'Detached, each dynamic collection keeps a copy of this query as it is saved now and no longer follows your changes.');
         assert.equal(s.db.queries[0].Query.Where.Children[0].Value, 'alien', code + ': nothing saved yet');
         s.button(dialog, 'Detach these collections, then save').click();
         await s.page.advance(50);
@@ -1208,7 +1259,7 @@ test('a change auto-collections refuse offers "Detach these collections, then sa
         assert.deepEqual(puts.map((b) => b.Query.Where.Children[0].Value), ['aliens', 'aliens']);
         assert.equal(puts[1].IfUpdatedAt, '2026-11-02T10:00:00.0000000Z');
         assert.equal(s.db.queries[0].Query.Where.Children[0].Value, 'aliens');
-        assert.deepEqual(s.toasts().slice(-2), ['2 auto-collections were detached and keep the query as it was.', 'Saved ⁨Alien nights⁩.']);
+        assert.deepEqual(s.toasts().slice(-2), ['2 dynamic collections were detached and keep the query as it was.', 'Saved ⁨Alien nights⁩.']);
         assert.equal(s.q('.jfss-save').disabled, true, code + ': saved');
         assert.deepEqual(s.page.errors, []);
     }
@@ -1300,16 +1351,18 @@ test('on the TV layout: the tabs and the list without Copy link, and a dialog ta
 
 // ------------------------------------------------------------------------------------------------ the rule tree as data
 
-// 35-tree.js with what it reads (the texts, ssText, the model's limits), outside the page: the tree's own logic.
+// 35-tree.js with what it reads (the texts, the model's limits), outside the page: the tree's own logic. The
+// files reach the kit for ids and texts, so the context holds a kit of its own (the real kit.js, in a fake page).
 function treeModule() {
+    const kit = loadKit(createPage()).createKit({ plugin: 'Smart Search', prefix: 'jfss', route: 'SmartSearch', version: '1.0.0.0', kit: '1.0.0', mvid: '0123abcd' }, '');
     const web = new URL('../../../Jellyfin.Plugin.SmartSearch/Web/js/', import.meta.url);
     const names = ['SS_TEXT', 'ssCatalog', 'ssOpShape', 'ssNewGroup', 'ssNewRule', 'ssFindNode', 'ssCountRules', 'ssCanAddRule', 'ssCanAddGroup',
         'ssCanDuplicate', 'ssCanUnwrap', 'ssAddRule', 'ssAddGroup', 'ssDuplicateNode', 'ssUnwrapGroup', 'ssRemoveNode', 'ssSetRuleField', 'ssSetRuleOp',
-        'ssWhereFromTree', 'ssTreeFromWhere', 'ssWhereShapeOk', 'ssCheckTree', 'ssCheckRule', 'ssNodeOfPath', 'ssText', 'ssAdvancedStateFromQuery', 'ssKeptOfQuery',
+        'ssWhereFromTree', 'ssTreeFromWhere', 'ssWhereShapeOk', 'ssCheckTree', 'ssCheckRule', 'ssNodeOfPath', 'ssAdvancedStateFromQuery', 'ssKeptOfQuery',
         'ssBuildQuery', 'ssSameQuery', 'ssReadState', 'ssRuleFromJson', 'ssRuleJson', 'ssNormalRule'];
     const code = ['00-strings.js', '20-api.js', '30-model.js', '35-tree.js'].map((f) => fs.readFileSync(new URL(f, web), 'utf8')).join('\n')
         + '\n({ ' + names.join(', ') + ' })';
-    return vm.runInNewContext(code, { URLSearchParams });
+    return vm.runInNewContext(code, { URLSearchParams, kit });
 }
 
 const ALL_FIELDS = JSON.parse(fs.readFileSync(new URL('./fields.json', import.meta.url), 'utf8'));
@@ -1513,6 +1566,14 @@ test('a link\'s Where longer than 16 KB is left out before it is parsed', () => 
     assert.deepEqual(plain(t.ssReadState({ mode: 'adv', where: small }, options).where), JSON.parse(small));
     const big = JSON.stringify({ Match: 'All', Children: [{ Field: 'Title', Op: 'Contains', Value: 'x'.repeat(16 * 1024) }] });
     assert.deepEqual(plain(t.ssReadState({ mode: 'adv', where: big }, options).where), { Match: 'All', Children: [] });
+
+    // Without its rules the link doesn't search for everything: run is off, and the page says why.
+    const dropped = t.ssReadState({ mode: 'adv', where: big, run: '1' }, options);
+    assert.equal(dropped.run, false);
+    assert.equal(dropped.whereDropped, true);
+    const kept = t.ssReadState({ mode: 'adv', where: small, run: '1' }, options);
+    assert.equal(kept.run, true);
+    assert.equal(kept.whereDropped, false);
 });
 
 test('the tree\'s checks: the messages a search or a save stops at, and a server error\'s path to its rule', () => {
@@ -2126,7 +2187,7 @@ test('without jellyfin-web\'s search button (the experimental layout): no button
         await s.page.advance(5000);
     }
 
-    assert.deepEqual(s.page.warnings.filter((w) => w.includes('web anchor')), ['[jfss] web anchor "headerSearch" missing on header (web 10.11.5)']);
+    assert.deepEqual(s.page.warnings.filter((w) => w.includes('web anchor')), ['[Smart Search And Dynamic Collections] web anchor "headerSearch" missing on header (web 10.11.5)']);
     await s.page.advance(3000);
     const reports = s.page.fetchLog.filter((f) => f.method === 'POST' && f.path === '/SmartSearch/Diagnostics/ClientHealth');
     assert.equal(reports.length, 1, 'one report (at most one every 10 minutes)');
@@ -2173,11 +2234,26 @@ test("in the modern layout without the app bar's search button: no button, and t
     const s = await home({ modern: true, header: false, viewFirst: true });
     await s.page.advance(5000);
     assert.equal(s.ours().length, 0);
-    assert.deepEqual(s.page.warnings.filter((w) => w.includes('web anchor')).map((w) => w.replace(/ \(web .*\)$/, '')), ['[jfss] web anchor "headerSearchModern" missing on header']);
+    assert.deepEqual(s.page.warnings.filter((w) => w.includes('web anchor')).map((w) => w.replace(/ \(web .*\)$/, '')), ['[Smart Search And Dynamic Collections] web anchor "headerSearchModern" missing on header']);
     assert.deepEqual(s.page.errors, []);
 });
 
-// ------------------------------------------------------------------------------------------------ auto-collections
+test("in the modern layout the dashboard's views have no search button to expect: nothing is reported there; the legacy layout's dashboard still checks", { skip }, async () => {
+    for (const hash of ['#/dashboard', '#/dashboard/users', '#/configurationpage?name=SmartSearch']) {
+        const s = await home({ modern: true, header: false, viewFirst: true, hash });
+        await s.page.advance(5000);
+        assert.equal(s.ours().length, 0, hash);
+        assert.deepEqual(s.page.warnings.filter((w) => w.includes('web anchor')), [], hash);
+        assert.equal(s.page.fetchLog.filter((f) => f.path === '/SmartSearch/Diagnostics/ClientHealth').length, 0, hash);
+        assert.deepEqual(s.page.errors, []);
+    }
+
+    const legacy = await home({ header: false, viewFirst: true, hash: '#/dashboard' });
+    await legacy.page.advance(5000);
+    assert.deepEqual(legacy.page.warnings.filter((w) => w.includes('web anchor')).map((w) => w.replace(/ \(web .*\)$/, '')), ['[Smart Search And Dynamic Collections] web anchor "headerSearch" missing on header']);
+});
+
+// ------------------------------------------------------------------------------------------------ dynamic collections
 
 const DEF1 = '1111111111111111111111111111aa01';
 const DEF2 = '2222222222222222222222222222aa02';
@@ -2199,7 +2275,7 @@ function autoCollection(id, name, extra, state) {
     }, extra || {});
 }
 
-// The auto-collection endpoints over an in-memory list (db.items; db.after(item): what the next read finds, as the
+// The dynamic collection endpoints over an in-memory list (db.items; db.after(item): what the next read finds, as the
 // server's runner would leave it), answering as SmartSearchAutoCollectionsController does.
 function autoCollectionServer(page, items) {
     const db = { items: items.map((i) => JSON.parse(JSON.stringify(i))), n: 0, history: [], after: null, usesPerUser: false };
@@ -2222,7 +2298,7 @@ function autoCollectionServer(page, items) {
     });
     route('GET', /^\/SmartSearch\/AutoCollections\/[0-9a-f]{32}$/, (entry) => {
         const item = find(entry);
-        return item ? { status: 200, body: item } : fail(404, 'AutoCollectionNotFound', 'No auto-collection has this id.');
+        return item ? { status: 200, body: item } : fail(404, 'AutoCollectionNotFound', 'No dynamic collection has this id.');
     });
     route('GET', /^\/SmartSearch\/AutoCollections\/[0-9a-f]{32}\/History$/, () => ({ status: 200, body: db.history }));
     route('POST', '/SmartSearch/AutoCollections/CheckName', (entry) => {
@@ -2281,7 +2357,7 @@ function unmarked(texts) {
     return texts.map((t) => t.replace(/[⁦-⁩]/g, ''));
 }
 
-// shown() for a manager, on the Auto-collections tab, with its endpoints; options.users: the server's users the
+// shown() for a manager, on the Dynamic collections tab, with its endpoints; options.users: the server's users the
 // ApiClient lists.
 async function shownWithCollections(items, options) {
     const s = setup(Object.assign({ hash: '#/jfss-search?tab=collections', fields: MANAGER, saved: [savedQuery(QA, 'Alien nights'), bobsQuery()] }, options || {}));
@@ -2298,7 +2374,7 @@ async function shownWithCollections(items, options) {
     return helpers(s);
 }
 
-test('a user who doesn\'t manage collections gets no Auto-collections tab and no create buttons; a link to the tab shows Search', { skip }, async () => {
+test('a user who doesn\'t manage collections gets no Dynamic collections tab and no create buttons; a link to the tab shows Search', { skip }, async () => {
     const s = await shown({ hash: '#/jfss-search?tab=collections', saved: [savedQuery(QA, 'Alien nights')] });
     assert.deepEqual(s.all('[role="tab"]').map((t) => t.textContent), ['Search', 'Saved queries']);
     assert.equal(s.q('.jfss-collections-panel'), null);
@@ -2307,15 +2383,15 @@ test('a user who doesn\'t manage collections gets no Auto-collections tab and no
     assert.deepEqual(s.page.errors, []);
 });
 
-test('the Auto-collections tab lists each with its link, query, status, members, last change and watch-state user, names as text; the filter narrows it', { skip }, async () => {
+test('the Dynamic collections tab lists each with its link, query, status, members, last change and watch-state user, names as text; the filter narrows it', { skip }, async () => {
     const s = await shownWithCollections([
         autoCollection(DEF1, 'Horror <img src=x onerror=alert(1)>', { EvaluationUserId: BOB, EvaluationUserName: 'bob' }, { MixedAudience: true }),
         autoCollection(DEF2, 'Held', {}, { Status: 'Guarded', PendingGuard: { DetectedUtc: '2026-11-09T10:00:00.0000000Z', WouldRemoveCount: 6, WouldRemove: [], HiddenCount: 2, Reasons: ['ScanRunning', 'SomethingNew'], Approved: false } }),
         autoCollection(DEF3, 'Broken', { CreatedByUserId: BOB, CreatedByName: 'bob', Source: { Mode: 'Reference', SavedQueryId: QC, QueryName: null, QueryVisibleToCaller: false } }, { Status: 'QueryMissing', LastError: 'The saved query is gone.', LastSuccessUtc: null })
     ]);
-    assert.deepEqual(s.all('[role="tab"]').map((t) => [t.textContent, t.getAttribute('aria-selected')]), [['Search', 'false'], ['Saved queries', 'false'], ['Auto-collections', 'true']]);
+    assert.deepEqual(s.all('[role="tab"]').map((t) => [t.textContent, t.getAttribute('aria-selected')]), [['Search', 'false'], ['Saved queries', 'false'], ['Dynamic collections', 'true']]);
     assert.equal(s.calls('GET', '/SmartSearch/AutoCollections').length, 1);
-    assert.equal(s.q('.jfss-ac-count').textContent, '3 auto-collections');
+    assert.equal(s.q('.jfss-ac-count').textContent, '3 dynamic collections');
     const rows = s.all('.jfss-ac-row');
     assert.equal(rows.length, 3);
     const link = rows[0].querySelector('a.jfss-ac-open');
@@ -2347,12 +2423,12 @@ test('the Auto-collections tab lists each with its link, query, status, members,
     assert.deepEqual(s.page.errors, []);
 });
 
-test('an administrator gives a deleted creator\'s auto-collection to a manager picked from the server\'s users; a manager who isn\'t one gets no such panel', { skip }, async () => {
+test('an administrator gives a deleted creator\'s dynamic collection to a manager picked from the server\'s users; a manager who isn\'t one gets no such panel', { skip }, async () => {
     const ALICE = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaa0a11';
     const CAROL = 'cccccccccccccccccccccccccccc0c11';
     const DAVE = 'dddddddddddddddddddddddddddd0d11';
     const ERIN = 'eeeeeeeeeeeeeeeeeeeeeeeeeeee0e11';
-    const orphan = () => autoCollection(DEF1, 'Orphan', { CreatedByUserId: BOB, CreatedByName: null }, { Status: 'CreatorMissing', LastError: 'The user who made this auto-collection was deleted.', LastSuccessUtc: null });
+    const orphan = () => autoCollection(DEF1, 'Orphan', { CreatedByUserId: BOB, CreatedByName: null }, { Status: 'CreatorMissing', LastError: 'The user who made this dynamic collection was deleted.', LastSuccessUtc: null });
     const admin = Object.assign({}, FIELDS, { AutoCollections: { Enabled: true, CanManage: true, IsAdmin: true } });
     const users = [
         { Id: ALICE, Name: 'alice', Policy: { IsAdministrator: true } },
@@ -2375,7 +2451,17 @@ test('an administrator gives a deleted creator\'s auto-collection to a manager p
     assert.deepEqual(s.calls('POST', '/SmartSearch/AutoCollections/' + DEF1 + '/Reassign'), []);
     s.change(select, CAROL);
     assert.equal(give.disabled, false);
+
+    // It asks first, naming the user and what moves; cancelled, nothing is sent.
     give.click();
+    await s.page.advance(10);
+    assert.equal(unmarked([s.dialog().textContent])[0].includes('Give Orphan to <b>carol</b>? Its saved query moves to them too'), true, s.dialog().textContent);
+    s.button(s.dialog(), 'Cancel').click();
+    await s.page.advance(10);
+    assert.deepEqual(s.calls('POST', '/SmartSearch/AutoCollections/' + DEF1 + '/Reassign'), []);
+    give.click();
+    await s.page.advance(10);
+    s.button(s.dialog(), 'Give to this user').click();
     await s.page.advance(50);
     assert.deepEqual(s.calls('POST', '/SmartSearch/AutoCollections/' + DEF1 + '/Reassign').map((f) => f.body), [{ UserId: CAROL }]);
     assert.ok(unmarked(s.toasts()).includes('Orphan now belongs to <b>carol</b>.'), s.toasts().join(' | '));
@@ -2385,6 +2471,18 @@ test('an administrator gives a deleted creator\'s auto-collection to a manager p
     const m = await shownWithCollections([orphan()], { users: [{ Id: ALICE, Name: 'alice' }] });
     assert.equal(m.q('.jfss-ac-reassign'), null);
     assert.deepEqual(m.page.errors, []);
+
+    // One that keeps its own copy of the query moves alone, and the panel and the question say only that.
+    const copy = autoCollection(DEF1, 'Orphan', { CreatedByUserId: BOB, CreatedByName: null, Source: { Mode: 'Snapshot', SavedQueryId: null, QueryName: null, QueryVisibleToCaller: true } }, { Status: 'CreatorMissing', LastError: 'The user who made this dynamic collection was deleted.', LastSuccessUtc: null });
+    const c = await shownWithCollections([copy], { fields: admin, users });
+    assert.equal(c.q('.jfss-ac-panel-text').textContent, 'The user who made it was deleted. Give it to another user, who then manages it.');
+    c.change(c.q('.jfss-ac-reassign-select'), CAROL);
+    c.q('.jfss-ac-reassign').click();
+    await c.page.advance(10);
+    const question = unmarked([c.dialog().textContent])[0];
+    assert.ok(question.includes('Give Orphan to <b>carol</b>? This can\'t be undone here.'), question);
+    assert.ok(!question.includes('saved query'), question);
+    assert.deepEqual(c.page.errors, []);
 });
 
 test('Refresh now queues the update, the list is read every 4 s while it runs, and a toast says how it ended; nothing is polled once all are done', { skip }, async () => {
@@ -2404,6 +2502,19 @@ test('Refresh now queues the update, the list is read every 4 s while it runs, a
     const settled = s.calls('GET', '/SmartSearch/AutoCollections').length;
     await s.page.advance(12000);
     assert.equal(s.calls('GET', '/SmartSearch/AutoCollections').length, settled, 'no polling once nothing updates');
+    assert.deepEqual(s.page.errors, []);
+});
+
+test('while a row waits or updates, the 4 s reads leave the rows, and the focus, alone when nothing changed', { skip }, async () => {
+    const s = await shownWithCollections([autoCollection(DEF1, 'Horror 80s', {}, { Status: 'Queued' })]);
+    const row = s.q('.jfss-ac-row');
+    const reads = s.calls('GET', '/SmartSearch/AutoCollections').length;
+    await s.page.advance(4100);
+    assert.equal(s.calls('GET', '/SmartSearch/AutoCollections').length, reads + 1, 'read again after 4 s');
+    assert.equal(s.q('.jfss-ac-row'), row, 'the same row, not drawn again');
+    await s.page.advance(4100);
+    assert.equal(s.calls('GET', '/SmartSearch/AutoCollections').length, reads + 2, 'still every 4 s');
+    assert.equal(s.q('.jfss-ac-row'), row);
     assert.deepEqual(s.page.errors, []);
 });
 
@@ -2429,7 +2540,31 @@ test('held removals: Wait folds the panel away until Review removals; Apply asks
     assert.deepEqual(s.page.errors, []);
 });
 
-test('New auto-collection: the name is checked as it is typed with free names to pick, Save waits for a preview of the form as it is, and sends its hash', { skip }, async () => {
+test('held removals: every reason the server can give (GuardReasons.cs) is shown in words, and dead links say what Keep does with them', { skip }, async () => {
+    const server = fs.readFileSync(new URL('../../../Jellyfin.Plugin.SmartSearch/AutoCollections/GuardReasons.cs', import.meta.url), 'utf8');
+    const reasons = [...server.matchAll(/public const string (\w+) = "(\w+)";/g)].map((m) => m[2]);
+    assert.ok(reasons.length >= 6 && reasons.includes('NoBaseline'), reasons.join(', '));
+    const guard = { DetectedUtc: '2026-11-09T10:00:00.0000000Z', WouldRemoveCount: 3, WouldRemove: [], HiddenCount: 0, DeadLinks: 2, Reasons: reasons, Approved: false };
+    const s = await shownWithCollections([autoCollection(DEF2, 'Held', {}, { Status: 'Guarded', PendingGuard: guard })]);
+    const shown = s.all('.jfss-ac-guard-reason').map((p) => p.textContent);
+    assert.equal(shown.length, reasons.length);
+    shown.forEach((text, i) => {
+        assert.notEqual(text, reasons[i], 'a reason the page has no words for: ' + reasons[i]);
+        assert.ok(text && !/^[A-Z][a-z]+[A-Z]/.test(text), text);
+    });
+    assert.equal(shown[reasons.indexOf('NoBaseline')], 'There is no earlier update to compare with, so items the rules no longer find can\'t be told apart from items someone added by hand. Apply removals takes them out; Keep these items keeps them as pinned items.');
+    assert.equal(s.q('.jfss-ac-guard-dead').textContent, '2 of them are links to items no longer in the library. Links can\'t be kept, so Keep these items lets them go too.');
+    assert.equal(s.q('.jfss-ac-guard-hidden'), null);
+    assert.deepEqual(s.page.errors, []);
+
+    // Dead links alone that would leave it empty: Keep doesn't let them go.
+    const empty = { DetectedUtc: guard.DetectedUtc, WouldRemoveCount: 1, WouldRemove: [], HiddenCount: 0, DeadLinks: 1, Reasons: ['Empty'], Approved: false };
+    const e = await shownWithCollections([autoCollection(DEF2, 'Held', {}, { Status: 'Guarded', PendingGuard: empty })]);
+    assert.equal(e.q('.jfss-ac-guard-dead').textContent, 'It is a link to an item no longer in the library. A link can\'t be kept; only Apply removals lets it go.');
+    assert.deepEqual(e.page.errors, []);
+});
+
+test('New dynamic collection: the name is checked as it is typed with free names to pick, Save waits for a preview of the form as it is, and sends its hash', { skip }, async () => {
     const s = await shownWithCollections([]);
     assert.equal(s.q('.jfss-ac-notices').textContent, 'Turn a saved search into a collection that keeps itself up to date.');
     s.q('.jfss-ac-new').click();
@@ -2528,7 +2663,7 @@ test('Delete keeps the collection unless asked; History lists the runs and offer
     assert.deepEqual(s.page.errors, []);
 });
 
-test('a link with edit opens that auto-collection\'s editor once the list is read, and the hash drops it', { skip }, async () => {
+test('a link with edit opens that dynamic collection\'s editor once the list is read, and the hash drops it', { skip }, async () => {
     const s = await shownWithCollections([autoCollection(DEF1, 'Horror 80s')], { hash: '#/jfss-search?tab=collections&edit=' + DEF1 });
     await s.page.advance(100);
     assert.ok(s.dialog());
@@ -2537,7 +2672,7 @@ test('a link with edit opens that auto-collection\'s editor once the list is rea
     assert.deepEqual(s.page.errors, []);
 });
 
-test('Create auto-collection on the Search tab and on a saved query\'s row open the editor with that query', { skip }, async () => {
+test('Create dynamic collection on the Search tab and on a saved query\'s row open the editor with that query', { skip }, async () => {
     const s = await shownWithCollections([], { hash: '#/jfss-search?tab=saved' });
     const row = s.all('.jfss-saved-row').find((r) => r.querySelector('.jfss-saved-open').textContent === 'Alien nights');
     row.querySelector('.jfss-create-collection').click();
@@ -2547,11 +2682,11 @@ test('Create auto-collection on the Search tab and on a saved query\'s row open 
     assert.deepEqual(s.page.errors, []);
 });
 
-test('Create auto-collection on an unsaved search saves it first through the save dialog, then opens the editor on the new query', { skip }, async () => {
+test('Create dynamic collection on an unsaved search saves it first through the save dialog, then opens the editor on the new query', { skip }, async () => {
     const s = await shownWithCollections([], { hash: '#/jfss-search?title=alien&run=1' });
     await s.page.advance(400);
     const button = s.q('.jfss-create-collection');
-    assert.equal(button.textContent, 'Create auto-collection…');
+    assert.equal(button.textContent, 'Create dynamic collection…');
     button.click();
     await s.page.advance(50);
     submitDialog(s, { '.jfss-name-input': 'Alien films' });
@@ -2573,11 +2708,13 @@ test('a replaced collection offers Recreate and Stop managing (the definition de
     s.page.respond('POST', /^\/SmartSearch\/AutoCollections\/[0-9a-f]{32}\/Recreate$/, () => autoCollection(DEF2, 'Gone', {}, { Status: 'Queued' }), 202);
     const replaced = s.all('.jfss-ac-row')[0];
     assert.equal(replaced.querySelector('a.jfss-ac-open'), null, 'no link to a collection that isn\'t ours');
-    assert.match(replaced.querySelector('.jfss-ac-panel-text').textContent, /no longer carries the Smart Search mark/);
+    assert.match(replaced.querySelector('.jfss-ac-panel-text').textContent, /no longer the one Smart Search made/);
     assert.deepEqual(replaced.querySelectorAll('.jfss-ac-panel button').map((b) => b.textContent), ['Recreate', 'Stop managing']);
     replaced.querySelector('.jfss-ac-stop').click();
     await s.page.advance(20);
     assert.equal(s.dialog().querySelector('.jfss-ac-delete-too'), null, 'Stop managing never deletes the collection found');
+    assert.match(s.dialog().textContent, /Stop managing .*the one Smart Search made, and it stays as it is\./, 'its own question');
+    assert.match(s.dialog().textContent, /its history are deleted too/);
     s.dialog().querySelector('.jfss-ac-delete-confirm').click();
     await s.page.advance(50);
     assert.equal(s.calls('DELETE', '/SmartSearch/AutoCollections/' + DEF1)[0].query.deleteCollection, undefined);
@@ -2591,7 +2728,7 @@ test('a replaced collection offers Recreate and Stop managing (the definition de
     assert.deepEqual(s.page.errors, []);
 });
 
-// --------------------------------------------------------------------- the note on an auto-collection's details page
+// --------------------------------------------------------------------- the note on a dynamic collection's details page
 
 const PLAIN_ITEM = '8888888888888888888888888888cc01';
 
@@ -2610,7 +2747,7 @@ function detailsView(page) {
     return { view, section, items };
 }
 
-// A details page of opts.id (the auto-collection's by default), signed in, with Ids and ByCollection answered.
+// A details page of opts.id (the dynamic collection's by default), signed in, with Ids and ByCollection answered.
 async function detailsPage(opts) {
     opts = opts || {};
     const s = setup({ hash: '#/details?id=' + (opts.id || BOXSET) + '&serverId=s1', head: opts.head });
@@ -2640,7 +2777,7 @@ async function detailsPage(opts) {
     return s;
 }
 
-test('an auto-collection\'s page says it updates automatically and when it last did, right above its items; text only for a user who doesn\'t manage collections', { skip }, async () => {
+test('a dynamic collection\'s page says it updates automatically and when it last did, right above its items; text only for a user who doesn\'t manage collections', { skip }, async () => {
     const s = await detailsPage();
     const notes = s.notes();
     assert.equal(notes.length, 1);
@@ -2662,7 +2799,7 @@ test('a manager also gets Edit (the tab\'s editor) and Refresh now, which reads 
     const edit = note.querySelector('a.jfss-ac-note-edit');
     assert.equal(edit.textContent, 'Edit');
     assert.equal(edit.getAttribute('href'), '#/jfss-search?tab=collections&edit=' + DEF1);
-    assert.equal(edit.getAttribute('title'), 'Edit Alien <b>nights</b>', 'the name is text');
+    assert.equal(edit.getAttribute('title'), 'Edit ⁨Alien <b>nights</b>⁩', 'the name is text, isolated');
     const refresh = note.querySelector('button.jfss-ac-note-refresh');
     assert.equal(refresh.textContent, 'Refresh now');
     refresh.click();
@@ -2681,6 +2818,7 @@ test('a manager also gets Edit (the tab\'s editor) and Refresh now, which reads 
     assert.equal(refresh.disabled, false);
     assert.equal(note.querySelector('.jfss-ac-note-text').textContent, 'Updates automatically from a saved search · updated just now');
     assert.ok(unmarked(s.toasts()).includes('Alien <b>nights</b> is up to date.'), s.toasts().join(' | '));
+    assert.ok(s.toasts().includes('⁨Alien <b>nights</b>⁩ is up to date.'), 'the name is isolated in the sentence');
     await s.page.advance(12000);
     assert.equal(reads(), before + 3, 'no more reads once done');
     assert.deepEqual(s.page.errors, []);
@@ -2702,7 +2840,7 @@ test('any other item\'s page has no note and asks nothing but the list, read at 
     navigate(s, '#/details?id=' + BOXSET + '&serverId=s1');
     showView(s);
     await s.page.advance(400);
-    assert.equal(s.notes().length, 1, 'the auto-collection\'s page, from the same list');
+    assert.equal(s.notes().length, 1, 'the dynamic collection\'s page, from the same list');
     assert.equal(s.calls('GET', '/SmartSearch/AutoCollections/Ids').length, 1);
     navigate(s, '#/details?id=' + PLAIN_ITEM + '&serverId=s1');
     showView(s);
@@ -2716,7 +2854,7 @@ test('any other item\'s page has no note and asks nothing but the list, read at 
     assert.deepEqual(s.page.errors, []);
 });
 
-test('no note while ShowCollectionNote is off, or once the collection isn\'t an auto-collection any more', { skip }, async () => {
+test('no note while ShowCollectionNote is off, or once the collection isn\'t a dynamic collection any more', { skip }, async () => {
     const off = await detailsPage({ entryPoints: '{"headerButton":true,"collectionNote":false}' });
     assert.equal(off.notes().length, 0);
     assert.equal(off.calls('GET', '/SmartSearch/AutoCollections/Ids').length, 0, 'nothing asked');
@@ -2742,7 +2880,7 @@ test('without the collection\'s item list: no note, one console warning and one 
     const s = await detailsPage({ anchor: false });
     await s.page.advance(5000);
     assert.equal(s.notes().length, 0);
-    assert.deepEqual(s.page.warnings.filter((w) => w.includes('web anchor')), ['[jfss] web anchor "collectionNoteBefore" missing on details (web 10.11.5)']);
+    assert.deepEqual(s.page.warnings.filter((w) => w.includes('web anchor')), ['[Smart Search And Dynamic Collections] web anchor "collectionNoteBefore" missing on details (web 10.11.5)']);
     await s.page.advance(3000);
     const reports = s.page.fetchLog.filter((f) => f.method === 'POST' && f.path === '/SmartSearch/Diagnostics/ClientHealth');
     assert.equal(reports.length, 1);

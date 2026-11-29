@@ -100,7 +100,7 @@ public sealed class ApiConventionTests
     [Fact]
     public void SchemaIds_CarryTheBookmarkPrefix_AndAreNotForeign()
     {
-        // No exemptions since 1.1.0: every schema-visible type carries the prefix, and none is in the foreign-id list.
+        // No exemptions: every schema-visible type carries the prefix, and none is in the foreign-id list.
         AssertNoProblems(SchemaPrefixChecks.Check(typeof(Plugin).Assembly, BookmarksKit.Options.SchemaPrefix));
     }
 
@@ -150,9 +150,15 @@ public sealed class ApiConventionTests
     public void Checks_SeeEveryController()
     {
         // Guards the checks above against passing vacuously: the API, the admin Diagnostics and the ClientHealth reports,
-        // the page shells, the developer identity demo, the developer user data demo and the My Clips page's clips.
+        // the page shells, the My Clips page's clips and playlist exports, and in a build with the developer demos their four.
         Assert.Equal(
-            [typeof(Bookmarks.Api.BookmarksAdminClipsController), typeof(Bookmarks.Api.BookmarksAdminController), typeof(Bookmarks.Api.BookmarksClipsController), typeof(Bookmarks.Api.BookmarksController), typeof(Bookmarks.Api.BookmarksDiagnosticsController), typeof(Bookmarks.Api.BookmarksIdentityDemoController), typeof(Bookmarks.Api.BookmarksLibraryChangeDemoController), typeof(Bookmarks.Api.BookmarksLibraryDemoController), typeof(Bookmarks.Api.BookmarksPagesController), typeof(Bookmarks.Api.BookmarksPlaylistExportController), typeof(Bookmarks.Api.BookmarksUserDataDemoController)],
+            new[]
+            {
+                typeof(Bookmarks.Api.BookmarksAdminClipsController), typeof(Bookmarks.Api.BookmarksAdminController), typeof(Bookmarks.Api.BookmarksClipsController), typeof(Bookmarks.Api.BookmarksController), typeof(Bookmarks.Api.BookmarksDiagnosticsController), typeof(Bookmarks.Api.BookmarksPagesController), typeof(Bookmarks.Api.BookmarksPlaylistExportController),
+#if KIT_DEMOS
+                typeof(Bookmarks.Api.BookmarksIdentityDemoController), typeof(Bookmarks.Api.BookmarksLibraryChangeDemoController), typeof(Bookmarks.Api.BookmarksLibraryDemoController), typeof(Bookmarks.Api.BookmarksUserDataDemoController),
+#endif
+            }.OrderBy(t => t.Name, System.StringComparer.Ordinal),
             ControllerDiscovery.FindControllers(typeof(Plugin).Assembly).OrderBy(t => t.Name, System.StringComparer.Ordinal));
     }
 

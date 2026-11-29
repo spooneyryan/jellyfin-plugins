@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 namespace Jellyfin.Plugin.Kit.TestSupport.Web;
 
 /// <summary>
-/// What Jellyfin 10.11.5 does to a nullable enum bound from a request (its <c>NullableEnumModelBinderProvider</c>, which
-/// <c>AddJellyfinApi</c> inserts in front of MVC's binders, <c>Jellyfin.Server/Extensions/ApiServiceCollectionExtensions.cs:134</c>;
+/// What Jellyfin (10.11.5 and 12.4) does to a nullable enum bound from a request (its <c>NullableEnumModelBinderProvider</c>, which
+/// <c>AddJellyfinApi</c> inserts in front of MVC's binders, <c>Jellyfin.Server/Extensions/ApiServiceCollectionExtensions.cs</c>, line 134 at 10.11.5 and 131 at 12.4;
 /// <c>Jellyfin.Api/ModelBinders/NullableEnumModelBinder.cs</c>), written anew for the tests: the first value is converted with
 /// the enum's <c>TypeConverter</c>; a value it can't convert leaves the model unbound (<c>null</c>, no model error), and a number
 /// no member has binds as it is. <see cref="WebHostHarness.WithMvc(System.Type[])"/> puts it first, as Jellyfin does, so a

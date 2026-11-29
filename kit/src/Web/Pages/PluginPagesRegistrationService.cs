@@ -11,7 +11,7 @@ namespace Jellyfin.Plugin.Kit.Web.Pages;
 
 /// <summary>
 /// Registers the plugin's enabled user pages with Plugin Pages when the host starts, in <c>Auto</c> and
-/// <c>PluginPagesOnly</c> mode (the pattern the SmartLists plugin uses). In
+/// <c>PluginPagesOnly</c> mode, through Plugin Pages' own service in memory (never its <c>config.json</c>). In
 /// <c>FallbackOnly</c> mode (the default) or with <c>RegisterPluginPages</c> off it registers nothing.
 /// </summary>
 /// <remarks>
@@ -129,14 +129,16 @@ internal sealed class PluginPagesRegistrationService : IHostedService
             }
             else
             {
-                _logger.LogInformation("{Plugin}: page {Id} is not registered with Plugin Pages ({Api}: {Detail}); it uses #/{Prefix}-{Key}", _options.PluginName, id, result.Api, result.Detail, _options.Prefix, page.Key);
+                _logger.LogInformation("{Plugin}: page {Id} is not registered with Plugin Pages ({Api}: {Detail}); it uses #/{Prefix:l}-{Key:l}", _options.PluginName, id, result.Api, result.Detail, _options.Prefix, page.Key);
             }
         }
 
         if (skipped.Count > 0)
         {
-            _logger.LogInformation(
-                "{Plugin}: {Count} page(s) not registered with Plugin Pages (PageHostMode={Mode}, RegisterPluginPages={Register}); they use their #/{Prefix}-<key> routes",
+            // The default mode registers nothing on purpose: only a mode that asked for Plugin Pages makes this news.
+            _logger.Log(
+                mode == PageHostMode.FallbackOnly ? LogLevel.Debug : LogLevel.Information,
+                "{Plugin}: {Count} page(s) not registered with Plugin Pages (PageHostMode={Mode}, RegisterPluginPages={Register}); they use their #/{Prefix:l}-<key> routes",
                 _options.PluginName,
                 skipped.Count,
                 mode,

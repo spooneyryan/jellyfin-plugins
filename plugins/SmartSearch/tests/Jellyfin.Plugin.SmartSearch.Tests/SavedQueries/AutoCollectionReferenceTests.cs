@@ -24,9 +24,9 @@ using static Jellyfin.Plugin.SmartSearch.Tests.SavedQueries.SavedQueryTestData;
 namespace Jellyfin.Plugin.SmartSearch.Tests.SavedQueries;
 
 /// <summary>
-/// The auto-collections' definitions as the saved queries' reference guard, on every write of a saved query: a delete,
+/// The dynamic collections' definitions as the saved queries' reference guard, on every write of a saved query: a delete,
 /// an edit, sharing, an owner change, an import, a snapshot restore, a remap and a user's deletion. Refused while an
-/// auto-collection follows the query (a dry run lists them), done when forced, and the auto-collections then run again
+/// dynamic collection follows the query (a dry run lists them), done when forced, and the dynamic collections then run again
 /// and show what is missing or changed. The lock order: the definitions' gate, then the saved queries' lock, and the
 /// reference reads take neither.
 /// </summary>
@@ -139,7 +139,7 @@ public sealed class AutoCollectionReferenceTests
         var body = "{\"UserId\":\"" + host.Twin.Id + "\"}";
 
         var problem = await ProblemAsync(host, "POST", path, host.Admin, body, HttpStatusCode.Conflict, SavedQueryErrors.BreaksAutoCollectionsCode);
-        Assert.Contains("reassign the auto-collection", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Contains("reassign the dynamic collection", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.Single(problem.GetProperty("autoCollections").EnumerateArray());
         Assert.Equal(manager.Id, host.Store.Find(query.Id)!.OwnerUserId);
 
@@ -222,7 +222,7 @@ public sealed class AutoCollectionReferenceTests
         await using var _ = host;
         var auto = host.AutoCollections!;
         await host.SavedQueries.CreateAsync(manager, false, Request("Before"), Ct);
-        var name = System.IO.Path.GetFileName(await host.Store.Documents.SnapshotAsync(host.Store.SnapshotDirectory, 7, Ct));
+        var name = System.IO.Path.GetFileName(await host.Store.Documents.SnapshotAsync(7, Ct));
         var (query, definition) = await FollowedAsync(host, manager, "Kept films");
         var path = "/SmartSearch/Admin/Snapshots/Restore?name=" + Uri.EscapeDataString(name!);
 
@@ -236,7 +236,7 @@ public sealed class AutoCollectionReferenceTests
         Assert.Equal(SmartSearchAutoCollectionStatus.QueryMissing, auto.State.Find(definition)!.Status.Value);
 
         // The restore's own safety snapshot has the query: restored, the collection runs again with it.
-        var safety = host.Store.Documents.ListSnapshots(host.Store.SnapshotDirectory).OrderBy(x => x.Utc).Last().Name;
+        var safety = host.Store.Documents.ListSnapshots().OrderBy(x => x.Utc).Last().Name;
         await host.OkAsync("POST", "/SmartSearch/Admin/Snapshots/Restore?name=" + Uri.EscapeDataString(safety), host.Admin);
         Assert.NotNull(host.Store.Find(query.Id));
         await auto.Queue.WhenIdleAsync();
@@ -429,7 +429,7 @@ public sealed class AutoCollectionReferenceTests
         return (await host.StartAsync(), manager);
     }
 
-    // A saved query of the creator's, and an auto-collection of theirs that follows it, with its collection.
+    // A saved query of the creator's, and a dynamic collection of theirs that follows it, with its collection.
     private static async Task<(SmartSearchSavedQueryDto Query, Guid Definition)> FollowedAsync(SearchApiHost host, User creator, string name)
     {
         var admin = creator == host.Admin;

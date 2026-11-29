@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Kit.Library;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.SmartSearch.Api.Models;
 using Jellyfin.Plugin.SmartSearch.AutoCollections;
 using Jellyfin.Plugin.SmartSearch.Query;
@@ -30,7 +31,7 @@ using Moq;
 namespace Jellyfin.Plugin.SmartSearch.Tests.AutoCollections;
 
 /// <summary>
-/// The auto-collection service over the test world: stores of its own in a folder, the server's collection calls
+/// The dynamic collection service over the test world: stores of its own in a folder, the server's collection calls
 /// recorded, and the runs on a queue the test can wait on.
 /// </summary>
 internal sealed class AutoCollectionHost : IDisposable
@@ -56,7 +57,7 @@ internal sealed class AutoCollectionHost : IDisposable
         Store = AutoCollectionTestData.Store(data);
         State = AutoCollectionTestData.StateStore(data);
         _ownsQueries = queries is null;
-        Queries = queries ?? new SavedQueryStore(Path.Combine(data, SavedQueryStore.FileName), Path.Combine(data, "snapshots"), () => new NoSavedQueryReferences(), NullLogger.Instance);
+        Queries = queries ?? new SavedQueryStore(Path.Combine(data, SavedQueryStore.FileName), () => new NoSavedQueryReferences(), NullLogger.Instance);
         var registry = harness.Registry;
         var access = world.Core.Access();
         var library = world.Core.Library.Object;
@@ -79,7 +80,7 @@ internal sealed class AutoCollectionHost : IDisposable
         Keeper = new ManualEditKeeper(library, new IdentityResolver(library, Moves, Time), Moves);
         ManagerApi = new ManagerApiWriter(persistence, writer, Suppression, NullLogger.Instance);
         DefaultImage = new AutoCollectionDefaultImage(Images, NullLogger.Instance);
-        Runner = new DefinitionRunner(Store, State, checks, Context, Locator, links, planner, mixed, names, writer, Guard, Time, NullLogger.Instance, Keeper, ManagerApi, DefaultImage);
+        Runner = new DefinitionRunner(Store, State, checks, Context, Locator, links, planner, mixed, names, writer, Guard, Time, Log, Keeper, ManagerApi, DefaultImage);
         var server = new Mock<IServerApplicationHost>();
         server.Setup(s => s.CoreStartupHasCompleted).Returns(true);
         Server = server.Object;
@@ -112,16 +113,20 @@ internal sealed class AutoCollectionHost : IDisposable
             Guard = Guard,
             ScanRunning = () => ScanRunning,
             Keeper = Keeper,
+            Logger = Log,
             MaxSavedQueriesPerUser = maxSavedQueriesPerUser ?? (() => int.MaxValue)
         });
-        Transfer = new AutoCollectionTransfer(Store, () => Settings, NullLogger.Instance, Queries);
+        Transfer = new AutoCollectionTransfer(Store, () => Settings, NullLogger.Instance, Queries, State);
         Diagnostics = new AutoCollectionDiagnostics(Store, State, Locator);
     }
 
     /// <summary>Gets the definitions' part of the export and import.</summary>
+    /// <summary>Gets what the runner and the service logged.</summary>
+    public ListLogger Log { get; } = new();
+
     public AutoCollectionTransfer Transfer { get; }
 
-    /// <summary>Gets the auto-collections' Diagnostics entry.</summary>
+    /// <summary>Gets the dynamic collections' Diagnostics entry.</summary>
     public AutoCollectionDiagnostics Diagnostics { get; }
 
     public PlannerWorld World { get; }

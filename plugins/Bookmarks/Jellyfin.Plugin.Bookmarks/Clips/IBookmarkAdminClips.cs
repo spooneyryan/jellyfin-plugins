@@ -53,7 +53,7 @@ public interface IBookmarkAdminClips
     /// Gets the state of some clips of any user (<c>GET /Bookmarks/Admin/Clips/Status</c>), for the page's poll of the clips
     /// being made in the "All users" scope; ids that are no clip are left out.
     /// </summary>
-    /// <param name="caller">The request's principal: an admin sees the states of the clips they may see (since 1.2.1).</param>
+    /// <param name="caller">The request's principal: an admin sees the states of the clips they may see.</param>
     /// <param name="ids">The clips' ids: 1 to 200.</param>
     /// <returns>Each clip's state, in the order asked.</returns>
     /// <exception cref="Kit.Api.PluginException">403 while <c>AdminsCanManageAllClips</c> is off; 400 for no ids or more than

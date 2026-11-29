@@ -104,7 +104,7 @@
             <div class="content-primary">
                 <!-- Warnings from Diagnostics, above the tabs: read-only or recovered bookmark data, stored users that don't
                      match this server, and Jellyfin Enhanced's Bookmarks still on (hidden with
-                     ShowJellyfinEnhancedBanner off). The bookmark shortcut's check is under its field since 1.1.0. -->
+                     ShowJellyfinEnhancedBanner off). The bookmark shortcut's check is under its field. -->
                 <div id="BookmarksBanners"></div>
 
                 <div id="BookmarksTabs" class="bookmarksTabs" role="tablist" aria-label="Bookmarks">
@@ -134,7 +134,7 @@
                         </div>
                     </div>
 
-                    <!-- The user pages: My Bookmarks and, since 1.2.0, My Clips, with the kit's page settings, which apply
+                    <!-- The user pages: My Bookmarks and My Clips, with the kit's page settings, which apply
                          to both. -->
                     <div class="verticalSection">
                         <h2 class="sectionTitle">Pages</h2>
@@ -182,7 +182,7 @@
                         </div>
                     </div>
 
-                    <!-- The player: the three settings the web player follows and, since 1.1.0, the bookmark
+                    <!-- The player: the three settings the web player follows and the bookmark
                          shortcut, checked as it is typed against the keys jellyfin-web and Jellyfin Enhanced take (the kit's
                          ShortcutPolicy) and saved as the combination the player matches. -->
                     <div class="verticalSection">
@@ -193,7 +193,7 @@
                                 <input id="ShowPlayerButtons" name="ShowPlayerButtons" type="checkbox" is="emby-checkbox" />
                                 <span>Show the bookmark buttons in the video player</span>
                             </label>
-                            <div class="fieldDescription checkboxFieldDescription">The three buttons next to the player's controls: bookmark this moment, mark a range, this video's bookmarks. The bookmark shortcut works either way. Applies the next time a video is played.</div>
+                            <div class="fieldDescription checkboxFieldDescription">The buttons next to the player's controls: bookmark this moment, mark a range, set the end, this video's bookmarks, and back or forward one frame. The bookmark shortcut works either way. Applies the next time a video is played.</div>
                         </div>
 
                         <div class="inputContainer">
@@ -251,7 +251,7 @@
 
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="DetachedRetentionDays">Keep bookmarks of missing videos (days)</label>
-                            <input id="DetachedRetentionDays" name="DetachedRetentionDays" type="number" is="emby-input" min="0" step="1" />
+                            <input id="DetachedRetentionDays" name="DetachedRetentionDays" type="number" is="emby-input" min="0" max="36500" step="1" />
                             <div class="fieldDescription">A bookmark whose video left the library waits as "Not in library" and comes back with the video. 0 (the default) keeps it so for good. A number of days moves one gone that long into the archive (data/bookmarks/archive), where it still finds its video again; nothing is ever deleted on a timer, and a bookmark with a clip file is never archived.</div>
                         </div>
 
@@ -273,13 +273,13 @@
                             </label>
                         </div>
 
-                        <!-- The admins' "All users" scope of My Clips (since 1.2.0). -->
+                        <!-- The admins' "All users" scope of My Clips. -->
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
                                 <input id="AdminsCanManageAllClips" name="AdminsCanManageAllClips" type="checkbox" is="emby-checkbox" />
                                 <span>Admins can see and manage every user's clips</span>
                             </label>
-                            <div class="fieldDescription checkboxFieldDescription">On, admins get an "All users" view on the My Clips page: every user's clips with their owners, names and file paths, which they can preview, download, cancel and delete. Bookmark notes are never shown, but a clip without a name has the start of its note in its file name. Off, admins see only their own clips there; the per-user totals stay.</div>
+                            <div class="fieldDescription checkboxFieldDescription">On, admins get an "All users" view on the My Clips page: every user's clips with their owners, names and file paths, which they can preview, download, cancel and delete. Bookmark notes are never shown, and new clips never put a note in their file name (a few older clip files may still carry the start of one). Off, admins see only their own clips there; the per-user totals stay.</div>
                         </div>
 
                         <!-- The clip folder: keep the default folder, outside every library; to browse clips, a Home Videos
@@ -289,7 +289,7 @@
                             <input id="ClipOutputPath" name="ClipOutputPath" type="text" is="emby-input" />
                             <div class="fieldDescription">Where clips are saved on the server. Leave it empty for data/bookmarks/clips in the server's data folder, outside every library: the right choice unless clips should be browsable in Jellyfin.</div>
                             <div class="fieldDescription">To browse clips in Jellyfin, make a folder of their own on a drive with plenty of free space, add a library of type Home Videos and Photos for exactly that folder, and enter the folder here. Never use a Movies or TV library, or a folder inside any library: Jellyfin takes clips there for the film or episode they come from and shows them as duplicates. Everyone who can open the clip library sees every user's clips; for private clips keep the default folder.</div>
-                            <!-- Since 1.2.1: the typed folder's check (a Movies or TV library), as the admin types. -->
+                            <!-- The typed folder's check (a Movies or TV library), as the admin types. -->
                             <div id="BookmarksClipFolderCheck" class="fieldDescription" aria-live="polite"></div>
                             <!-- The saved clip folder's free space and warnings, from Diagnostics' ClipStorage. -->
                             <div id="BookmarksClipStorage" class="fieldDescription"></div>
@@ -308,7 +308,7 @@
                             </label>
                         </div>
 
-                        <!-- Since 1.3.0 / 2.1.0: <clip>-poster, -fanart (and an episode's -thumb) beside each clip file. -->
+                        <!-- <clip>-poster, -fanart (and an episode's -thumb) beside each clip file. -->
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
                                 <input id="GiveClipsVideoArtwork" name="GiveClipsVideoArtwork" type="checkbox" is="emby-checkbox" />
@@ -317,7 +317,7 @@
                             <div class="fieldDescription checkboxFieldDescription">For a clip folder that is a Home Videos and Photos library: each clip gets the film's poster and backdrop (an episode's, its series' poster) as image files beside it, so the library shows those instead of a frame from the clip.</div>
                         </div>
 
-                        <!-- Since 1.7.0 / 2.5.0: the clip's first frame as <clip>-poster.jpg and <clip>-thumb.jpg. -->
+                        <!-- The clip's first frame as <clip>-poster.jpg and <clip>-thumb.jpg. -->
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
                                 <input id="UseClipFirstFrameAsThumbnail" name="UseClipFirstFrameAsThumbnail" type="checkbox" is="emby-checkbox" />
@@ -520,7 +520,7 @@
                         <div id="BookmarksUsersReport" aria-live="polite"></div>
                     </div>
 
-                    <!-- The list of users deleted on this server, kit-users.json (since Bookmarks 1.2):
+                    <!-- The list of users deleted on this server, kit-users.json:
                          while it can't be read, Remap by name and an import by name are refused, and here an admin
                          can start it empty, after a confirmation in the kit's dialog. Shown only while Diagnostics' Users.Marks
                          says Recoverable. -->
@@ -588,9 +588,24 @@
                     return node;
                 }
 
+                // Gives a node the nodes listed (none: empties it), one child at a time, as the kit's kit.clear does on a
+                // browser without replaceChildren (Chrome before 86, the browser of many smart TVs). The kit isn't always
+                // beside this page, so the page has its own.
+                function setChildren(node, nodes) {
+                    while (node.firstChild) {
+                        node.removeChild(node.firstChild);
+                    }
+
+                    (nodes || []).forEach(function (child) {
+                        node.append(child);
+                    });
+                    return node;
+                }
+
+                // The date and time in the browser's locale; '' for no value (new Date(null) is 1 January 1970).
                 function dateText(value) {
                     var date = new Date(value);
-                    return isNaN(date.getTime()) ? '' : date.toLocaleString();
+                    return value && !isNaN(date.getTime()) ? date.toLocaleString() : '';
                 }
 
                 // A warning banner at the top of the page: the server's sentence, as text.
@@ -672,6 +687,76 @@
                     return Promise.resolve(fallback);
                 }
 
+                // ---------------------------------------------------------------- loading and saving the settings
+
+                // Save works only once the settings have been read into the form. A form that was never filled holds
+                // blanks, and saving it would switch every setting off.
+                var saveButton = form.querySelector('button[type="submit"]');
+                var settingsLoaded = false;
+                var settingsProblem = null;
+
+                function setSettingsLoaded(loaded) {
+                    settingsLoaded = loaded;
+                    setDisabled(saveButton, !loaded);
+                }
+
+                // A request whose failure is marked as the request's (RequestFailure), so that an error the page's own code
+                // throws later in the same chain isn't told as the server's.
+                function RequestFailure(error) {
+                    this.error = error;
+                }
+
+                function request(promise) {
+                    return promise.then(null, function (error) {
+                        throw new RequestFailure(error);
+                    });
+                }
+
+                // Why a step failed, as a sentence: a request's, as the server said it, else its status, else that it could
+                // not be reached; anything else is the page's own problem, with its message (and in the Bookmarks web
+                // client's problem list, when it runs beside this page).
+                function failureText(failure) {
+                    if (!(failure instanceof RequestFailure)) {
+                        var registry = window.__jfkit && window.__jfkit.jfbm;
+                        if (registry && registry.instance && typeof registry.instance.report === 'function') {
+                            registry.instance.report(failure, 'settings page');
+                        }
+
+                        return Promise.resolve('Something went wrong on this page (' + ((failure && failure.message) || String(failure)) + ').');
+                    }
+
+                    var error = failure.error;
+                    return problemText(error, error && error.status ? 'The server returned an error (' + error.status + ').' : 'The server could not be reached.');
+                }
+
+                // Says in the form why the settings could not be loaded (at its top, with "Try again") or saved (above
+                // Save). null takes the line away.
+                function showSettingsProblem(text, retry) {
+                    if (settingsProblem && settingsProblem.parentNode) {
+                        settingsProblem.parentNode.removeChild(settingsProblem);
+                    }
+
+                    settingsProblem = null;
+                    if (text === null) {
+                        return;
+                    }
+
+                    settingsProblem = warningLine(text, null, 'alert');
+                    settingsProblem.id = 'BookmarksSettingsProblem';
+                    if (retry) {
+                        var again = element('button', 'Try again', 'raised emby-button');
+                        again.setAttribute('type', 'button');
+                        again.addEventListener('click', retry);
+                        settingsProblem.appendChild(document.createTextNode(' '));
+                        settingsProblem.appendChild(again);
+                        form.insertBefore(settingsProblem, form.firstChild);
+                    } else {
+                        saveButton.parentNode.insertBefore(settingsProblem, saveButton);
+                    }
+                }
+
+                setSettingsLoaded(false);
+
                 function confirmed(text, title) {
                     return new Promise(function (resolve) {
                         if (window.Dashboard && typeof Dashboard.confirm === 'function') {
@@ -691,35 +776,18 @@
                 function confirmDialog(options) {
                     var registry = window.__jfkit && window.__jfkit.jfbm;
                     var kit = registry && registry.instance;
-                    if (!kit || typeof kit.dialog !== 'function') {
+                    if (!kit || typeof kit.confirm !== 'function') {
                         return confirmed(options.text, options.title);
                     }
 
-                    return new Promise(function (resolve) {
-                        var answered = false;
-                        var cancel = null;
-                        var dialog = kit.dialog({
-                            title: options.title,
-                            modal: true,
-                            scopedKeys: true,
-                            initialFocus: function () {
-                                return cancel;
-                            }
-                        });
-                        var answer = function (value) {
-                            if (!answered) {
-                                answered = true;
-                                resolve(value);
-                            }
-
-                            dialog.close();
-                        };
-                        dialog.onClose(function () {
-                            answer(false);
-                        });
-                        cancel = kit.button('Cancel', { className: 'bookmarksDialogCancel', onClick: function () { answer(false); } });
-                        var confirm = kit.button(options.confirm, { variant: 'primary', className: options.className, onClick: function () { answer(true); } });
-                        kit.append(dialog.body, kit.h('p', { class: 'bookmarksDialogText', text: options.text }), kit.h('div', { class: kit.cls('actions') }, [cancel, confirm]));
+                    // The sentence as message, which every version of the kit shows (one already in memory may be older
+                    // than this page, after an update without reloading the web client).
+                    return kit.confirm({
+                        title: options.title,
+                        message: options.text,
+                        confirmLabel: options.confirm,
+                        confirmClass: options.className,
+                        cancelClass: 'bookmarksDialogCancel'
                     });
                 }
 
@@ -825,14 +893,35 @@
                     renderClipFolderCheck(null);
                 }
 
+                // Only the latest load's answer counts (two pageshow events close together, Back then Forward): an earlier
+                // one that ends later changes nothing.
+                var loadSeq = 0;
+
                 function loadConfig() {
+                    var seq = ++loadSeq;
                     Dashboard.showLoadingMsg();
-                    return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    setSettingsLoaded(false);
+                    showSettingsProblem(null);
+                    return request(ApiClient.getPluginConfiguration(pluginId)).then(function (config) {
+                        if (seq !== loadSeq) {
+                            return;
+                        }
+
                         fillForm(config);
                         renderShortcutCheck(lastShortcutCheck);
+                        setSettingsLoaded(true);
                         Dashboard.hideLoadingMsg();
-                    }, function () {
+                    }).then(null, function (error) {
+                        if (seq !== loadSeq) {
+                            return;
+                        }
+
                         Dashboard.hideLoadingMsg();
+                        return failureText(error).then(function (why) {
+                            if (seq === loadSeq) {
+                                showSettingsProblem('The settings couldn\'t be loaded, so they can\'t be saved yet. ' + why, loadConfig);
+                            }
+                        });
                     });
                 }
 
@@ -850,7 +939,7 @@
                     var node = find('BookmarksShortcutCheck');
                     lastShortcutCheck = check || null;
                     if (!check || check.Error) {
-                        node.replaceChildren();
+                        setChildren(node);
                         return;
                     }
 
@@ -859,7 +948,7 @@
                         var warning = warningLine(check.Warning || 'This key can\'t be used.', 'bookmarksShortcutWarning');
                         warning.setAttribute('data-shortcut', String(check.Name || 'BookmarkNow'));
                         warning.setAttribute('data-valid', check.Valid === false ? 'false' : 'true');
-                        node.replaceChildren(warning);
+                        setChildren(node, [warning]);
                         return;
                     }
 
@@ -868,7 +957,7 @@
                             + (typed !== '' && typed !== check.Combo ? ' Saving writes it as ' + check.Combo + '.' : '');
                     var line = element('p', text, 'bookmarksShortcutFree');
                     line.setAttribute('role', 'status');
-                    node.replaceChildren(line);
+                    setChildren(node, [line]);
                 }
 
                 function checkShortcut(text) {
@@ -900,7 +989,7 @@
                     }, 300);
                 });
 
-                // ------------------------------------------------- the clip folder (since 1.2.1)
+                // ------------------------------------------------- the clip folder
 
                 // The typed folder's check (POST Admin/ClipFolder/Check, 400 ms after the last key): a warning when it lies in a
                 // Movies or TV library, as text; only the latest answer is shown. The saved folder's own warnings are
@@ -912,7 +1001,7 @@
                 function renderClipFolderCheck(check) {
                     var node = find('BookmarksClipFolderCheck');
                     if (!check || check.Error || field('ClipOutputPath').value.trim() === savedClipFolder) {
-                        node.replaceChildren();
+                        setChildren(node);
                         return;
                     }
 
@@ -921,7 +1010,7 @@
                         line.setAttribute('data-code', String(warning.Code));
                         return line;
                     });
-                    node.replaceChildren.apply(node, lines);
+                    setChildren(node, lines);
                 }
 
                 function checkClipFolder(text) {
@@ -951,13 +1040,20 @@
 
                 form.addEventListener('submit', function (e) {
                     e.preventDefault();
+                    if (!settingsLoaded) {
+                        // The form holds no settings yet (they are being read, or could not be): nothing to save.
+                        return false;
+                    }
+
                     if (shortcutTimer) {
                         clearTimeout(shortcutTimer);
                         shortcutTimer = null;
                     }
 
+                    showSettingsProblem(null);
                     Dashboard.showLoadingMsg();
                     var typed = field('BookmarkNowShortcut').value.trim();
+                    var saved = false;
                     checkShortcut(typed).then(function (check) {
                         // A changed shortcut that isn't a key combination isn't saved (nothing is); one that is saves as the
                         // combination the player matches. Without an answer (an older server), the text is saved as typed.
@@ -968,7 +1064,7 @@
                         }
 
                         var shortcut = check && check.Valid !== false && typeof check.Combo === 'string' ? check.Combo : typed;
-                        return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        return request(ApiClient.getPluginConfiguration(pluginId)).then(function (config) {
                             checkboxes.forEach(function (name) { config[name] = field(name).checked; });
                             textFields.concat(selectFields).forEach(function (name) { config[name] = field(name).value.trim(); });
                             config.BookmarkNowShortcut = shortcut;
@@ -978,7 +1074,8 @@
                                     config[name] = value;
                                 }
                             });
-                            return ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                            return request(ApiClient.updatePluginConfiguration(pluginId, config)).then(function (result) {
+                                saved = true;
                                 field('BookmarkNowShortcut').value = shortcut;
                                 savedShortcut = shortcut;
                                 savedClipFolder = field('ClipOutputPath').value.trim();
@@ -989,8 +1086,11 @@
                                 loadDiagnostics();
                             });
                         });
-                    }).then(null, function () {
+                    }).then(null, function (error) {
                         Dashboard.hideLoadingMsg();
+                        return failureText(error).then(function (why) {
+                            showSettingsProblem((saved ? 'The settings were saved. ' : 'Nothing was saved. ') + why);
+                        });
                     });
                     return false;
                 });
@@ -999,12 +1099,12 @@
 
                 // The saved clip folder under its field: the server's free-space line, and its warnings
                 // (LowFreeSpace, FolderUnavailable, FolderDeleted, FolderUnrecognised, FreeSpaceUnknown) in amber, all as text;
-                // since 1.2.0 a warning that names a RootId (a folder away, or there but refused) with the button
+                // a warning that names a RootId (a folder away, or there but refused) with the button
                 // that confirms the folder.
                 function renderClipStorage(storage) {
                     var node = find('BookmarksClipStorage');
                     if (!storage || storage.Error) {
-                        node.replaceChildren();
+                        setChildren(node);
                         return;
                     }
 
@@ -1019,7 +1119,7 @@
                             }));
                         }
                     });
-                    node.replaceChildren.apply(node, parts);
+                    setChildren(node, parts);
                 }
 
                 // "This is the clip folder; its clips are gone": for a folder the sweep left
@@ -1085,6 +1185,11 @@
                     AllMissing: ': every one of its clips is gone at once (a folder emptied, or put back from an old copy?). If they were deleted on purpose, confirm the folder with the button below (they are then marked missing), or their owners can forget them on the My Clips page'
                 };
                 function renderClipSweep(summary, sweep) {
+                    if (failedPart(sweep)) {
+                        summary.appendChild(failedLine('The last look at the clip files', sweep, 'bookmarksClipSweepLine'));
+                        return;
+                    }
+
                     if (!sweep || sweep.Error) {
                         return;
                     }
@@ -1131,7 +1236,7 @@
                 function renderCounts(counts) {
                     var node = find('BookmarksCounts');
                     if (!counts || counts.Error) {
-                        node.replaceChildren(element('p', counts && counts.Error ? 'The counts couldn\'t be read: ' + counts.Error : 'No counts from this server.'));
+                        setChildren(node, [element('p', counts && counts.Error ? 'The counts couldn\'t be read: ' + counts.Error : 'No counts from this server.')]);
                         return;
                     }
 
@@ -1151,7 +1256,7 @@
                             }), [false, true, true, true, true, true, true, true, true, true, true]));
                     }
 
-                    node.replaceChildren.apply(node, parts);
+                    setChildren(node, parts);
                 }
 
                 // Whether the switch-off checklist may show (after a successful import): the
@@ -1175,7 +1280,7 @@
                     var overlap = je && je.Overlap;
                     if (!je || !je.Installed || !overlap || !overlap.Checklist || overlap.Checklist.length === 0) {
                         section.classList.add('hide');
-                        list.replaceChildren();
+                        setChildren(list);
                         useBRow.classList.add('hide');
                         return;
                     }
@@ -1187,14 +1292,14 @@
                             + (gate && gate.Problem ? ' Jellyfin Enhanced\'s data folder couldn\'t be read: ' + gate.Problem
                                 : pending.length ? ' Not imported yet: ' + pending.map(function (p) { return p.UserName || p.JeUserId; }).join(', ') + '.' : '');
                         gateLine.classList.remove('hide');
-                        list.replaceChildren();
+                        setChildren(list);
                         useBRow.classList.add('hide');
                         return;
                     }
 
                     gateLine.classList.add('hide');
                     gateLine.textContent = '';
-                    list.replaceChildren.apply(list, overlap.Checklist.map(function (item) {
+                    setChildren(list, overlap.Checklist.map(function (item) {
                         var row = element('li', null, 'bookmarksJeItem ' + (item.Done ? 'bookmarksJeDone' : 'bookmarksJePending'));
                         row.setAttribute('data-key', String(item.Key));
                         row.setAttribute('data-done', item.Done ? 'true' : 'false');
@@ -1318,7 +1423,7 @@
                             : 'The switch-off checklist shows once the Jellyfin Enhanced bookmarks of every user are imported.', 'fieldDescription bookmarksJeImportNext'));
                     }
 
-                    node.replaceChildren.apply(node, parts);
+                    setChildren(node, parts);
                 }
 
                 // POST /Bookmarks/Admin/Import/JellyfinEnhanced: the dry run, or the import. A dry run that succeeded enables
@@ -1342,7 +1447,7 @@
                         var fallback = response && response.status === 404 ? 'Jellyfin Enhanced has no bookmarks on this server, so there is nothing to import.'
                             : 'The import didn\'t run' + (response && response.status ? ' (' + response.status + ')' : '') + '.';
                         return problemText(response, fallback).then(function (text) {
-                            report.replaceChildren(warningLine(text, 'bookmarksJeImportError', 'alert'));
+                            setChildren(report, [warningLine(text, 'bookmarksJeImportError', 'alert')]);
                         });
                     });
                 }
@@ -1356,17 +1461,17 @@
                     unknownUserIds = orphans.map(function (u) { return u.UserId; });
                     if (!orphans.length) {
                         section.classList.add('hide');
-                        find('BookmarksUnknownUsersList').replaceChildren();
+                        setChildren(find('BookmarksUnknownUsersList'));
                         return;
                     }
 
                     section.classList.remove('hide');
-                    find('BookmarksUnknownUsersList').replaceChildren(table('bookmarksUnknownUsersTable', ['Last seen name', 'User id', 'Records'],
-                        orphans.map(function (u) { return [u.LastKnownName || '(no name known)', u.UserId, u.Records]; }), [false, false, true]));
+                    setChildren(find('BookmarksUnknownUsersList'), [table('bookmarksUnknownUsersTable', ['Last seen name', 'User id', 'Records'],
+                        orphans.map(function (u) { return [u.LastKnownName || '(no name known)', u.UserId, u.Records]; }), [false, false, true])]);
                     find('BookmarksApplyPolicy').textContent = 'Apply the deleted-user policy (' + (users.DeletedUserPolicy || 'KeepAsOrphan') + ') to them';
                 }
 
-                // The list of users deleted on this server, kit-users.json (Bookmarks 1.2): while it can't be read, the Data
+                // The list of users deleted on this server, kit-users.json: while it can't be read, the Data
                 // tab's way out, Start the list empty, with what that means.
                 function renderMarksRecovery(users) {
                     var section = find('BookmarksMarksRecovery');
@@ -1383,9 +1488,14 @@
                     section.classList.remove('hide');
                 }
 
-                // The clip file renames not finished (since 1.2.0), as text: none, or in amber how many wait, the
+                // The clip file renames not finished, as text: none, or in amber how many wait, the
                 // notes that can't be read by their files' names, and what to do; the line to look at before going back to 1.1.
                 function renderClipRenames(summary, renames) {
+                    if (failedPart(renames)) {
+                        summary.appendChild(failedLine('The clip file renames not finished', renames, 'bookmarksClipRenamesLine'));
+                        return;
+                    }
+
                     if (!renames || renames.Error) {
                         return;
                     }
@@ -1404,6 +1514,45 @@
                             : ''), 'bookmarksClipRenamesLine', 'alert'));
                 }
 
+                // A part of Diagnostics the server couldn't describe arrives as { FailedEntry: true, Error }, without its
+                // usual fields: an amber line says which part and why, in place of that part's own lines.
+                function failedPart(part) {
+                    return !!part && part.FailedEntry === true;
+                }
+
+                function failedLine(what, part, className) {
+                    var why = part.Error ? String(part.Error).replace(/\.$/, '') : '';
+                    return warningLine(what + ' couldn\'t be read' + (why ? ': ' + why : '') + '. The server log has the details.',
+                        'bookmarksDiagnosticsFailed' + (className ? ' ' + className : ''));
+                }
+
+                // The server's ffmpeg, which the clips are made with: its version and the encoders Accurate clips and
+                // playlist exports need, and in amber each thing it can't do.
+                function renderFfmpeg(summary, ffmpeg) {
+                    if (failedPart(ffmpeg)) {
+                        summary.appendChild(failedLine('The server\'s ffmpeg', ffmpeg, 'bookmarksFfmpegLine'));
+                        return;
+                    }
+
+                    if (!ffmpeg) {
+                        return;
+                    }
+
+                    if (ffmpeg.Configured !== false) {
+                        var encoders = ffmpeg.Encoders;
+                        var names = encoders ? Object.keys(encoders) : [];
+                        var missing = names.filter(function (name) { return encoders[name] !== true; });
+                        summary.appendChild(element('p', 'ffmpeg: ' + (ffmpeg.Version ? 'version ' + ffmpeg.Version : 'version not known')
+                            + (!encoders ? '; its encoders couldn\'t be listed.'
+                                : missing.length ? '; without the ' + missing.join(' and ') + ' encoder' + (missing.length === 1 ? '' : 's') + '.'
+                                : '; the ' + names.join(' and ') + ' encoders are there.'), 'bookmarksFfmpegLine'));
+                    }
+
+                    (ffmpeg.Problems || []).forEach(function (problem) {
+                        summary.appendChild(warningLine(problem, 'bookmarksFfmpegProblem'));
+                    });
+                }
+
                 function renderDiagnostics(d) {
                     var banners = find('BookmarksBanners');
                     var summary = find('BookmarksDiagnosticsSummary');
@@ -1412,9 +1561,11 @@
                     var store = d.Store || {};
                     var anchors = d.WebAnchors || {};
                     var reports = anchors.Reports || {};
-                    summary.replaceChildren(
+                    setChildren(summary, [
                         element('p', 'Bookmarks ' + d.PluginVersion + ', built for Jellyfin ' + abi.Target + ' (server ' + abi.Server + ', ' + (abi.Active ? 'active' : 'inactive') + ').'),
-                        element('p', 'Bookmark file: ' + (store.File || store.Error || 'unknown') + (store.Status ? ' (schema ' + store.Version + ', ' + store.Status + ')' : '') + '.'));
+                        failedPart(store)
+                            ? failedLine('The bookmark file\'s state', store)
+                            : element('p', 'Bookmark file: ' + (store.File || store.Error || 'unknown') + (store.Status ? ' (schema ' + store.Version + ', ' + store.Status + ')' : '') + '.')]);
 
                     // The bookmark file: the store's own sentence on how it came up. Read-only
                     // (why, and what to do) or recovered from a backup or empty: a warning banner at the top of the page; a
@@ -1446,25 +1597,30 @@
                     // clip files waiting to be deleted.
                     var storage = d.ClipStorage;
                     renderClipStorage(storage);
-                    if (storage && !storage.Error) {
+                    if (failedPart(storage)) {
+                        summary.appendChild(failedLine('The clip folder\'s state', storage));
+                    } else if (storage && !storage.Error) {
                         var waiting = storage.Waiting || {};
                         summary.appendChild(element('p', 'Clip folder: ' + storage.Root + '. Clips waiting or being made: ' + (waiting.Jobs || 0)
                             + (waiting.Jobs ? ' (about ' + sizeText(waiting.EstimatedBytes) + ')' : '') + '. Old clip files waiting to be deleted: '
                             + (storage.PendingFileDeletes || 0) + '.'));
                     }
 
+                    renderFfmpeg(summary, d.Ffmpeg);
                     renderClipSweep(summary, d.ClipSweep);
                     renderClipRenames(summary, d.ClipRenames);
 
                     // Users: the kit's reconciler's banner when stored users don't match this server (at the top,
                     // with the store's), and here the data of users the server doesn't know; the Data tab acts on them.
                     var users = d.Users;
-                    if (users) {
+                    if (failedPart(users)) {
+                        summary.appendChild(failedLine('The users\' state (users this server doesn\'t know, the deleted-user policy)', users));
+                    } else if (users) {
                         if (users.Banner) {
                             warnings.push(banner(users.Banner, 'bookmarksUsersBanner'));
                         }
 
-                        // The list of users deleted on this server (kit-users.json; Bookmarks 1.2): its own banner while it
+                        // The list of users deleted on this server (kit-users.json): its own banner while it
                         // can't be read, or after an admin started it empty, and its file and status here.
                         var marks = users.Marks;
                         if (marks && marks.Message) {
@@ -1485,9 +1641,17 @@
 
                     // Jellyfin Enhanced (the kit's coexistence checks): the overlap banner while JE's
                     // Bookmarks is still on (unless ShowJellyfinEnhancedBanner is off: the server leaves it out), the
-                    // shortcut's check under its field (since 1.1.0; it was a banner here before), the switch-off
+                    // shortcut's check under its field (it was a banner here before), the switch-off
                     // checklist and "Use B for bookmarks", all from the server's JellyfinEnhanced entry, as text.
                     var je = d.JellyfinEnhanced;
+                    if (failedPart(je)) {
+                        summary.appendChild(failedLine('Jellyfin Enhanced\'s state', je));
+                    }
+
+                    if (failedPart(d.JeImport)) {
+                        summary.appendChild(failedLine('The Jellyfin Enhanced import\'s state', d.JeImport));
+                    }
+
                     var overlap = je && je.Overlap;
                     if (overlap && overlap.Banner) {
                         warnings.push(banner(overlap.Banner, 'bookmarksJeBanner'));
@@ -1501,11 +1665,11 @@
                     renderJeImport(d.JeImport, je);
                     renderJellyfinEnhanced(je, d.JeImport);
 
-                    banners.replaceChildren.apply(banners, warnings);
+                    setChildren(banners, warnings);
 
                     var entries = d.ClientHealth || [];
                     if (entries.length === 0) {
-                        list.replaceChildren(element('p', 'None since the server started.'));
+                        setChildren(list, [element('p', 'None since the server started.')]);
                         return;
                     }
 
@@ -1523,7 +1687,7 @@
                             dateText(entry.LastUtc)
                         ];
                     }));
-                    list.replaceChildren(health);
+                    setChildren(list, [health]);
                     if (full) {
                         list.insertBefore(element('p', 'The list is full: it keeps the ' + (anchors.MaxEntries || entries.length) + ' problems reported most recently, and '
                             + overflow + ' older ones made room for newer ones since the server started.', 'fieldDescription'), health);
@@ -1532,10 +1696,10 @@
 
                 function loadDiagnostics() {
                     return ApiClient.getJSON(ApiClient.getUrl('Bookmarks/Admin/Diagnostics')).then(renderDiagnostics, function () {
-                        find('BookmarksBanners').replaceChildren();
-                        find('BookmarksClipStorage').replaceChildren();
-                        find('BookmarksCounts').replaceChildren();
-                        find('BookmarksDiagnosticsSummary').replaceChildren(element('p', 'Diagnostics could not be loaded.'));
+                        setChildren(find('BookmarksBanners'));
+                        setChildren(find('BookmarksClipStorage'));
+                        setChildren(find('BookmarksCounts'));
+                        setChildren(find('BookmarksDiagnosticsSummary'), [element('p', 'Diagnostics could not be loaded.')]);
                     });
                 }
 
@@ -1561,12 +1725,12 @@
                             link.remove();
                             setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
                             Dashboard.hideLoadingMsg();
-                            status.replaceChildren(element('span', 'Exported as ' + name + '. It holds every user\'s bookmark names and notes: keep it safe.', 'bookmarksExportDone'));
+                            setChildren(status, [element('span', 'Exported as ' + name + '. It holds every user\'s bookmark names and notes: keep it safe.', 'bookmarksExportDone')]);
                         });
                     }).then(null, function (response) {
                         Dashboard.hideLoadingMsg();
                         return problemText(response, 'The export didn\'t work' + (response && response.status ? ' (' + response.status + ')' : '') + '.').then(function (text) {
-                            status.replaceChildren(warningLine(text, 'bookmarksExportError', 'alert'));
+                            setChildren(status, [warningLine(text, 'bookmarksExportError', 'alert')]);
                         });
                     });
                 });
@@ -1588,11 +1752,26 @@
                 find('BookmarksImportFile').addEventListener('change', function () {
                     var files = find('BookmarksImportFile').files;
                     importFile = files && files.length ? files[0] : null;
-                    find('BookmarksImportReport').replaceChildren();
+                    setChildren(find('BookmarksImportReport'));
                     resetImport();
                 });
                 find('BookmarksImportMode').addEventListener('change', resetImport);
                 find('BookmarksImportUsers').addEventListener('change', resetImport);
+
+                // Why a stored user isn't matched to one of this server's, in words, by the server's reason code (the
+                // kit's ImportUnknownUser); a code this page doesn't know is shown as it came.
+                var unknownUserReasons = {
+                    NotOnThisServer: 'no user here has this id',
+                    NoKnownName: 'no name is known for this user',
+                    NoUserWithThisName: 'no user here has this name, or more than one has it',
+                    SameNameTwice: 'two of these users have this name',
+                    DeletedOnThisServer: 'this user was deleted on this server',
+                    DeletedOnExportingServer: 'this user was deleted on the server the file comes from'
+                };
+
+                function reasonText(code) {
+                    return Object.prototype.hasOwnProperty.call(unknownUserReasons, code) ? unknownUserReasons[code] : String(code || 'no reason given');
+                }
 
                 function count(n, one, many) {
                     return n + ' ' + (n === 1 ? one : many);
@@ -1612,7 +1791,7 @@
                         + ' (' + (c.SkippedUnknownUser || 0) + ' of users not found here).', 'bookmarksImportSummary')];
                     var users = r.Users || {};
                     var rows = (users.Mapped || []).map(function (u) { return [u.Name || u.Id, 'Found' + (u.Id === u.NewId ? '' : ': ' + u.NewId), u.Records]; })
-                        .concat((users.Unknown || []).map(function (u) { return [u.Name || u.Id, 'Not found: ' + u.Reason, u.Records]; }));
+                        .concat((users.Unknown || []).map(function (u) { return [u.Name || u.Id, 'Not found: ' + reasonText(u.Reason), u.Records]; }));
                     if (rows.length) {
                         parts.push(table('bookmarksImportUsers', ['User in the file', 'On this server', 'Records'], rows, [false, false, true]));
                     }
@@ -1643,7 +1822,7 @@
                         parts.push(warningLine('Clips are being made right now (' + r.ClipsBeingMade + '). Import once they are done, after another dry run.', 'bookmarksImportBlocked'));
                     }
 
-                    node.replaceChildren.apply(node, parts);
+                    setChildren(node, parts);
                 }
 
                 function runDataImport(dryRun) {
@@ -1673,7 +1852,7 @@
                         Dashboard.hideLoadingMsg();
                         importDryRunOf = null;
                         return problemText(response, 'The import didn\'t run' + (response && response.status ? ' (' + response.status + ')' : '') + '.').then(function (text) {
-                            node.replaceChildren(warningLine(text, 'bookmarksImportError', 'alert'));
+                            setChildren(node, [warningLine(text, 'bookmarksImportError', 'alert')]);
                         });
                     });
                 }
@@ -1717,7 +1896,7 @@
                     other: 'there when the data was found missing or unreadable'
                 };
 
-                // The way out of missing or unreadable data (Bookmarks 1.2): what happened is the banner at the top; here, what
+                // The way out of missing or unreadable data: what happened is the banner at the top; here, what
                 // can be done about it.
                 function renderRecovery(answer) {
                     var panel = find('BookmarksRecovery');
@@ -1781,14 +1960,14 @@
                         }), [false, false, true, true, false]));
                     }
 
-                    node.replaceChildren.apply(node, parts);
+                    setChildren(node, parts);
                 }
 
                 var lastSnapshots = null;
 
                 function loadSnapshots() {
                     return ApiClient.getJSON(ApiClient.getUrl('Bookmarks/Admin/Snapshots')).then(renderSnapshots, function () {
-                        find('BookmarksSnapshots').replaceChildren(element('p', 'The snapshots could not be listed.'));
+                        setChildren(find('BookmarksSnapshots'), [element('p', 'The snapshots could not be listed.')]);
                     });
                 }
 
@@ -1802,7 +1981,7 @@
                 function recoveryRefused(node, response, fallback) {
                     Dashboard.hideLoadingMsg();
                     return problemText(response, fallback + (response && response.status ? ' (' + response.status + ')' : '') + '.').then(function (text) {
-                        node.replaceChildren(warningLine(text, 'bookmarksRestoreError', 'alert'));
+                        setChildren(node, [warningLine(text, 'bookmarksRestoreError', 'alert')]);
                     });
                 }
 
@@ -1825,10 +2004,10 @@
                         Dashboard.showLoadingMsg();
                         return postJson('Bookmarks/Admin/Snapshots/Restore', 'name=' + encodeURIComponent(snapshot.Name)).then(function (result) {
                             Dashboard.hideLoadingMsg();
-                            node.replaceChildren(element('p', 'Restored ' + result.RestoredFrom + ' (' + count(result.Bookmarks || 0, 'bookmark', 'bookmarks') + '); the bookmark data can be changed again.'
+                            setChildren(node, [element('p', 'Restored ' + result.RestoredFrom + ' (' + count(result.Bookmarks || 0, 'bookmark', 'bookmarks') + '); the bookmark data can be changed again.'
                                 + keptText(result)
                                 + (result.ClipJobsEnded > 0 ? ' ' + count(result.ClipJobsEnded, 'clip was', 'clips were') + ' being made when the snapshot was taken: '
-                                    + (result.ClipJobsEnded === 1 ? 'it is' : 'they are') + ' marked failed, and can be made again.' : ''), 'bookmarksRestoreDone'));
+                                    + (result.ClipJobsEnded === 1 ? 'it is' : 'they are') + ' marked failed, and can be made again.' : ''), 'bookmarksRestoreDone')]);
                             loadSnapshots();
                             loadDiagnostics();
                         }, function (response) {
@@ -1855,7 +2034,7 @@
                         Dashboard.showLoadingMsg();
                         return postJson('Bookmarks/Admin/Data/StartEmpty').then(function (result) {
                             Dashboard.hideLoadingMsg();
-                            node.replaceChildren(element('p', 'The bookmark data starts empty, and can be changed again.' + keptText(result), 'bookmarksStartedEmpty'));
+                            setChildren(node, [element('p', 'The bookmark data starts empty, and can be changed again.' + keptText(result), 'bookmarksStartedEmpty')]);
                             loadSnapshots();
                             loadDiagnostics();
                         }, function (response) {
@@ -1874,16 +2053,16 @@
                         Dashboard.showLoadingMsg();
                         return postJson('Bookmarks/Admin/Snapshots/Restore', 'name=' + encodeURIComponent(snapshot.Name)).then(function (result) {
                             Dashboard.hideLoadingMsg();
-                            node.replaceChildren(element('p', 'Restored ' + result.RestoredFrom + ' (' + count(result.Bookmarks || 0, 'bookmark', 'bookmarks') + ').'
+                            setChildren(node, [element('p', 'Restored ' + result.RestoredFrom + ' (' + count(result.Bookmarks || 0, 'bookmark', 'bookmarks') + ').'
                                 + (result.SafetySnapshot ? ' The data from just before was kept as ' + result.SafetySnapshot + '.' : '')
                                 + (result.ClipJobsEnded > 0 ? ' ' + count(result.ClipJobsEnded, 'clip was', 'clips were') + ' being made when the snapshot was taken: '
-                                    + (result.ClipJobsEnded === 1 ? 'it is' : 'they are') + ' marked failed, and can be made again.' : ''), 'bookmarksRestoreDone'));
+                                    + (result.ClipJobsEnded === 1 ? 'it is' : 'they are') + ' marked failed, and can be made again.' : ''), 'bookmarksRestoreDone')]);
                             loadSnapshots();
                             loadDiagnostics();
                         }, function (response) {
                             Dashboard.hideLoadingMsg();
                             return problemText(response, 'The snapshot wasn\'t restored' + (response && response.status ? ' (' + response.status + ')' : '') + '.').then(function (text) {
-                                node.replaceChildren(warningLine(text, 'bookmarksRestoreError', 'alert'));
+                                setChildren(node, [warningLine(text, 'bookmarksRestoreError', 'alert')]);
                             });
                         });
                     });
@@ -1892,10 +2071,10 @@
                 find('BookmarksRunMaintenance').addEventListener('click', function () {
                     var status = find('BookmarksMaintenanceStatus');
                     postJson('Bookmarks/Admin/Maintenance/Run').then(function () {
-                        status.replaceChildren(element('span', 'The daily maintenance runs now (Dashboard, Scheduled Tasks: Bookmarks: Maintenance); the Diagnostics tab shows its last run.', 'bookmarksMaintenanceQueued'));
+                        setChildren(status, [element('span', 'The daily maintenance runs now (Dashboard, Scheduled Tasks: Bookmarks: Maintenance); the Diagnostics tab shows its last run.', 'bookmarksMaintenanceQueued')]);
                     }, function (response) {
                         return problemText(response, 'The maintenance didn\'t start' + (response && response.status ? ' (' + response.status + ')' : '') + '.').then(function (text) {
-                            status.replaceChildren(warningLine(text, 'bookmarksMaintenanceError', 'alert'));
+                            setChildren(status, [warningLine(text, 'bookmarksMaintenanceError', 'alert')]);
                         });
                     });
                 });
@@ -1909,17 +2088,24 @@
                         parts.push(table('bookmarksUsersReportTable', ['Last seen name', 'User id', 'Records', 'Outcome'], rows, [false, false, true, false]));
                     }
 
-                    node.replaceChildren.apply(node, parts);
+                    setChildren(node, parts);
                 }
+
+                // The remap that writes sends the dry run's PlanToken as ifPlan, so it writes only what the admin saw: when the
+                // users changed meanwhile it answers 409 and nothing is written (run the dry run again).
+                var remapPlan = null;
 
                 function runRemap(dryRun) {
                     setDisabled(find('BookmarksRemapApply'), true);
                     Dashboard.showLoadingMsg();
-                    return postJson('Bookmarks/Admin/Users/Remap', 'by=Name&dryRun=' + (dryRun ? 'true' : 'false')).then(function (r) {
+                    var query = 'by=Name&dryRun=' + (dryRun ? 'true' : 'false') + (!dryRun && remapPlan ? '&ifPlan=' + encodeURIComponent(remapPlan) : '');
+                    remapPlan = null;
+                    return postJson('Bookmarks/Admin/Users/Remap', query).then(function (r) {
                         Dashboard.hideLoadingMsg();
+                        remapPlan = dryRun && r && typeof r.PlanToken === 'string' ? r.PlanToken : null;
                         var mapped = r.Mapped || [];
                         var rows = mapped.map(function (m) { return [m.Name, m.OldId, m.Records, (dryRun ? 'Would go to ' : 'Given to ') + m.Name + ' (' + m.NewId + ')']; })
-                            .concat((r.Unmatched || []).map(function (u) { return [u.Name || '(no name known)', u.OldId, u.Records, 'Left alone: ' + u.Reason]; }));
+                            .concat((r.Unmatched || []).map(function (u) { return [u.Name || '(no name known)', u.OldId, u.Records, 'Left alone: ' + reasonText(u.Reason)]; }));
                         renderUsersReport((dryRun ? 'Dry run, nothing was changed: ' + count(mapped.length, 'user', 'users') + ' would be remapped by name.'
                             : 'Remapped ' + count(mapped.length, 'user', 'users') + ' by name, ' + count(r.MovedRecords || 0, 'record', 'records') + ' moved.'), rows, 'bookmarksRemapSummary');
                         setDisabled(find('BookmarksRemapApply'), !dryRun || mapped.length === 0);
@@ -1929,7 +2115,7 @@
                     }, function (response) {
                         Dashboard.hideLoadingMsg();
                         return problemText(response, 'Remap by name didn\'t run' + (response && response.status ? ' (' + response.status + ')' : '') + '.').then(function (text) {
-                            find('BookmarksUsersReport').replaceChildren(warningLine(text, 'bookmarksUsersError', 'alert'));
+                            setChildren(find('BookmarksUsersReport'), [warningLine(text, 'bookmarksUsersError', 'alert')]);
                         });
                     });
                 }
@@ -1953,9 +2139,9 @@
                         return postJson('Bookmarks/Admin/Users/Marks/StartEmpty').then(function (result) {
                             Dashboard.hideLoadingMsg();
                             var moved = (result && result.MovedAside) || [];
-                            node.replaceChildren(element('p', 'The list of deleted users starts empty, and can be changed again.'
+                            setChildren(node, [element('p', 'The list of deleted users starts empty, and can be changed again.'
                                 + (moved.length ? ' What couldn\'t be read is kept as ' + moved.join(' and ') + '.' : '')
-                                + (result && result.MarksKept > 0 ? ' ' + count(result.MarksKept, 'user', 'users') + ' deleted since the server started ' + (result.MarksKept === 1 ? 'is' : 'are') + ' still on it.' : ''), 'bookmarksMarksStartedEmpty'));
+                                + (result && result.MarksKept > 0 ? ' ' + count(result.MarksKept, 'user', 'users') + ' deleted since the server started ' + (result.MarksKept === 1 ? 'is' : 'are') + ' still on it.' : ''), 'bookmarksMarksStartedEmpty')]);
                             loadDiagnostics();
                         }, function (response) {
                             return recoveryRefused(node, response, 'The list wasn\'t started empty');
@@ -1992,7 +2178,7 @@
                         }, function (response) {
                             Dashboard.hideLoadingMsg();
                             return problemText(response, 'The policy wasn\'t applied' + (response && response.status ? ' (' + response.status + ')' : '') + '.').then(function (text) {
-                                find('BookmarksUsersReport').replaceChildren(warningLine(text, 'bookmarksUsersError', 'alert'));
+                                setChildren(find('BookmarksUsersReport'), [warningLine(text, 'bookmarksUsersError', 'alert')]);
                             });
                         });
                     });
@@ -2023,7 +2209,8 @@
                 // device override.
                 find('BookmarksUseB').addEventListener('click', function () {
                     Dashboard.showLoadingMsg();
-                    ApiClient.getJSON(ApiClient.getUrl('Bookmarks/Admin/Diagnostics')).then(function (d) {
+                    var changed = false;
+                    request(ApiClient.getJSON(ApiClient.getUrl('Bookmarks/Admin/Diagnostics'))).then(function (d) {
                         var overlap = d.JellyfinEnhanced && d.JellyfinEnhanced.Overlap;
                         if (!overlap || !overlap.CanUseB || !checklistReady(d.JeImport)) {
                             Dashboard.hideLoadingMsg();
@@ -2031,17 +2218,21 @@
                             return;
                         }
 
-                        return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        return request(ApiClient.getPluginConfiguration(pluginId)).then(function (config) {
                             config.BookmarkNowShortcut = 'B';
-                            return ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                            return request(ApiClient.updatePluginConfiguration(pluginId, config)).then(function (result) {
+                                changed = true;
                                 field('BookmarkNowShortcut').value = 'B';
                                 savedShortcut = 'B';
                                 Dashboard.processPluginConfigurationUpdateResult(result);
                                 loadDiagnostics();
                             });
                         });
-                    }, function () {
+                    }).then(null, function (error) {
                         Dashboard.hideLoadingMsg();
+                        return failureText(error).then(function (why) {
+                            find('BookmarksUseBNote').textContent = (changed ? 'The shortcut is now B. ' : 'The shortcut wasn\'t changed. ') + why;
+                        });
                     });
                 });
             })();

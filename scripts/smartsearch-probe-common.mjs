@@ -143,14 +143,16 @@ export function openSandbox(name, client) {
     return { name, root, work, port, users, call, ok, searchAll, items, libraries, assertNoSavers, scan, restrict, restoreRestricted };
 }
 
-// Prints the result (redacted) and saves it to --out; exits 0 when it passed.
-export function finish(result, out) {
+// Prints the result (redacted), then the closing line when there is one, and saves the result to --out; exits 0 when it
+// passed.
+export function finish(result, out, closingLine = null) {
     const text = redactSecrets(JSON.stringify(result, null, 1));
     if (out) {
         fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
         fs.writeFileSync(out, text);
     }
     console.log(text);
+    if (closingLine) console.log(redactSecrets(closingLine));
     process.exit(result.pass ? 0 : 1);
 }
 

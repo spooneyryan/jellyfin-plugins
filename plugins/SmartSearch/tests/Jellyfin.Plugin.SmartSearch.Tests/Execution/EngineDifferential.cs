@@ -14,9 +14,9 @@ namespace Jellyfin.Plugin.SmartSearch.Tests.Execution;
 
 /// <summary>
 /// The differential test run through the whole engine: for each generated query, a search paged to its end
-/// for an administrator and a restricted user (Fast or Residual, the page hydrator, the cache's token), and the auto-collections'
+/// for an administrator and a restricted user (Fast or Residual, the page hydrator, the cache's token), and the dynamic collections'
 /// evaluation for the restricted user and for no user. By presentation key for a user (grouped rows are one result, as
-/// <c>/Items</c> shows them, a chain's own key included), by version set without one (the auto-collections' whole-set
+/// <c>/Items</c> shows them, a chain's own key included), by version set without one (the dynamic collections' whole-set
 /// collapse), the results must equal the full in-memory evaluation (<see cref="PlanRunner.Truth"/>): no false negative,
 /// no false positive, no key twice; and nothing shown, counted or reported in the count may go beyond what core's
 /// <c>/Items</c> shows and counts for the user and the scope (<see cref="PlanRunner.ItemsEndpoint"/>).

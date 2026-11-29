@@ -17,10 +17,10 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 namespace Jellyfin.Plugin.Bookmarks.Api;
 
 /// <summary>
-/// Bookmarks' admin endpoints: Diagnostics, and since 1.1.0 the actions on records of users and videos that are gone
+/// Bookmarks' admin endpoints: Diagnostics, and the actions on records of users and videos that are gone
 /// (<i>Remap by name</i>, <i>Apply deleted-user policy</i>, <i>Purge</i>), the Jellyfin Enhanced bookmark import, and
 /// the settings page's tools: export and import of the bookmark data, its snapshots and
-/// <i>Restore snapshot</i>, the daily maintenance run now, and the bookmark shortcut's check; since Bookmarks 1.2 the way
+/// <i>Restore snapshot</i>, the daily maintenance run now, and the bookmark shortcut's check; the way
 /// out of missing or unreadable data (<i>Restore snapshot</i> then, and <i>Start empty</i>).
 /// </summary>
 [ApiController]
@@ -69,21 +69,23 @@ public class BookmarksAdminController : ControllerBase
     /// <summary>
     /// <i>Remap by name</i>: each user id Diagnostics lists under <c>Users.OrphanUsers</c> whose last seen
     /// name is one user's name on this server gets that user's id, bookmarks and all, after a snapshot. Users deleted on
-    /// this server are never remapped. A dry run (the default) only reports.
+    /// this server are never remapped. A dry run (the default) only reports, with its <c>PlanToken</c>; a real run given it
+    /// back as <c>ifPlan</c> writes only that plan.
     /// </summary>
     /// <param name="by">How to match: <c>Name</c> (the only way).</param>
     /// <param name="dryRun">Whether to only report; true when left out.</param>
+    /// <param name="ifPlan">The dry run's <c>PlanToken</c> (optional): the remap is refused when it would now do anything else.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <response code="200">The report.</response>
     /// <response code="400">Another way to match.</response>
-    /// <response code="409">The bookmark data is read-only, or the list of users deleted on this server (kit-users.json) can't be read (a dry run too).</response>
+    /// <response code="409">The bookmark data is read-only, or the list of users deleted on this server (kit-users.json) can't be read (a dry run too), or the plan is no longer the one of <c>ifPlan</c> (nothing was written).</response>
     /// <returns>The remap report.</returns>
     [HttpPost("Users/Remap")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<IDictionary<string, object?>>> RemapBookmarksUsers([FromQuery] string? by, [FromQuery] bool? dryRun, CancellationToken cancellationToken)
-        => Ok(await _records.RemapUsersAsync(by, dryRun, cancellationToken).ConfigureAwait(false));
+    public async Task<ActionResult<IDictionary<string, object?>>> RemapBookmarksUsers([FromQuery] string? by, [FromQuery] bool? dryRun, [FromQuery] string? ifPlan, CancellationToken cancellationToken)
+        => Ok(await _records.RemapUsersAsync(by, dryRun, ifPlan, User.GetUserId(), cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// <i>Apply deleted-user policy</i> to unknown user ids from <c>Users.OrphanUsers</c>: Bookmarks'
@@ -105,7 +107,7 @@ public class BookmarksAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<IDictionary<string, object?>>> ApplyBookmarksDeletedUserPolicy([FromBody] BookmarkApplyPolicyRequest request, CancellationToken cancellationToken)
-        => Ok(await _records.ApplyDeletedUserPolicyAsync(request, cancellationToken).ConfigureAwait(false));
+        => Ok(await _records.ApplyDeletedUserPolicyAsync(request, User.GetUserId(), cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// <i>Purge</i>: deletes detached bookmarks (their video left the library and never came back) for
@@ -125,7 +127,7 @@ public class BookmarksAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<IDictionary<string, object?>>> PurgeBookmarksDetached([FromQuery] int? olderThanDays, [FromQuery] bool includeArchive, CancellationToken cancellationToken)
-        => Ok(await _records.PurgeDetachedAsync(olderThanDays, includeArchive, cancellationToken).ConfigureAwait(false));
+        => Ok(await _records.PurgeDetachedAsync(olderThanDays, includeArchive, User.GetUserId(), cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// Imports Jellyfin Enhanced's bookmarks: every user's JE <c>bookmark.json</c>, read-only, each
@@ -184,6 +186,7 @@ public class BookmarksAdminController : ControllerBase
     /// <response code="413">Over 100 MB.</response>
     /// <returns>The import report.</returns>
     [HttpPost("Import")]
+    [RawBody]
     [RequestSizeLimit(ExportEnvelope.MaxImportBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -206,7 +209,7 @@ public class BookmarksAdminController : ControllerBase
     /// <i>Restore snapshot</i>: the bookmark data becomes a snapshot's, after a snapshot of the state it
     /// replaces; the clip folders and the clip files waiting to be deleted it knows now are kept. Then the users are checked
     /// and the verify sweep runs. While the data is missing or unreadable and no snapshot was restored on its own
-    /// (<c>Snapshots</c>' <c>Recoverable</c>), it is the way out instead (Bookmarks 1.2): what couldn't be read is kept as
+    /// (<c>Snapshots</c>' <c>Recoverable</c>), it is the way out instead: what couldn't be read is kept as
     /// <c>bookmarks.json.corrupt-&lt;time&gt;</c>, every snapshot is kept, and the data is writable at once.
     /// </summary>
     /// <param name="name">The snapshot's name from <c>Snapshots</c>.</param>
@@ -227,7 +230,7 @@ public class BookmarksAdminController : ControllerBase
         => Ok(await _tools.RestoreSnapshotAsync(name, User.GetUserId(), cancellationToken).ConfigureAwait(false));
 
     /// <summary>
-    /// Starts the bookmark data empty (Bookmarks 1.2), as only an admin can choose: while it is missing or unreadable and no
+    /// Starts the bookmark data empty, as only an admin can choose: while it is missing or unreadable and no
     /// snapshot could be restored on its own (<c>Snapshots</c>' <c>Recoverable</c>; Capabilities' <c>StoreReadOnlyReason</c>
     /// <c>DataMissing</c> or <c>DataUnreadable</c>). What couldn't be read is kept as
     /// <c>bookmarks.json.corrupt-&lt;time&gt;</c>, every snapshot is kept until one of them is restored, and the data is empty
@@ -246,7 +249,7 @@ public class BookmarksAdminController : ControllerBase
         => Ok(await _tools.StartEmptyAsync(User.GetUserId(), cancellationToken).ConfigureAwait(false));
 
     /// <summary>
-    /// Starts the list of users deleted on this server (<c>kit-users.json</c>) empty (Bookmarks 1.2), as only an admin can
+    /// Starts the list of users deleted on this server (<c>kit-users.json</c>) empty, as only an admin can
     /// choose, while it can't be read (Diagnostics' <c>Users.Marks.Recoverable</c>): until then Remap by name and an import
     /// by name are refused, since a deleted user's bookmarks could go to a new user of the same name. What couldn't be read
     /// is kept as <c>kit-users.json.corrupt-&lt;time&gt;</c>, the marks made since the server started are kept, and the
@@ -275,7 +278,7 @@ public class BookmarksAdminController : ControllerBase
     [HttpPost("Maintenance/Run")]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public ActionResult<IDictionary<string, object?>> RunBookmarksMaintenance() => Accepted(_tools.RunMaintenance());
+    public ActionResult<IDictionary<string, object?>> RunBookmarksMaintenance() => Accepted(_tools.RunMaintenance(User.GetUserId()));
 
     /// <summary>
     /// Checks a bookmark shortcut before it is saved: the combination in the notation the player
@@ -290,7 +293,7 @@ public class BookmarksAdminController : ControllerBase
     public ActionResult<IDictionary<string, object?>> CheckBookmarksShortcut([FromQuery] string? combo) => Ok(_tools.CheckShortcut(combo));
 
     /// <summary>
-    /// Checks a clip folder before it is saved (since Bookmarks 1.2.1): the folder it is (the default one for an empty
+    /// Checks a clip folder before it is saved: the folder it is (the default one for an empty
     /// field), whether it is a folder path, and the warning when it lies in a Movies or TV library, where Jellyfin would show
     /// the clips as duplicates of the films and episodes they come from. The path is in the body, so no request log has it.
     /// </summary>
@@ -303,7 +306,7 @@ public class BookmarksAdminController : ControllerBase
         => Ok(_tools.CheckClipFolder(request?.Path, User.GetUserId()));
 
     /// <summary>
-    /// "This is the clip folder; its clips are gone" (since 1.2.0): confirms that a recorded clip folder the
+    /// "This is the clip folder; its clips are gone": confirms that a recorded clip folder the
     /// daily maintenance's missing-clip sweep left out (Diagnostics' <c>ClipSweep.LastRun.UnavailableFolders</c>, by its
     /// <c>RootId</c>) is the folder its clips were made in, and that those of its clips whose file isn't there are gone: the
     /// folder is made when it isn't there and given its marker file, and those clips are marked missing now, so the retention

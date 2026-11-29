@@ -11,7 +11,7 @@ namespace Jellyfin.Plugin.Kit.Interop;
 /// a restart (what stays until one, or isn't durable, is said in its detail), and "Use B for bookmarks" is offered only
 /// once <c>B</c> is durably free in JE: its <c>BookmarkCurrentTime</c> is off or another key for the server default in
 /// a way its next start keeps, no user's own list sets <c>B</c>, and every user's list could be read. Bookmarks' items
-/// are in the order of its switch-over steps (since Bookmarks 1.1): JE's four toggles (then saving JE's settings), the
+/// are in the order of its switch-over steps: JE's four toggles (then saving JE's settings), the
 /// Custom Tab, the restart for the Plugin Pages link, and last the shortcut, "set to Disabled or another key, not
 /// blank", for the server default and every user. The items say what an admin does on JE's own settings page: its Pages
 /// tab with the four boxes' labels, in the order that page lets them be unticked (Add the Custom Tabs entry for me
@@ -82,8 +82,8 @@ internal static class JeSwitchOff
     /// the left end of the Bookmark Current Time row ("Press a key..."), another combination pressed, Save Settings. Each row
     /// has its key and ⊘ button at its left end and its label at its right end, with the rows close together, so the item
     /// names the key's place: a click on a neighbouring row's key (Reset Playback Speed's <c>R</c> above, Open Episode
-    /// Preview's <c>P</c> below) would silently move that shortcut instead (Bookmarks 1.1.1, after a review of the JE 12.12
-    /// re-check). The grid takes no typed text, so <c>Disabled</c> can't be set there; Delete on a key, and the ⊘ (block)
+    /// Preview's <c>P</c> below) would silently move that shortcut instead (checked against JE 12.12's page).
+    /// The grid takes no typed text, so <c>Disabled</c> can't be set there; Delete on a key, and the ⊘ (block)
     /// button beside it, save a blank key, which JE turns back into <c>B</c> at its next start; Backspace on the clicked key
     /// puts its default (<c>B</c>) back. Any combination but <c>B</c> frees <c>B</c> for good: JE compares whole
     /// combinations.

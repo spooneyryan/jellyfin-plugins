@@ -25,25 +25,42 @@ public sealed class MoveSettingsTests
         Assert.False(c.ShowInTvLayout);
         Assert.Equal(new[] { "Movie", "Episode", "MusicVideo" }, c.AllowedItemKinds);
         Assert.True(c.AllowCrossLibraryMoves);
-        Assert.True(c.AllowCrossVolumeMoves);
-        Assert.Equal(2048, c.FreeSpaceMarginMb);
-        Assert.Equal("SizeAndSha256", c.VerifyCopies);
         Assert.Equal("AllEditableFields", c.MetadataCarryOver);
-        Assert.True(c.RestoreDateAdded);
-        Assert.True(c.PreStageInternalData);
-        Assert.True(c.RewriteCollectionsAndPlaylists);
-        Assert.True(c.CallRelinkHooks);
         Assert.Equal("MatchDestination", c.LooseFileFolderMode);
-        Assert.True(c.RemoveEmptySourceFolders);
-        Assert.Equal(120, c.WaitForScanMinutes);
-        Assert.Equal(24, c.AwaitLibraryHours);
-        Assert.Equal(5, c.SourceDeleteRetries);
-        Assert.Equal(20, c.MaxQueuedJobs);
-        Assert.Equal(90, c.JobHistoryDays);
 
         var s = MoveSettings.From(c);
         Assert.True(s.AllowedKinds.SetEquals([BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.MusicVideo]));
         Assert.Equal(LooseFileFolderMode.MatchDestination, s.LooseFileFolderMode);
+    }
+
+    [Fact]
+    public void ASettingsFile_WithMoveSettingsThisBuildDoesntHave_StillLoads()
+    {
+        // Settings a development build of the move job wrote (and older files that carry them): XmlSerializer, which
+        // Jellyfin reads the file with, skips the unknown elements; the next save drops them.
+        const string Xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <PluginConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+              <MoveEnabled>false</MoveEnabled>
+              <AllowCrossVolumeMoves>false</AllowCrossVolumeMoves>
+              <FreeSpaceMarginMb>100</FreeSpaceMarginMb>
+              <VerifyCopies>Size</VerifyCopies>
+              <RestoreDateAdded>false</RestoreDateAdded>
+              <MaxQueuedJobs>3</MaxQueuedJobs>
+              <JobHistoryDays>9</JobHistoryDays>
+              <ShowInItemMenu>false</ShowInItemMenu>
+              <RequestWaitSeconds>7</RequestWaitSeconds>
+            </PluginConfiguration>
+            """;
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
+        using var text = new System.IO.StringReader(Xml);
+        using var reader = System.Xml.XmlReader.Create(text);
+
+        var configuration = (PluginConfiguration)serializer.Deserialize(reader)!;
+
+        Assert.False(configuration.MoveEnabled);
+        Assert.False(configuration.ShowInItemMenu);
+        Assert.Equal(7, configuration.RequestWaitSeconds);
     }
 
     [Fact]

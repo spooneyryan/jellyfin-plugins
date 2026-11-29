@@ -24,7 +24,7 @@ internal static class Differential
     /// <summary>The Fast path's page size here: small, so that a run has several pages and some come back short.</summary>
     public const int PageSize = 16;
 
-    /// <summary>Runs queries over a fake core, for no user, an administrator and a restricted user (who also plans for the auto-collections).</summary>
+    /// <summary>Runs queries over a fake core, for no user, an administrator and a restricted user (who also plans for the dynamic collections).</summary>
     public static DifferentialReport Run(DifferentialWorld world, QueryGenerator generator, int queries, string label, DifferentialReport? into = null)
     {
         var report = into ?? new DifferentialReport();

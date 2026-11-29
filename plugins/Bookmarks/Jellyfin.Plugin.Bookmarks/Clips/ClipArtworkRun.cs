@@ -20,7 +20,7 @@ internal sealed class ClipArtworkRun
     /// <summary>Gets or sets how many clips couldn't be given their artwork (a Warning each).</summary>
     public int Failed { get; set; }
 
-    /// <summary>Gets or sets how many clips' first frames were taken (since 1.7.0 / 2.5.0).</summary>
+    /// <summary>Gets or sets how many clips' first frames were taken.</summary>
     public int Frames { get; set; }
 
     /// <summary>Gets or sets how many clips' first frames couldn't be taken (a Warning each; their video's images are

@@ -254,13 +254,35 @@ public sealed class IndexHtmlInjectionStartupFilterTests
     public async Task WithoutBodyEnd_TheDocumentIsServedUnchanged()
     {
         const string Html = "<html><head></head><p>no body end</p></html>";
-        await using var host = await new WebHostHarness().WithIndexHtml(Html).WithStartupFilter(WebKit.Filter(WebKit.Options())).StartAsync();
+        var logger = new ListLogger();
+        await using var host = await new WebHostHarness().WithIndexHtml(Html).WithStartupFilter(WebKit.Filter(WebKit.Options(), logger)).StartAsync();
 
         using var response = await host.SendAsync(HttpMethod.Get, "/web/index.html");
+        await host.GetStringAsync("/web/index.html");
 
         Assert.Equal(Html, await response.Content.ReadAsStringAsync(Ct));
         Assert.Null(response.Headers.ETag);
         Assert.True(response.Headers.CacheControl?.NoCache);
+        var warning = Assert.Single(logger.At(LogLevel.Warning));
+        Assert.Equal("index.html has no </body> tag, so it was served without the Kit Test script tag (logged once per process)", warning.Message);
+    }
+
+    [Fact]
+    public async Task AtStartUp_ThePluginAndTheInjectionSayTheyRun_AndTheFirstInsertIsLogged()
+    {
+        var logger = new ListLogger();
+        await using var host = await new WebHostHarness().WithStartupFilter(WebKit.Filter(WebKit.Options(), logger)).StartAsync();
+
+        var atStart = logger.At(LogLevel.Information).Select(e => e.Message).ToList();
+        await host.GetStringAsync("/web/index.html");
+        await host.GetStringAsync("/web/");
+
+        Assert.Equal(2, atStart.Count);
+        Assert.StartsWith("Kit Test " + IndexHtmlMarkers.Version(typeof(WebKit).Assembly) + " is running on Jellyfin ", atStart[0], StringComparison.Ordinal);
+        Assert.EndsWith("; pages: none; maintenance steps: none; Diagnostics entries: none", atStart[0], StringComparison.Ordinal);
+        Assert.Equal("The Kit Test web UI is added to jellyfin-web's index.html when it is served", atStart[1]);
+        Assert.Single(logger.At(LogLevel.Information), e => e.Message == "Added the Kit Test script tag to index.html (head fragment: None)");
+        Assert.Equal(3, logger.At(LogLevel.Information).Count());
     }
 
     [Fact]
@@ -472,8 +494,9 @@ public sealed class IndexHtmlInjectionStartupFilterTests
     {
         // Another plugin inside ours answers the index path itself.
         var body = Utf8.GetBytes("<html><body>not ours</body></html>");
+        var logger = new ListLogger();
         await using var host = await new WebHostHarness()
-            .WithStartupFilter(WebKit.Filter(WebKit.Options()))
+            .WithStartupFilter(WebKit.Filter(WebKit.Options(), logger))
             .WithStartupFilter(_ => new MiddlewareStartupFilter(async (context, next) =>
             {
                 context.Response.ContentType = contentType;
@@ -492,6 +515,16 @@ public sealed class IndexHtmlInjectionStartupFilterTests
         Assert.Equal(body, await response.Content.ReadAsByteArrayAsync(Ct));
         Assert.Equal("\"inner\"", response.Headers.ETag?.Tag);
         Assert.Null(response.Headers.CacheControl);
+        if (contentEncoding is null)
+        {
+            Assert.Empty(logger.At(LogLevel.Warning));
+            Assert.Contains(logger.At(LogLevel.Debug), e => e.Message == "index.html was served unchanged: status 200, content type " + contentType);
+        }
+        else
+        {
+            var warning = Assert.Single(logger.At(LogLevel.Warning));
+            Assert.Equal("index.html came back compressed (br) although the request asked for no compression, so it was served without the Kit Test web UI (logged once per process)", warning.Message);
+        }
     }
 
     [Fact]

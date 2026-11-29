@@ -25,6 +25,7 @@ using Jellyfin.Plugin.Kit.Library;
 using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.TestSupport;
 using Jellyfin.Plugin.Kit.TestSupport.Api;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.Kit.TestSupport.Web;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.Kit.Web.Pages;
@@ -57,6 +58,7 @@ public sealed class AdminToolsApiTests : IAsyncLifetime
     private readonly User _admin = User("admin");
     private readonly User _alex = User("alex");
     private Mock<ITaskManager>? _tasks = new();
+    private ListLogger? _log;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -182,6 +184,28 @@ public sealed class AdminToolsApiTests : IAsyncLifetime
             Assert.True(refused.StatusCode == status, $"{path}: {refused.StatusCode} {body}");
             Assert.Equal("application/problem+json", refused.Content.Headers.ContentType?.MediaType);
         }
+    }
+
+    [Fact]
+    public async Task AnExportSentAsAForm_ReachesTheImportAsTheBytesItIs()
+    {
+        // curl -d @export.json sends a form content type; without [RawBody] MVC reads the body as a form and answers its own 400.
+        await using var host = await StartAsync();
+        // Padded past the form reader's 2 KiB key limit, as any real export is.
+        var envelope = Envelope([Bookmark(_alex.Id, "From a form")]) + new string(' ', 4096);
+
+        using var response = await host.SendAsync(HttpMethod.Post, "/Bookmarks/Admin/Import", r =>
+        {
+            r.Headers.Add(JellyfinAuth.CallerHeader, "admin");
+            r.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(envelope));
+            r.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/x-www-form-urlencoded");
+        });
+        var body = await response.Content.ReadAsStringAsync(Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode} {body}");
+        using var report = JsonDocument.Parse(body);
+        Assert.True(report.RootElement.GetProperty("DryRun").GetBoolean());
+        Assert.Equal(1, report.RootElement.GetProperty("Records").GetProperty("Added").GetInt32());
     }
 
     [Fact]
@@ -600,6 +624,7 @@ public sealed class AdminToolsApiTests : IAsyncLifetime
     [Fact]
     public async Task MaintenanceRun_QueuesTheDailyTask_Answering202_And503WithoutTheTaskManager()
     {
+        _log = new ListLogger();
         await using (var host = await StartAsync())
         {
             using var response = await SendAsync(host, HttpMethod.Post, "/Bookmarks/Admin/Maintenance/Run");
@@ -609,10 +634,17 @@ public sealed class AdminToolsApiTests : IAsyncLifetime
             _tasks!.Verify(t => t.QueueScheduledTask<BookmarksMaintenanceTask>(), Times.Once);
         }
 
+        // One line, naming the admin, once the task is queued.
+        Assert.Matches(
+            @"^An admin \([0-9a-f-]{36}\) queued the Bookmarks maintenance task to run now$",
+            Assert.Single(_log.Entries, e => e.Message.Contains("to run now", StringComparison.Ordinal)).Message);
+
+        _log = new ListLogger();
         _tasks = null;
         await using var without = await StartAsync();
         using var unavailable = await SendAsync(without, HttpMethod.Post, "/Bookmarks/Admin/Maintenance/Run");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+        Assert.DoesNotContain(_log.Entries, e => e.Message.Contains("to run now", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -802,6 +834,14 @@ public sealed class AdminToolsApiTests : IAsyncLifetime
             }
         });
 
+    // A logger factory whose every logger writes to the one list.
+    private static ILoggerFactory ListLoggerFactory(ListLogger log)
+    {
+        var factory = new Mock<ILoggerFactory>();
+        factory.Setup(f => f.CreateLogger(It.IsAny<string>())).Returns(log);
+        return factory.Object;
+    }
+
     private Task<WebHostHarness> StartAsync(string? dataPath = null)
     {
         var applicationHost = new Mock<IServerApplicationHost>();
@@ -825,6 +865,7 @@ public sealed class AdminToolsApiTests : IAsyncLifetime
         users.SetupUsers(() => _server.ToList());
         users.Setup(m => m.GetUserById(It.IsAny<Guid>())).Returns((Guid id) => _server.Find(u => u.Id == id));
         var tasks = _tasks;
+        var log = _log;
 
         return new WebHostHarness()
             .WithServices(services =>
@@ -838,7 +879,7 @@ public sealed class AdminToolsApiTests : IAsyncLifetime
 
                 services.AddSingleton(applicationHost.Object);
                 services.AddSingleton(paths.Object);
-                services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+                services.AddSingleton(log is null ? NullLoggerFactory.Instance : ListLoggerFactory(log));
                 services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
                 services.AddSingleton(users.Object);
                 services.AddSingleton(Mock.Of<ILibraryManager>());

@@ -8,6 +8,6 @@ internal enum MoveMethod
     /// <summary>An atomic rename on one volume.</summary>
     Rename,
 
-    /// <summary>A staged copy, verify, rename and delete across volumes (a blocker in v1).</summary>
+    /// <summary>A staged copy, verify, rename and delete across volumes (always a blocker: Move only renames on one volume).</summary>
     CopyVerifyDelete
 }

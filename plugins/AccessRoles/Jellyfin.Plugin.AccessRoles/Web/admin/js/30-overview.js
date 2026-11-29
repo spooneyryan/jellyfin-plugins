@@ -119,15 +119,15 @@ function arChips(d, users, settings) {
     if (!sync) {
         chips.push(arChip('sync', 'info', 'Library sync: not reported'));
     } else if (sync.State !== 'Active') {
-        chips.push(arChip('sync', 'warning', 'Library sync paused (' + sync.PausedBecause + ')' + (sync.LastRun ? '; last sync ' + arDate(sync.LastRun.Utc) : '')));
+        chips.push(arChip('sync', 'warning', 'Library sync paused (' + sync.PausedBecause + ')' + (sync.LastRun ? '; last sync ' + kit.format.dateTime(sync.LastRun.Utc) : '')));
     } else if (sync.LastRun) {
-        chips.push(arChip('sync', sync.LastError ? 'warning' : 'ok', 'Last sync: ' + arDate(sync.LastRun.Utc) + ' (' + sync.LastRun.Trigger + ')' + (sync.LastError ? '; last error ' + sync.LastError : '')));
+        chips.push(arChip('sync', sync.LastError ? 'warning' : 'ok', 'Last sync: ' + kit.format.dateTime(sync.LastRun.Utc) + ' (' + sync.LastRun.Trigger + ')' + (sync.LastError ? '; last error ' + sync.LastError : '')));
     } else {
         chips.push(arChip('sync', 'info', 'Last sync: not run yet'));
     }
 
     const drift = (sync && sync.DriftCount) || 0;
-    chips.push(arChip('drift', drift ? 'warning' : 'ok', 'Drift: ' + arCount(drift, 'user') + (drift ? ' changed outside Access Roles (Users tab)' : '')));
+    chips.push(arChip('drift', drift ? 'warning' : 'ok', 'Drift: ' + kit.format.count(drift, 'user') + (drift ? ' changed outside Access Roles (Users tab)' : '')));
 
     const none = users.filter(function (u) {
         return u.NoLibraries && !u.IsAdministrator;
@@ -179,9 +179,9 @@ function arDegradedWho(degraded, users) {
     const ids = degraded.Users || [];
     const names = ids.map(function (id) {
         const user = (users || []).filter(function (u) {
-            return arSameId(u.UserId, id);
+            return kit.sameId(u.UserId, id);
         })[0];
-        return user ? user.Name : 'user ' + arId(id);
+        return user ? user.Name : 'user ' + kit.id(id);
     });
     return ['settings locked for '].concat(ids.length ? arNameNodes(names) : ['nobody']);
 }
@@ -221,7 +221,7 @@ function arServerWideItems(enforcement) {
 function arDegradedText(degraded) {
     const who = degraded.EveryNonAdmin
         ? 'every non-admin (nothing listing the managed users could be read; this applies server-wide)'
-        : 'the ' + arCount((degraded.Users || []).length, 'user') + ' it listed as managed' + (degraded.Source ? ' (read from ' + degraded.Source + ')' : '');
+        : 'the ' + kit.format.count((degraded.Users || []).length, 'user') + ' it listed as managed' + (degraded.Source ? ' (read from ' + degraded.Source + ')' : '');
     const restored = degraded.Because === 'RestoredFromSnapshot' || degraded.Because === 'RecoveredFromBackup';
     const start = restored && degraded.FromEarlierStart
         ? 'Access Roles\' data file couldn\'t be read and an older copy took its place (' + degraded.Because + '), so every server-enforced settings section stays locked for '
@@ -234,6 +234,83 @@ function arDegradedText(degraded) {
             : ', until a readable copy of the file is put back (or the plugin version that wrote it is installed) with the server stopped.');
 }
 
+// Whether the data can't be changed now: the store is read-only, or Diagnostics couldn't describe it (the kit's
+// { FailedEntry, Error } entry), in which case nothing says it is writable.
+function arStoreReadOnly(d) {
+    const store = (d && d.Store) || {};
+    return !!(store.ReadOnly || store.FailedEntry);
+}
+
+// What each part of Diagnostics is, for the line that says it couldn't be read.
+const AR_DIAGNOSTICS_PARTS = {
+    Records: 'the record counts',
+    Enforcement: 'the enforcement state',
+    LibrarySync: 'the library sync',
+    ActionManifest: 'the Jellyfin API actions',
+    ServerUsers: 'the server users',
+    Audit: 'the audit log',
+    RuleTable: 'the rule table'
+};
+
+// The parts Diagnostics couldn't read (the kit's { FailedEntry, Error } entry), other than the data file's, which has
+// its own status and banner: { Name: error } (the error may be empty).
+function arFailedParts(d) {
+    const failed = {};
+    Object.keys(d || {}).forEach(function (key) {
+        const part = d[key];
+        if (key !== 'Store' && part && typeof part === 'object' && part.FailedEntry) {
+            failed[key] = part.Error || '';
+        }
+    });
+    return failed;
+}
+
+// Diagnostics without the parts it couldn't read, so that every table and chip takes them as not reported.
+function arReadableParts(d, failed) {
+    const readable = {};
+    Object.keys(d || {}).forEach(function (key) {
+        if (!Object.prototype.hasOwnProperty.call(failed, key)) {
+            readable[key] = d[key];
+        }
+    });
+    return readable;
+}
+
+// "Couldn't be read", with the reason when Diagnostics gave one.
+function arCouldntBeRead(error) {
+    return 'Couldn\'t be read' + (error ? ' (' + error + ')' : '') + '.';
+}
+
+// The banner over the parts Diagnostics couldn't read, or null when it read them all.
+function arFailedPartsBanner(failed) {
+    const keys = Object.keys(failed || {});
+    if (!keys.length) {
+        return null;
+    }
+
+    return arBanner('Access Roles couldn\'t read part of its status: ' + keys.map(function (key) {
+        return (AR_DIAGNOSTICS_PARTS[key] || key) + (failed[key] ? ' (' + failed[key] + ')' : '');
+    }).join(', ') + '. What the page shows of it isn\'t known. Reload the page; if it stays like this, the server log has the details.', 'error');
+}
+
+// The data file's status for the Data and Diagnostics tabs.
+function arStoreStatus(store, readOnlyText) {
+    if (store.FailedEntry) {
+        return 'Couldn\'t be read' + (store.Error ? ' (' + store.Error + ')' : '') + '. Roles and assignments can\'t be changed until it can.';
+    }
+
+    return store.Status + (store.ReadOnly ? readOnlyText : '');
+}
+
+// The data file's schema, and the one this build writes when they differ; not known when Diagnostics couldn't say.
+function arStoreSchema(store) {
+    if (store.Version === undefined || store.Version === null) {
+        return 'Not known';
+    }
+
+    return store.Version + (store.CurrentVersion && store.Version !== store.CurrentVersion ? ' (this build writes ' + store.CurrentVersion + ')' : '');
+}
+
 // The warnings above the tabs, on every tab: the data file, the sync's pause, enforcement switched off (the page's empty
 // and error states), a degraded snapshot, the rule table and the action manifest.
 function arBanners(d) {
@@ -244,7 +321,9 @@ function arBanners(d) {
         banners.push(arBanner(store.Message));
     }
 
-    if (store.ReadOnly) {
+    if (store.FailedEntry) {
+        banners.push(arBanner('Access Roles couldn\'t read the state of its data' + (store.Error ? ' (' + store.Error + ')' : '') + ', so roles and assignments can\'t be changed until it can. Reload the page; if it stays like this, the server log has the details.', 'error'));
+    } else if (store.ReadOnly) {
         banners.push(arBanner('Access Roles\' data is read-only, so roles and assignments can\'t be changed until it is put right.', 'error'));
     }
 
@@ -277,22 +356,11 @@ function arBanners(d) {
 // The Overview needs the admin's eye: the import is offered (nobody is managed yet) or the library sync is held after a
 // restore. The page opens on it then, whatever tab it remembers.
 function arImportOffered(d) {
-    const store = (d && d.Store) || {};
-    return !!d && !!d.Records && d.Records.Assignments === 0 && !store.ReadOnly;
-}
-
-// Focuses an element when nothing on the page has the focus (or a disabled button, or one a closed dialog took away),
-// as after a refused write whose button stays off.
-function arFocusIfLost(element) {
-    const active = document.activeElement;
-    if (!active || active === document.body || active.disabled || !active.isConnected) {
-        element.focus();
-    }
+    return !!d && !!d.Records && d.Records.Assignments === 0 && !arStoreReadOnly(d);
 }
 
 function arRestoreHeld(d) {
-    const store = (d && d.Store) || {};
-    return !!d && !!d.LibrarySync && d.LibrarySync.PausedBecause === 'StoreRestored' && !store.ReadOnly;
+    return !!d && !!d.LibrarySync && d.LibrarySync.PausedBecause === 'StoreRestored' && !arStoreReadOnly(d);
 }
 
 function arOverview(ctx) {
@@ -342,7 +410,7 @@ function arOverview(ctx) {
     const everyLibrary = arCheckbox('Also manage users who see every library (gives them an "All libraries" role; later edits on the stock page will be overridden)', {
         onChange: function () {
             // Another choice needs its own preview before Apply.
-            arClear(importResult);
+            kit.clear(importResult);
             importDry = null;
             importApply.disabled = true;
         }
@@ -396,7 +464,7 @@ function arOverview(ctx) {
     const releaseResult = arEl('div', { id: 'AccessRolesReleaseResult', 'aria-live': 'polite' });
     const releaseLibraries = arCheckbox('Also restore each user\'s original library access (from before Access Roles managed them)', {
         onChange: function () {
-            arClear(releaseResult);
+            kit.clear(releaseResult);
             releaseDry = null;
             releaseConfirm.disabled = true;
         }
@@ -462,7 +530,7 @@ function arOverview(ctx) {
     }
 
     function renderImport(result) {
-        arClear(importResult);
+        kit.clear(importResult);
         importDry = result.DryRun ? result : null;
         const assigned = (result.Assignments || []).length;
         const roles = result.ProposedRoles || [];
@@ -504,7 +572,7 @@ function arOverview(ctx) {
     }
 
     function importFailed(error) {
-        arClear(importResult);
+        kit.clear(importResult);
         importDry = null;
         importResult.appendChild(arBanner(arErrorText(error, 'The import could not be done. The server log has the details.'), 'error'));
         importApply.disabled = true;
@@ -534,23 +602,23 @@ function arOverview(ctx) {
             }, function (error) {
                 // Apply is off until the import is previewed again: the focus goes to Preview (a D-pad has no other way).
                 importFailed(error);
-                arFocusIfLost(importPreview);
+                kit.focus.ifLost(importPreview);
             });
         });
     }
 
     function renderDegraded(result) {
-        arClear(degradedResult);
+        kit.clear(degradedResult);
         degradedDry = result.DryRun ? result : null;
         const names = (result.Users || []).map(function (u) {
-            return u.Name || 'user ' + arId(u.UserId);
+            return u.Name || 'user ' + kit.id(u.UserId);
         });
         degradedResult.appendChild(arEl('p', {
             text: result.Resolved
                 ? 'Degraded mode ended: their settings locks come from their roles alone now. The audit log has the details.'
                 : result.EveryNonAdmin
                     ? 'It locks every non-admin\'s settings.'
-                    : 'It locks the settings of ' + arCount(names.length, 'user') + (names.length ? ':' : '.')
+                    : 'It locks the settings of ' + kit.format.count(names.length, 'user') + (names.length ? ':' : '.')
         }));
         if (!result.Resolved && names.length) {
             degradedResult.appendChild(arList(names));
@@ -560,7 +628,7 @@ function arOverview(ctx) {
     }
 
     function degradedFailed(error) {
-        arClear(degradedResult);
+        kit.clear(degradedResult);
         degradedDry = null;
         degradedConfirm.disabled = true;
         degradedResult.appendChild(arBanner(arErrorText(error, 'Degraded mode could not be ended. The server log has the details.'), 'error'));
@@ -582,15 +650,15 @@ function arOverview(ctx) {
     }
 
     function renderRelease(result) {
-        arClear(releaseResult);
+        kit.clear(releaseResult);
         releaseDry = result.DryRun ? result : null;
         const rows = result.Released || [];
         releaseResult.appendChild(arEl('p', {
             text: !result.DryRun
-                ? 'Released ' + arCount(rows.length, 'user') + '; the audit log has the details.'
+                ? 'Released ' + kit.format.count(rows.length, 'user') + '; the audit log has the details.'
                 : rows.length === 0
                     ? 'There is nothing to release: no user has native preference access the mirror turned off' + (result.RestoreLibraries ? ', nor original library access to restore.' : '.')
-                    : 'Releasing writes ' + arCount(rows.length, 'user') + ':'
+                    : 'Releasing writes ' + kit.format.count(rows.length, 'user') + ':'
         }));
         if (result.StoreReadOnly && rows.length) {
             // A read-only data file releases too, but can't record anyone as Excluded.
@@ -614,7 +682,7 @@ function arOverview(ctx) {
                 const done = !result.DryRun && (row.PreferenceOutcome === 'Failed' || (row.LibrariesOutcome && row.LibrariesOutcome !== 'Written' && row.LibrariesOutcome !== 'Unchanged'))
                     ? ' (not all written: ' + [row.PreferenceOutcome, row.LibrariesOutcome].filter(Boolean).join(', ') + ')'
                     : '';
-                return (row.Name || 'user ' + arId(row.UserId)) + ': ' + parts.join('; ') + done;
+                return (row.Name || 'user ' + kit.id(row.UserId)) + ': ' + parts.join('; ') + done;
             })));
         }
 
@@ -622,7 +690,7 @@ function arOverview(ctx) {
     }
 
     function releaseFailed(error) {
-        arClear(releaseResult);
+        kit.clear(releaseResult);
         releaseDry = null;
         releaseConfirm.disabled = true;
         releaseResult.appendChild(arBanner(arErrorText(error, 'The locks could not be released. The server log has the details.'), 'error'));
@@ -643,7 +711,7 @@ function arOverview(ctx) {
         const after = sent.StoreReadOnly
             ? ' They stay managed: the data file is read-only.'
             : ' They become Excluded, and Access Roles stops writing their policies.';
-        return kit.confirm({ title: 'Release all locks', message: 'Release the locks of ' + arCount((sent.Released || []).length, 'user') + '?' + after, confirmLabel: 'Release them' }).then(function (ok) {
+        return kit.confirm({ title: 'Release all locks', message: 'Release the locks of ' + kit.format.count((sent.Released || []).length, 'user') + '?' + after, confirmLabel: 'Release them' }).then(function (ok) {
             if (!ok) {
                 return null;
             }
@@ -654,7 +722,7 @@ function arOverview(ctx) {
                 return ctx.refresh();
             }, function (error) {
                 releaseFailed(error);
-                arFocusIfLost(releasePreview);
+                kit.focus.ifLost(releasePreview);
             });
         });
     }
@@ -687,13 +755,13 @@ function arOverview(ctx) {
                 });
             }, function (error) {
                 degradedFailed(error);
-                arFocusIfLost(degradedPreview);
+                kit.focus.ifLost(degradedPreview);
             });
         });
     }
 
     function renderHoldPreview(result) {
-        arClear(holdResult);
+        kit.clear(holdResult);
         holdDry = result;
         // Only the rows the run writes: a Drift row under ReportOnly has no Target and is reported, not written.
         const rows = (result.Users || []).filter(arSyncWrites);
@@ -712,7 +780,7 @@ function arOverview(ctx) {
     }
 
     function holdFailed(error) {
-        arClear(holdResult);
+        kit.clear(holdResult);
         holdDry = null;
         holdResult.appendChild(arBanner(arErrorText(error, 'The library sync could not be run. The server log has the details.'), 'error'));
     }
@@ -742,20 +810,20 @@ function arOverview(ctx) {
 
             holdConfirm.disabled = true;
             return arAdmin.sync(query).then(function () {
-                arClear(holdResult);
+                kit.clear(holdResult);
                 holdDry = null;
                 return ctx.refresh();
             }, function (error) {
                 // The preview is gone (a 409 Changed: the run would write otherwise than it showed): Confirm stays off
                 // until the sync is previewed again, and the focus goes to Preview.
                 holdFailed(error);
-                arFocusIfLost(holdPreview);
+                kit.focus.ifLost(holdPreview);
             });
         });
     }
 
     function renderOff(result) {
-        arClear(offResult);
+        kit.clear(offResult);
         const users = (result && result.Users) || [];
         const rows = users.filter(arSyncWrites);
         const others = users.filter(function (row) {
@@ -764,7 +832,7 @@ function arOverview(ctx) {
         offResult.appendChild(arEl('p', {
             'data-writes': String(rows.length),
             text: rows.length
-                ? 'Its first run writes the library access of ' + arCount(rows.length, 'user') + ':'
+                ? 'Its first run writes the library access of ' + kit.format.count(rows.length, 'user') + ':'
                 : 'Its first run writes nobody\'s library access' + (others.length ? '.' : ', and leaves nobody out.')
         }));
         if (rows.length) {
@@ -782,27 +850,27 @@ function arOverview(ctx) {
     }
 
     function previewOff() {
-        arClear(offResult);
+        kit.clear(offResult);
         return arAdmin.sync({ dryRun: true }).then(renderOff, function (error) {
-            arClear(offResult);
+            kit.clear(offResult);
             offResult.appendChild(arBanner(arErrorText(error, 'The library sync could not be previewed. The server log has the details.'), 'error'));
         });
     }
 
     function render(d) {
-        arClear(chips);
+        kit.clear(chips);
         arShow(loading, false);
         const enforcement = d.Enforcement || {};
         arChips(d, ctx.users, ctx.settings).forEach(function (chip) {
             chips.appendChild(chip);
         });
-        arClear(wideList);
+        kit.clear(wideList);
         arServerWideItems(enforcement).forEach(function (text) {
             wideList.appendChild(arEl('li', { text: text }));
         });
         const totals = (enforcement.Blocked || {}).Totals || {};
         wideNote.textContent = (enforcement.Hardening === false ? 'Not applied now: ' + (enforcement.SettingsLocksOffBecause || 'enforcement is off') + '. ' : '')
-            + 'Since the server started they hid ' + arCount(totals.Hidden || 0, 'value') + '.';
+            + 'Since the server started they hid ' + kit.format.count(totals.Hidden || 0, 'value') + '.';
         arShow(wide, true);
 
         const resolvable = !!(enforcement.Degraded && enforcement.Degraded.CanResolve);
@@ -812,7 +880,7 @@ function arOverview(ctx) {
             if (resolvable || !degradedEnded) {
                 degradedEnded = false;
                 arShow(degradedActions, true);
-                arClear(degradedResult);
+                kit.clear(degradedResult);
                 degradedDry = null;
                 degradedConfirm.disabled = true;
             }
@@ -821,7 +889,7 @@ function arOverview(ctx) {
         const held = arRestoreHeld(d);
         if (hold.hasAttribute('hidden') === held) {
             arShow(hold, held);
-            arClear(holdResult);
+            kit.clear(holdResult);
             holdDry = null;
             holdConfirm.disabled = true;
         }
@@ -829,14 +897,14 @@ function arOverview(ctx) {
         const off = !held && !!d.LibrarySync && d.LibrarySync.PausedBecause === 'EnforcementDisabled';
         if (offBox.hasAttribute('hidden') === off) {
             arShow(offBox, off);
-            arClear(offResult);
+            kit.clear(offResult);
         }
 
         const importable = arImportOffered(d);
         if (importBox.hasAttribute('hidden') === importable) {
             arShow(importBox, importable);
             if (importable) {
-                arClear(importResult);
+                kit.clear(importResult);
                 importDry = null;
                 importApply.disabled = true;
             }
@@ -845,7 +913,7 @@ function arOverview(ctx) {
 
     function failed() {
         arShow(loading, true);
-        loading.textContent = 'The status couldn\'t be loaded. The server log has the details.';
+        loading.textContent = 'The status couldn\'t be loaded. Refresh to try again; the server log has the details.';
     }
 
     return { element: element, render: render, failed: failed };

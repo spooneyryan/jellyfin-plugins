@@ -4,7 +4,7 @@
 // runs onSelect after the sheet's own close event. Here, when(ctx) decides synchronously from what is already known:
 //   - the capabilities (an administrator, Move on and supported, ShowInItemMenu on), loaded when the user is known and
 //     again on a viewshow at most once a minute; until they are known the entry is off;
-//   - never the TV layout (by design, for now), never the bulk menu (one item at a time in this version), one item;
+//   - never the TV layout (by design), never the bulk menu (one item at a time), one item;
 //   - the item: a Movie, Episode or MusicVideo that isn't a folder on cards and rows (the kit reads data-type and
 //     data-isfolder); on the details page, where the kit knows no type, a sheet with "Media info";
 //   - the server's eligibility when it is known (GET /Move/Eligibility, batched and kept for 5 minutes): an item it says
@@ -109,7 +109,7 @@ function moveOnViewShow() {
     }
 
     moveLoadCapabilities(false).then(function () {
-        const id = moveDetailsItemId();
+        const id = kit.route.detailsItemId();
         if (!id || !moveMenuOn()) {
             return;
         }

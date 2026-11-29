@@ -1,9 +1,14 @@
-# Build and test on every push and pull request; on a pushed release tag (<plugin>/v<x.y.z>, such as bookmarks/v1.2.2),
-# also package that plugin and publish its zip as the tag's GitHub release. The release procedure is in scripts/README.md.
-# Run by hand (workflow_dispatch), it only packages the chosen plugin as a tag would and checks it against manifest.json,
-# without the tests and without releasing; the zip and its per-file SHA-256s are kept as the run's artifact.
-# Every plugin has two lines: Jellyfin 10.11 (build.yaml, net9.0, 1.x) and Jellyfin 12 (build.12.yaml, net10.0, 2.x,
-# built with -p:JellyfinTarget=12). The tests run for both; a tag's line is the build file that says its version.
+# Build and test on every push to main and every pull request on Windows, and check that the six plugins load in
+# Jellyfin's Docker image. The same build and tests on Linux are being brought up (test-linux, which can't fail the run
+# yet). On a pushed release tag (<plugin>/v<x.y.z>, such as tagcloud/v2.2.1), also package that plugin and publish its
+# zip as the tag's GitHub release; the Windows tests gate a release. The release procedure is in scripts/README.md.
+# Run by hand (workflow_dispatch), it only packages the chosen plugin as a tag would and checks it against manifest.json
+# (the package job), without the tests and without releasing; the zip and its per-file SHA-256s are kept as the run's
+# artifact.
+# Every plugin has two lines: Jellyfin 12.4 (build.12.yaml, net10.0, 2.x, built with -p:JellyfinTarget=12), the one
+# that is released, and Jellyfin 10.11 (build.yaml, net9.0, 1.x), which still builds but is no longer released. The
+# tests run for both; a tag's line is the build file that says its version.
+# The actions are pinned by major version tag; Dependabot (.github/dependabot.yml) proposes their updates.
 name: CI
 
 on:
@@ -19,11 +24,11 @@ on:
         type: choice
         options: [AccessRoles, Bookmarks, LibraryMaintenance, SmartSearch, TagCloud, UserRatings]
       jellyfin_target:
-        description: Jellyfin line to package (10.11 is build.yaml, 12 is build.12.yaml)
+        description: Jellyfin line to package (12 is build.12.yaml, 10.11 is build.yaml)
         required: true
-        default: '10.11'
+        default: '12'
         type: choice
-        options: ['10.11', '12']
+        options: ['12', '10.11']
 
 permissions:
   contents: read
@@ -62,6 +67,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # the release-tag tests read the tags
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v5
         with:
@@ -83,7 +89,23 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ matrix.jellyfin_target }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', 'kit/build/*.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-${{ matrix.jellyfin_target }}-
+
+      # Access Roles' action-manifest test reads only the DLL's metadata, so the built DLL is kept per Jellyfin tag.
+      - name: Cache Jellyfin.Api ${{ matrix.jellyfin_tag }}
+        id: jellyfin-api
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/jellyfin-api
+          key: jellyfin-api-${{ runner.os }}-${{ matrix.jellyfin_tag }}-${{ matrix.framework }}
+
       - name: Build Jellyfin.Api ${{ matrix.jellyfin_tag }} for the Access Roles action-manifest test
+        if: steps.jellyfin-api.outputs.cache-hit != 'true'
         shell: pwsh
         env:
           JELLYFIN_TAG: ${{ matrix.jellyfin_tag }}
@@ -100,6 +122,14 @@ jobs:
           if ($built -ne 0) { throw 'The Jellyfin.Api build failed' }
           $dll = Join-Path $source "Jellyfin.Api/bin/Release/$env:FRAMEWORK/Jellyfin.Api.dll"
           if (-not (Test-Path -LiteralPath $dll)) { throw "No $dll" }
+          $kept = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'jellyfin-api')
+          Copy-Item -LiteralPath $dll -Destination $kept.FullName
+
+      - name: Point the tests at Jellyfin.Api.dll
+        shell: pwsh
+        run: |
+          $dll = Join-Path $env:RUNNER_TEMP 'jellyfin-api/Jellyfin.Api.dll'
+          if (-not (Test-Path -LiteralPath $dll)) { throw "No $dll" }
           "JELLYFIN_API_DLL=$dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Build
@@ -108,23 +138,213 @@ jobs:
       # Windows PowerShell, the shell the scripts target: the tests start powershell.exe, and one started from pwsh
       # inherits pwsh's PSModulePath (the tests and JellyfinSandbox.psm1 also drop 7's module folders themselves).
       # -m:2: at most two test assemblies at once (each still runs its own tests in parallel). With all of them at once on
-      # the runner's 4 cores, tests that wait on real time timed out (2026-11-11); the tests' waits are generous too.
+      # the runner's 4 cores, tests that wait on real time timed out; the tests' waits are generous too.
       - name: Test
         shell: powershell
-        run: dotnet test jellyfin-plugins.slnx -c Release --no-build --nologo -m:2 "-p:JellyfinTarget=$env:JELLYFIN_TARGET"
+        run: |
+          dotnet test jellyfin-plugins.slnx -c Release --no-build --nologo -m:2 "-p:JellyfinTarget=$env:JELLYFIN_TARGET" `
+            --logger "trx;LogFilePrefix=results" --results-directory TestResults --blame-hang-timeout 10m
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet test failed' }
+          # Bookmarks' developer demos are not in a Release build (plugins/Bookmarks/KitDemos.props), so the tests that
+          # exercise the kit through them run once more here, in a Release build that includes them.
+          dotnet test plugins/Bookmarks/tests/Jellyfin.Plugin.Bookmarks.Tests/Jellyfin.Plugin.Bookmarks.Tests.csproj -c Release --nologo `
+            "-p:JellyfinTarget=$env:JELLYFIN_TARGET" -p:IncludeKitDemos=true `
+            --logger "trx;LogFilePrefix=results-demos" --results-directory TestResults --blame-hang-timeout 10m
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet test (Bookmarks with the developer demos) failed' }
 
-      # Line-independent: once, with the 10.11 job.
+      # The kit's and the scripts' Node tests also run inside dotnet test (KitScriptConventionTests,
+      # ScriptsTests.ScriptNodeTests_Pass); this step runs them once more on their own, so that a failure shows Node's
+      # own output. Line-independent: once, with the released line's job.
       - name: Node tests (kit and scripts)
-        if: matrix.jellyfin_target == '10.11'
+        if: matrix.jellyfin_target == '12'
         shell: powershell
         run: |
           $files = @(Get-ChildItem kit/web/tests, scripts/tests -Filter '*.test.mjs' -File | ForEach-Object { $_.FullName })
           node --test --test-timeout=120000 @files
           if ($LASTEXITCODE -ne 0) { throw 'node tests failed' }
 
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-results-windows-${{ matrix.jellyfin_target }}-${{ github.run_attempt }}
+          path: TestResults/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The same build and tests on Linux, being brought up. continue-on-error: no Linux run has been done yet, and some
+  # tests assume Windows (paths with a drive letter, FileShare.None holding a file against deletion, Library
+  # Maintenance's moves), so this job is expected to fail for now and must not mark the run as failed. The flag comes
+  # off once those tests are guarded (Assert.SkipUnless(OperatingSystem.IsWindows(), ...)) or made portable and the job
+  # has had one green run. Its caches are saved by their own steps right after what they hold is ready, because
+  # actions/cache saves only when the whole job succeeds.
+  test-linux:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - jellyfin_target: '10.11'
+            jellyfin_tag: v10.11.5
+            framework: net9.0
+          - jellyfin_target: '12'
+            jellyfin_tag: v12.4
+            framework: net10.0
+    name: test (Linux, Jellyfin ${{ matrix.jellyfin_target }})
+    env:
+      JELLYFIN_TARGET: ${{ matrix.jellyfin_target }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the release-tag tests read the tags
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          # As in the test job: 9.0 for Jellyfin.Api 10.11.5, RELEASE_SDK for the plugins and Jellyfin.Api 12.4.
+          dotnet-version: |
+            9.0.x
+            ${{ env.RELEASE_SDK }}
+
+      - name: Pin the plugins' build to RELEASE_SDK
+        shell: pwsh
+        run: |
+          $file = Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'global.json'
+          Set-Content -LiteralPath $file -Value "{ `"sdk`": { `"version`": `"$env:RELEASE_SDK`", `"rollForward`": `"disable`" } }"
+          dotnet --version
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Restore the NuGet packages' cache
+        id: nuget
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ matrix.jellyfin_target }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', 'kit/build/*.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-${{ matrix.jellyfin_target }}-
+
+      - name: Restore the cached Jellyfin.Api ${{ matrix.jellyfin_tag }}
+        id: jellyfin-api
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/jellyfin-api
+          key: jellyfin-api-${{ runner.os }}-${{ matrix.jellyfin_tag }}-${{ matrix.framework }}
+
+      - name: Build Jellyfin.Api ${{ matrix.jellyfin_tag }} for the Access Roles action-manifest test
+        if: steps.jellyfin-api.outputs.cache-hit != 'true'
+        shell: pwsh
+        env:
+          JELLYFIN_TAG: ${{ matrix.jellyfin_tag }}
+          FRAMEWORK: ${{ matrix.framework }}
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'jellyfin'
+          git clone --quiet --depth 1 --branch $env:JELLYFIN_TAG https://github.com/jellyfin/jellyfin.git $source
+          if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
+          Push-Location $source
+          dotnet build Jellyfin.Api/Jellyfin.Api.csproj -c Release --nologo -v quiet -p:TreatWarningsAsErrors=false
+          $built = $LASTEXITCODE
+          Pop-Location
+          if ($built -ne 0) { throw 'The Jellyfin.Api build failed' }
+          $dll = Join-Path $source "Jellyfin.Api/bin/Release/$env:FRAMEWORK/Jellyfin.Api.dll"
+          if (-not (Test-Path -LiteralPath $dll)) { throw "No $dll" }
+          $kept = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'jellyfin-api')
+          Copy-Item -LiteralPath $dll -Destination $kept.FullName
+
+      - name: Cache Jellyfin.Api ${{ matrix.jellyfin_tag }}
+        if: steps.jellyfin-api.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/jellyfin-api
+          key: ${{ steps.jellyfin-api.outputs.cache-primary-key }}
+
+      - name: Point the tests at Jellyfin.Api.dll
+        shell: pwsh
+        run: |
+          $dll = Join-Path $env:RUNNER_TEMP 'jellyfin-api/Jellyfin.Api.dll'
+          if (-not (Test-Path -LiteralPath $dll)) { throw "No $dll" }
+          "JELLYFIN_API_DLL=$dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build
+        run: dotnet build jellyfin-plugins.slnx -c Release --nologo -p:JellyfinTarget=${{ matrix.jellyfin_target }}
+
+      # After the build, which restored every package the tests need.
+      - name: Cache the NuGet packages
+        if: steps.nuget.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ steps.nuget.outputs.cache-primary-key }}
+
+      - name: Test
+        shell: bash
+        run: |
+          dotnet test jellyfin-plugins.slnx -c Release --no-build --nologo -m:2 "-p:JellyfinTarget=$JELLYFIN_TARGET" \
+            --logger "trx;LogFilePrefix=results" --results-directory TestResults --blame-hang-timeout 10m
+          # Bookmarks' developer demos are not in a Release build (plugins/Bookmarks/KitDemos.props), so the tests that
+          # exercise the kit through them run once more here, in a Release build that includes them.
+          dotnet test plugins/Bookmarks/tests/Jellyfin.Plugin.Bookmarks.Tests/Jellyfin.Plugin.Bookmarks.Tests.csproj -c Release --nologo \
+            "-p:JellyfinTarget=$JELLYFIN_TARGET" -p:IncludeKitDemos=true \
+            --logger "trx;LogFilePrefix=results-demos" --results-directory TestResults --blame-hang-timeout 10m
+
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-results-linux-${{ matrix.jellyfin_target }}-${{ github.run_attempt }}
+          path: TestResults/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The six plugins built for Jellyfin 12, installed in the official jellyfin/jellyfin:12.4 image, each confirmed to
+  # load (scripts/docker-smoke.mjs, which also runs by hand: see scripts/README.md).
+  docker-smoke:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.RELEASE_SDK }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          # Its own key: it restores fewer packages than the test jobs (no test projects).
+          key: nuget-docker-smoke-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', 'kit/build/*.props', '**/*.csproj') }}
+          restore-keys: nuget-docker-smoke-${{ runner.os }}-
+
+      - name: Pull jellyfin/jellyfin:12.4
+        run: docker pull jellyfin/jellyfin:12.4
+
+      - name: Build the plugins, start Jellyfin with them and check that each one loads
+        run: node scripts/docker-smoke.mjs --image jellyfin/jellyfin:12.4
+
+      - name: Keep the server's log
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: docker-smoke-log-${{ github.run_attempt }}
+          path: artifacts/docker-smoke/jellyfin.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A pushed release tag, after the Windows tests. The only job that may write: it creates the GitHub release.
   release:
-    # A tag, after the tests; or by hand, without them (test is skipped then) and without the publishing steps.
-    if: ${{ !failure() && !cancelled() && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !failure() && !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
     needs: test
     runs-on: windows-latest
     timeout-minutes: 30
@@ -134,6 +354,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v5
         with:
@@ -147,22 +368,13 @@ jobs:
           dotnet --version
 
       - name: Package the tag's plugin and check it against manifest.json
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         shell: powershell
         run: ./scripts/Package-Release.ps1 -Tag "$env:GITHUB_REF_NAME" -Verify
 
-      - name: Package the chosen plugin and check it against manifest.json (no release)
-        if: github.event_name == 'workflow_dispatch'
-        shell: powershell
-        env:
-          PLUGIN: ${{ inputs.plugin }}
-          JELLYFIN_TARGET: ${{ inputs.jellyfin_target }}
-        run: ./scripts/Package-Release.ps1 -Plugin "$env:PLUGIN" -JellyfinTarget "$env:JELLYFIN_TARGET" -Verify
-
-      # When the zip isn't manifest.json's (or on a run by hand): keep it and the SHA-256 of each file in it, to compare
-      # with a local build's artifacts\release\<zip>.sha256.
+      # When the zip isn't manifest.json's: keep it and the SHA-256 of each file in it, to compare with a local build's
+      # artifacts\release\<zip>.sha256.
       - name: Keep the built zip and its per-file SHA-256s
-        if: ${{ always() && (failure() || github.event_name == 'workflow_dispatch') }}
+        if: failure()
         uses: actions/upload-artifact@v5
         with:
           name: release-build-${{ github.run_id }}-${{ github.run_attempt }}
@@ -175,7 +387,6 @@ jobs:
           retention-days: 30
 
       - name: Publish the GitHub release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -194,7 +405,6 @@ jobs:
           }
 
       - name: Download the catalog's sourceUrl as Jellyfin does, and check its MD5
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -222,3 +432,47 @@ jobs:
           $assets = gh release view "$env:GITHUB_REF_NAME" --json assets | ConvertFrom-Json
           $url = @($assets.assets | Where-Object { $_.name -eq $release.zip })[0].url
           if ($url -ne $release.sourceUrl) { "::warning::The asset's browser_download_url is $url; manifest.json's sourceUrl $($release.sourceUrl) serves the same file." }
+
+  # Run by hand: package the chosen plugin as a tag would and check it against manifest.json. Nothing is released, so
+  # this job keeps the workflow's read-only token.
+  package:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.RELEASE_SDK }}
+
+      - name: Pin the build to RELEASE_SDK
+        shell: pwsh
+        run: |
+          $file = Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'global.json'
+          Set-Content -LiteralPath $file -Value "{ `"sdk`": { `"version`": `"$env:RELEASE_SDK`", `"rollForward`": `"disable`" } }"
+          dotnet --version
+
+      - name: Package the chosen plugin and check it against manifest.json (no release)
+        shell: powershell
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+          JELLYFIN_TARGET: ${{ inputs.jellyfin_target }}
+        run: ./scripts/Package-Release.ps1 -Plugin "$env:PLUGIN" -JellyfinTarget "$env:JELLYFIN_TARGET" -Verify
+
+      # Kept whether or not the check passed, to compare with a local build's artifacts\release\<zip>.sha256.
+      - name: Keep the built zip and its per-file SHA-256s
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/release/*.zip
+            artifacts/release/*.sha256
+            artifacts/release/*.md5
+            artifacts/release/release.json
+          if-no-files-found: warn
+          retention-days: 30

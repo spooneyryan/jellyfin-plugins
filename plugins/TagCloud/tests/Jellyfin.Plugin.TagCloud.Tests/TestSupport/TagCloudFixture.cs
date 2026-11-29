@@ -5,6 +5,7 @@ using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Kit.Library;
 using Jellyfin.Plugin.Kit.TestSupport.Library;
+using Jellyfin.Plugin.Kit.TestSupport.Time;
 using Jellyfin.Plugin.TagCloud.Configuration;
 using Jellyfin.Plugin.TagCloud.Index;
 using Jellyfin.Plugin.TagCloud.Services;
@@ -90,7 +91,7 @@ internal sealed class TagCloudFixture
             .Returns((User user, BaseItem item) => new UserItemData { Key = item.Id.ToString("N"), Played = Played.Contains((user.Id, item.Id)) });
         UserData.Setup(u => u.GetUserDataDto(It.IsAny<BaseItem>(), It.IsAny<BaseItemDto?>(), It.IsAny<User>(), It.IsAny<DtoOptions>()))
             .Returns((BaseItem item, BaseItemDto? _, User user, DtoOptions _) => new UserItemDataDto { ItemId = item.Id, Key = item.Id.ToString("N"), Played = Played.Contains((user.Id, item.Id)) });
-        Query = new TagCloudQueryService(Index, Access, Library.Object, ConfigurationProvider, Images.Object, UserData.Object);
+        Query = new TagCloudQueryService(Index, Access, Library.Object, ConfigurationProvider, NullLogger.Instance, Images.Object, UserData.Object, Clock);
     }
 
     /// <summary>Gets the library's Person items by name (GetPerson answers from it).</summary>
@@ -99,6 +100,9 @@ internal sealed class TagCloudFixture
     /// <summary>Gets what each user has watched, by user and item id: a movie played, a series fully played (as core's
     /// UserItemDataDto.Played says it for a folder).</summary>
     public HashSet<(Guid User, Guid Item)> Played { get; } = [];
+
+    /// <summary>Gets the clock of <see cref="Query"/>, which decides when a kept list of visible titles is too old.</summary>
+    public ManualTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
 
     /// <summary>Gets the user data manager.</summary>
     public Mock<IUserDataManager> UserData { get; } = new();
@@ -172,5 +176,17 @@ internal sealed class FakeConfiguration : IPluginConfigurationProvider
 {
     public PluginConfiguration Configuration { get; set; } = new();
 
-    public PluginConfiguration GetConfiguration() => Configuration;
+    /// <summary>Gets or sets how many of the next reads fail, as a build that can't read its settings does.</summary>
+    public int Failures { get; set; }
+
+    public PluginConfiguration GetConfiguration()
+    {
+        if (Failures > 0)
+        {
+            Failures--;
+            throw new InvalidOperationException("The settings can't be read.");
+        }
+
+        return Configuration;
+    }
 }

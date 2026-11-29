@@ -1,5 +1,5 @@
 {
-  "name": "User Ratings 1.0.4.0, spoilers, drafts and who may rate: in the default sandbox, in four browser contexts (viewer, a second window of viewer, viewer2, admin): a review marked as a spoiler is out of the page until Show spoiler (window.find doesn't find it; a blur with no text in its place) and out again after Hide spoiler; the form's \"Contains spoilers\" sent and kept by Edit, the own card saying it, viewer2 seeing it hidden; the 409 with two windows: its panel shows the review as it is now (a spoiler there hidden until asked), Reload puts the other window's text in the form and keeps this one's beside it, \"Use my text\" swaps them, Save sends the newer review's time; Overwrite sends the review time of the row its panel shows, with no read of its own, so a save made after the panel was shown is a 409 again with the newer text shown, then Overwrite saves; drafts: saved after a pause under jfur:draft:<user>:<item>, kept across another item and Back, a reload, and TV Back pressed from inside the text area (written at once), put back with Discard, removed at sign-out; selected raters after setting WhoCanRate = SelectedUsers (viewer only) through POST /Plugins/{id}/Configuration: viewer2 sees read-only stars with \"Rating is limited to selected members.\" and no tab stop there, gets 403 from PUT Mine/Rating, still reads viewer's review, deletes an older own row, and rates again once All users is set back, nothing else changed; in the TV layout, taken out of the raters while on the page, a rating's 403 turns the focused slider into the read-only stars, which take the focus (never the page's body), and the page shown again (visibilitychange) reads the item and gives the slider the focus back once viewer2 may rate (on the TV, never the page's body); RequirePlayedToRate: the disabled slider with its note on an unplayed item, a tab stop, nothing sent; ReadOnly (the probe's answer) the disabled slider with its note. The settings are put back to the defaults and every row of the run deleted at the end.",
+  "name": "User Ratings, spoilers, drafts and who may rate: in the default sandbox, in four browser contexts (viewer, a second window of viewer, viewer2, admin): a review marked as a spoiler is out of the page until Show spoiler (window.find doesn't find it; a blur with no text in its place) and out again after Hide spoiler; the form's \"Contains spoilers\" sent and kept by Edit, the own card saying it, viewer2 seeing it hidden; the 409 with two windows: its panel shows the review as it is now (a spoiler there hidden until asked), Reload puts the other window's text in the form and keeps this one's beside it, \"Use my text\" swaps them, Save sends the newer review's time; Overwrite sends the review time of the row its panel shows, with no read of its own, so a save made after the panel was shown is a 409 again with the newer text shown, then Overwrite saves; drafts: saved after a pause under jfur:draft:<user>:<item>, kept across another item and Back, a reload, and TV Back pressed from inside the text area (written at once), put back with Discard, removed at sign-out; selected raters after setting WhoCanRate = SelectedUsers (viewer only) through POST /Plugins/{id}/Configuration: viewer2 sees read-only stars with \"Rating is limited to selected members.\" and no tab stop there, gets 403 from PUT Mine/Rating, still reads viewer's review, deletes an older own row, and rates again once All users is set back, nothing else changed; in the TV layout, taken out of the raters while on the page, a rating's 403 turns the focused slider into the read-only stars, which take the focus (never the page's body), and the page shown again (visibilitychange) reads the item and gives the slider the focus back once viewer2 may rate (on the TV, never the page's body); RequirePlayedToRate: the disabled slider with its note on an unplayed item, a tab stop, nothing sent; ReadOnly (the probe's answer) the disabled slider with its note. The settings are put back to the defaults and every row of the run deleted at the end.",
   "failOnException": false,
   "timeout": 30000,
   "steps": [
@@ -22,14 +22,14 @@
       "reload": true
     },
     {
-      "name": "the layout applied, User Ratings 1.0.4.0 started",
+      "name": "the layout applied, User Ratings started",
       "waitFor": "document.documentElement.classList.contains('layout-desktop') && !!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)",
       "timeout": 40000
     },
     {
-      "name": "the served script is 1.0.4.0",
-      "assert": "window.__jfkit.jfur.version === '1.0.4.0'",
-      "message": "User Ratings 1.0.4.0 is not the script the page loaded"
+      "name": "the served script is this checkout's build for the sandbox's Jellyfin line",
+      "assert": "window.__jfkit.jfur.version === (parseInt(ApiClient.appVersion(), 10) >= 12 ? '2.1.0.0' : '1.1.0.0')",
+      "message": "the page loaded another build of User Ratings And Reviews than this checkout's"
     },
     {
       "name": "Long Test Movie",
@@ -74,7 +74,7 @@
       "reload": true
     },
     {
-      "name": "admin: User Ratings 1.0.4.0 started",
+      "name": "admin: User Ratings started",
       "waitFor": "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)",
       "timeout": 40000
     },
@@ -116,7 +116,7 @@
       "reload": true
     },
     {
-      "name": "other: User Ratings 1.0.4.0 started",
+      "name": "other: User Ratings started",
       "waitFor": "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)",
       "timeout": 40000
     },
@@ -346,7 +346,7 @@
       "reload": true
     },
     {
-      "name": "window-b: User Ratings 1.0.4.0 started",
+      "name": "window-b: User Ratings started",
       "waitFor": "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)",
       "timeout": 40000
     },
@@ -892,22 +892,20 @@
     },
     {
       "name": "sign-out: the header drawn",
-      "waitFor": "(() => { const b = document.querySelector('.skinHeader .mainDrawerButton'); if (!b) return false; const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; })()",
+      "waitFor": "((() => { const drawn = (x) => !!x && x.getBoundingClientRect().width > 0 && x.getBoundingClientRect().height > 0; const drawer = document.querySelector('.skinHeader .mainDrawerButton'); if (drawn(drawer)) return drawer; const menu = document.querySelector('button[aria-label=\"User Menu\"]'); return drawn(menu) ? menu : null; })()) !== null",
       "timeout": 20000
     },
     {
-      "name": "sign-out: open the drawer",
-      "click": ".skinHeader .mainDrawerButton",
-      "js": true
+      "name": "sign-out: open the drawer or the User Menu",
+      "script": "(() => { const drawn = (x) => !!x && x.getBoundingClientRect().width > 0 && x.getBoundingClientRect().height > 0; const drawer = document.querySelector('.skinHeader .mainDrawerButton'); if (drawn(drawer)) return drawer; const menu = document.querySelector('button[aria-label=\"User Menu\"]'); return drawn(menu) ? menu : null; })().click(); return true;"
     },
     {
       "name": "sign-out: Sign out shown",
-      "waitFor": "!!document.querySelector('.mainDrawer .btnLogout')"
+      "waitFor": "((() => { const drawn = (x) => !!x && x.getBoundingClientRect().width > 0 && x.getBoundingClientRect().height > 0; const drawer = document.querySelector('.mainDrawer .btnLogout'); if (drawn(drawer)) return drawer; return Array.from(document.querySelectorAll('[role=menuitem]')).filter(drawn).find(x => /^Sign Out$/i.test(x.textContent.trim())) || null; })()) !== null"
     },
     {
-      "name": "sign-out: sign out from the drawer",
-      "click": ".mainDrawer .btnLogout",
-      "js": true
+      "name": "sign-out: sign out from it",
+      "script": "(() => { const drawn = (x) => !!x && x.getBoundingClientRect().width > 0 && x.getBoundingClientRect().height > 0; const drawer = document.querySelector('.mainDrawer .btnLogout'); if (drawn(drawer)) return drawer; return Array.from(document.querySelectorAll('[role=menuitem]')).filter(drawn).find(x => /^Sign Out$/i.test(x.textContent.trim())) || null; })().click(); return true;"
     },
     {
       "name": "sign-out: on the login page",

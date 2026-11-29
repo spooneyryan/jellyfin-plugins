@@ -605,7 +605,7 @@ public sealed class ServerHardeningTests : IDisposable
         Assert.Equal(3, asked.Names.Count);
         Assert.Equal(_movies.PhysicalFolderIds, asked.TopParents);
 
-        // Without searchTerm the list is Strict's (1.1): untouched; for a user who sees both libraries every name stays.
+        // Without searchTerm the list is Strict's (not applied): untouched; for a user who sees both libraries every name stays.
         var (_, all) = await _h.RunWithResultAsync(Descriptor("PersonsController.GetPersons"), FilterHarness.NonAdmin(_viewer.Id), null, new ObjectResult(Page()));
         Assert.Equal(3, Assert.IsType<QueryResult<BaseItemDto>>(Assert.IsType<ObjectResult>(all).Value).Items.Count);
         var (_, other) = await _h.RunWithResultAsync(Descriptor("PersonsController.GetPersons"), FilterHarness.NonAdmin(_other.Id), new() { ["searchTerm"] = "Actor" }, new ObjectResult(Page()));

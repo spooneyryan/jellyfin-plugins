@@ -122,6 +122,22 @@ public sealed class KitUsersTests
     }
 
     [Fact]
+    public void NamesById_MapsEveryUsersIdToTheirName_AndTakesAnIdListedTwiceOnce()
+    {
+        // A server can list one id twice: a plain ToDictionary would throw on it.
+        var users = Users("admin", "viewer", "viewer again");
+        users[2].Id = users[1].Id;
+        var manager = new Mock<IUserManager>();
+        manager.SetupUsers(users);
+
+        var names = KitUsers.NamesById(manager.Object);
+
+        Assert.Equal(2, names.Count);
+        Assert.Equal(("admin", "viewer"), (names[users[0].Id], names[users[1].Id]));
+        Assert.NotSame(names, KitUsers.NamesById(manager.Object));
+    }
+
+    [Fact]
     public void TheList_IsACopy_WithoutNulls()
     {
         var users = new List<User> { Users("a")[0] };

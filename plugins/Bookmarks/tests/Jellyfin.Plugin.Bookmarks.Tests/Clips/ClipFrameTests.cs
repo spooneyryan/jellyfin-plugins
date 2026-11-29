@@ -16,7 +16,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Bookmarks.Tests.Clips;
 
 /// <summary>
-/// A clip's first frame as its thumbnail (since 1.7.0 / 2.5.0, <c>UseClipFirstFrameAsThumbnail</c>): on real files in
+/// A clip's first frame as its thumbnail (<c>UseClipFirstFrameAsThumbnail</c>): on real files in
 /// temporary clip folders, the frame is written as <c>&lt;clip&gt;-poster.jpg</c> and <c>&lt;clip&gt;-thumb.jpg</c> with the
 /// clip file's time, the film's backdrop stays the fanart, a frame of the file there is never taken again while a file made
 /// again gets a new one, a failure leaves no file of its own and falls back to the film's images, and with the setting off

@@ -4,7 +4,7 @@ using MediaBrowser.Model.Dto;
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
 /// <summary>
-/// What an auto-collection would hold now. The members are worked out in the collection's own scope (its creator's
+/// What a dynamic collection would hold now. The members are worked out in the collection's own scope (its creator's
 /// libraries); the samples show only items the caller may open, the others are counted in <see cref="HiddenFromCaller"/>.
 /// </summary>
 public sealed class SmartSearchAutoCollectionPreviewDto

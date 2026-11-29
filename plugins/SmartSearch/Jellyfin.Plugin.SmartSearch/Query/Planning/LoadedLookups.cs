@@ -49,7 +49,9 @@ internal sealed class LoadedLookups : IScopedLookups
             return [];
         }
 
+        // One past the cap is enough to know the pushdown is declined; the rest is never read.
         var query = Query(user, folders, [BaseItemKind.Episode], includeMissing);
+        query.Limit = MaxEpisodes + 1;
         var ids = _library.GetItemIds(query);
         if (ids.Count > MaxEpisodes)
         {

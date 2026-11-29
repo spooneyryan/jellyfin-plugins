@@ -27,7 +27,7 @@
     },
     {
       "name": "open Bookmarks' settings page",
-      "goto": "/web/index.html#/configurationpage?name=Bookmarks"
+      "goto": "/web/index.html#/configurationpage?name=Bookmarks%20And%20Clips"
     },
     {
       "name": "the page is loaded: the settings, Diagnostics and the shortcut's check",
@@ -122,7 +122,7 @@
     },
     {
       "name": "open the settings page again",
-      "goto": "/web/index.html#/configurationpage?name=Bookmarks"
+      "goto": "/web/index.html#/configurationpage?name=Bookmarks%20And%20Clips"
     },
     {
       "name": "the page is loaded with the saved settings",

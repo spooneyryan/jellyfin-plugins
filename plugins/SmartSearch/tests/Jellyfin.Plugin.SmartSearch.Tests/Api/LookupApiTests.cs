@@ -177,9 +177,13 @@ public sealed class LookupApiTests
     {
         await using var host = await new SearchApiHost().StartAsync();
 
-        var (status, _, text) = await host.SendAsync("GET", path, host.Kid);
+        var (status, problem, text) = await host.SendAsync("GET", path, host.Kid);
 
         Assert.True(status == HttpStatusCode.BadRequest, path + " " + text);
+
+        // Like every sibling: InvalidRequest, with the parameter in errors.
+        Assert.Equal("InvalidRequest", problem.GetProperty("code").GetString());
+        Assert.Equal(1, problem.GetProperty("errors").GetArrayLength());
     }
 
     [Fact]

@@ -11,6 +11,7 @@ using Jellyfin.Plugin.Kit.TestSupport.Api;
 using Jellyfin.Plugin.Kit.TestSupport.Web;
 using Jellyfin.Plugin.Kit.Web;
 using Jellyfin.Plugin.TagCloud.Api;
+using Jellyfin.Plugin.TagCloud.Index;
 using Jellyfin.Plugin.TagCloud.Services;
 using Jellyfin.Plugin.TagCloud.Tests.TestSupport;
 using MediaBrowser.Controller.Library;
@@ -36,7 +37,7 @@ public sealed class TitlesApiTests : IAsyncLifetime
     {
         _fixture.Heat.Width = 1920;
         _fixture.Heat.Height = 1080;
-        await _fixture.Index.BuildAsync(Ct);
+        await _fixture.Index.BuildAsync(IndexBuildReason.Startup, Ct);
         var users = new Mock<IUserManager>();
         users.Setup(u => u.GetUserById(_fixture.Admin.Id)).Returns(_fixture.Admin);
         users.Setup(u => u.GetUserById(_fixture.Kid.Id)).Returns(_fixture.Kid);

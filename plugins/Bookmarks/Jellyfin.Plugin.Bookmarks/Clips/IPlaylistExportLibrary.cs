@@ -7,7 +7,7 @@ using MediaBrowser.Model.Dto;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// What a playlist export asks of Jellyfin's library (since 1.5.0 / 2.3.0), behind an interface so its rules can be tested
+/// What a playlist export asks of Jellyfin's library, behind an interface so its rules can be tested
 /// without a library.
 /// </summary>
 internal interface IPlaylistExportLibrary

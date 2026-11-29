@@ -144,7 +144,7 @@ internal sealed class DirectReplaceWriter
                 throw;
             }
 
-            _logger.LogWarning(ex, "Creating the collection of auto-collection {Id} failed, but the collection was made; the next update fixes its members.", definition.Id);
+            _logger.LogWarning(ex, "Creating the collection of dynamic collection {DefinitionId} failed, but the collection was made; the next update fixes its members", definition.Id);
             box = made;
         }
 

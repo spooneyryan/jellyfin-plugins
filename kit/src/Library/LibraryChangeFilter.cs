@@ -92,8 +92,8 @@ internal sealed class LibraryChangeFilter
     /// <summary>
     /// Gets a value indicating whether a removed item was a folder. <c>LibraryManager.DeleteItem</c> cuts the item's
     /// parent link before it raises <c>ItemRemoved</c>
-    /// (<c>v10.11.5:Emby.Server.Implementations/Library/LibraryManager.cs:451, 466</c>), and a
-    /// <see cref="MusicArtist"/> is a folder only while it has a parent (<c>MusicArtist.cs:30-33</c>: one without is an
+    /// (on 10.11 and 12), and a
+    /// <see cref="MusicArtist"/> is a folder only while it has a parent (<c>MusicArtist.IsFolder</c>: one without is an
     /// artist by name), so every removed music artist would say <c>IsFolder == false</c>. A music artist whose removal
     /// names a parent was a folder of the library (its albums store no artist); an artist by name, which Jellyfin's
     /// artists post-scan task deletes, has none and isn't one.

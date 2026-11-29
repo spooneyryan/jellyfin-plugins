@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using Jellyfin.Plugin.Kit.Storage;
 
 namespace Jellyfin.Plugin.AccessRoles.Storage;
 
@@ -56,11 +57,5 @@ internal static class StoreValues
     /// </summary>
     /// <param name="value">The time as read.</param>
     /// <returns>The UTC time.</returns>
-    public static DateTime Utc(DateTime value)
-        => value.Kind switch
-        {
-            DateTimeKind.Utc => value,
-            DateTimeKind.Local => value.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-        };
+    public static DateTime Utc(DateTime value) => KitTime.ToUtc(value);
 }

@@ -896,7 +896,8 @@ function Assert-BuildIsCompilerOutput {
     <#
     Checks the files a build of another checkout published into this run's folder against the compiler's output in that
     checkout, and returns each one's Name, Sha256 and Bytes: the compiler output's. dotnet
-    publish copies every assembly (and its PDB) the compiler wrote into obj\<Configuration>\<framework> of its project, so a
+    publish copies every assembly (and its PDB) the compiler wrote into obj\<Configuration>\<framework> of its project
+    (obj\j12\<Configuration>\<framework> for a Jellyfin 12 build, as Directory.Build.props sets it), so a
     file of the run's folder (artifacts\builds\<Plugin>-<Configuration>-<time>-<id>, a name anyone can predict) that
     differs from it was written by something else between the build and the checks, and is refused before anything is
     installed. For a release the project is inside the worktree locked for this run, so the baseline is the tag's own
@@ -907,10 +908,13 @@ function Assert-BuildIsCompilerOutput {
         [Parameter(Mandatory = $true)] [string] $ProjectFolder,
         [Parameter(Mandatory = $true)] [string] $Configuration,
         [Parameter(Mandatory = $true)] [string] $Framework,
-        [Parameter(Mandatory = $true)] [string[]] $Files
+        [Parameter(Mandatory = $true)] [string[]] $Files,
+        [ValidateSet('10.11', '12')] [string] $JellyfinTarget = '10.11'
     )
 
-    $compiled = Join-Path (Join-Path (Join-Path $ProjectFolder 'obj') $Configuration) $Framework
+    $intermediate = Join-Path $ProjectFolder 'obj'
+    if ($JellyfinTarget -eq '12') { $intermediate = Join-Path $intermediate 'j12' }
+    $compiled = Join-Path (Join-Path $intermediate $Configuration) $Framework
     foreach ($name in $Files) {
         $source = Join-Path $compiled $name
         $copy = Join-Path $OutputFolder $name
@@ -969,6 +973,55 @@ function Set-SandboxTaskTriggersOff {
     }
 
     return $written
+}
+
+function Set-SandboxPluginLogLevel {
+    <#
+    Has a sandbox log this repository's plugins at Debug: an override "Jellyfin.Plugin.<Folder>": "Debug" for each plugin
+    folder, under Serilog:MinimumLevel:Override in ConfigDir\logging.json, which Jellyfin reads over its own
+    logging.default.json on both lines. The probes that read per-item lines (User Ratings' "Rating <id> moved from item
+    ...") need them, and a developer wants them in a sandbox anyway. A logging.json that is there already keeps all it has,
+    a level it sets for a plugin included; only the overrides it lacks are added, and the file is written only then. A
+    MinimumLevel that is a single level, not a section, is left alone with a warning. Only for sandbox config folders:
+    ConfigDir must be outside C:\ProgramData\Jellyfin. Returns the categories it added.
+    #>
+    param([Parameter(Mandatory = $true)] [string] $ConfigDir, [string[]] $Categories = @(Get-PluginFolders | ForEach-Object { "Jellyfin.Plugin.$_" }))
+    $ConfigDir = Assert-SafePath -Path $ConfigDir -What 'config folder'
+    $file = Join-Path $ConfigDir 'logging.json'
+    $document = $null
+    if (Test-Path -LiteralPath $file) { $document = Read-JsonFile $file }
+    if ($null -eq $document) { $document = [pscustomobject]@{} }
+
+    # The section of that name, made when it is missing; $null when the name holds a value instead of a section.
+    $section = {
+        param($parent, [string] $name)
+        $property = $parent.PSObject.Properties[$name]
+        if (-not $property) {
+            $parent | Add-Member -NotePropertyName $name -NotePropertyValue ([pscustomobject]@{})
+            return $parent.$name
+        }
+
+        if ($property.Value -is [System.Management.Automation.PSCustomObject]) { return $property.Value }
+        return $null
+    }
+
+    $serilog = & $section $document 'Serilog'
+    $minimum = if ($serilog) { & $section $serilog 'MinimumLevel' } else { $null }
+    $overrides = if ($minimum) { & $section $minimum 'Override' } else { $null }
+    if (-not $overrides) {
+        Write-Warning "$file sets Serilog:MinimumLevel (or Serilog) to a value, not a section, so the plugins' Debug overrides can't be added; left as it is."
+        return @()
+    }
+
+    $added = @()
+    foreach ($category in $Categories) {
+        if ($overrides.PSObject.Properties[$category]) { continue }
+        $overrides | Add-Member -NotePropertyName $category -NotePropertyValue 'Debug'
+        $added += $category
+    }
+
+    if ($added.Count -gt 0) { Write-JsonFile -Path $file -Value $document }
+    return $added
 }
 
 function ConvertTo-UtcTime {

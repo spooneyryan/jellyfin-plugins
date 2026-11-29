@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// The clip artwork's hooks (since 1.3.0 / 2.1.0, <see cref="ClipArtwork"/>): the clip worker, the renames and the deletes
+/// The clip artwork's hooks (<see cref="ClipArtwork"/>): the clip worker, the renames and the deletes
 /// call them once their record is written, and none of them ever fails its caller: a failure is a Warning, and the daily
 /// maintenance puts things right.
 /// </summary>
@@ -41,7 +41,9 @@ internal sealed partial class ClipFileOps
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not give the clip of bookmark {BookmarkId} its video's artwork; the daily maintenance tries again", bookmarkId);
+            // The exception's message may name the clip file: its type at Warning, the whole of it at Debug.
+            _logger.LogWarning("Could not give the clip of bookmark {BookmarkId} its video's artwork; the daily maintenance tries again ({Error})", bookmarkId, ex.GetType().Name);
+            _logger.LogDebug(ex, "Could not give the clip of bookmark {BookmarkId} its video's artwork", bookmarkId);
         }
     }
 
@@ -63,12 +65,13 @@ internal sealed partial class ClipFileOps
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not delete the artwork of clip files that are gone; the daily maintenance tries again");
+            _logger.LogWarning("Could not delete the artwork of clip files that are gone; the daily maintenance tries again: {Error}", ClipFiles.DescribeFileError(ex, [.. clipPaths]));
+            _logger.LogDebug(ex, "Could not delete the artwork of clip files that are gone");
         }
     }
 
     /// <summary>
-    /// Finds the artwork files beside a clip file that is there (since 1.6.0 / 2.4.0, for the clip cards on a video's page):
+    /// Finds the artwork files beside a clip file that is there (for the clip cards on a video's page):
     /// for each kind (<see cref="ClipArtworkNames.Kinds"/>) the first of <see cref="ClipArtworkNames.Extensions"/> that is a
     /// plain file (no folder, junction or link), with its last write time. Only for a clip file named as Bookmarks names
     /// clips; nothing is read but the files' attributes and times. Never throws.
@@ -134,7 +137,8 @@ internal sealed partial class ClipFileOps
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not move the artwork of the renamed clip of bookmark {BookmarkId}; the daily maintenance puts it right", bookmarkId);
+            _logger.LogWarning("Could not move the artwork of the renamed clip of bookmark {BookmarkId}; the daily maintenance puts it right: {Error}", bookmarkId, ClipFiles.DescribeFileError(ex, from, to));
+            _logger.LogDebug(ex, "Could not move the artwork of the renamed clip of bookmark {BookmarkId}", bookmarkId);
         }
     }
 }

@@ -93,6 +93,38 @@ public sealed class RecordsAdminApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RemapByName_GivenTheDryRunsPlanToken_WritesOnlyThatPlan_AndAStaleOneIsAConflict()
+    {
+        var oldAlex = User("alex");
+        var newAlex = User("alex");
+        var oldBea = User("bea");
+        var newBea = User("bea");
+        _server.AddRange([_admin, newAlex]);
+        await using var host = await StartAsync();
+        var store = host.Services.GetRequiredService<IBookmarkStore>();
+        await store.AddAsync(Bookmark(oldAlex.Id), Ct, oldAlex);
+        await store.AddAsync(Bookmark(oldBea.Id), Ct, oldBea);
+
+        var dryRun = await PostJsonAsync(host, "/Bookmarks/Admin/Users/Remap?by=Name&dryRun=true");
+        var token = dryRun.GetProperty("PlanToken").GetString();
+        Assert.False(string.IsNullOrEmpty(token));
+
+        // Another user named as an unknown one arrived since the dry run: the plan is another now, and nothing is written.
+        _server.Add(newBea);
+        using (var stale = await SendAsync(host, "/Bookmarks/Admin/Users/Remap?by=Name&dryRun=false&ifPlan=" + Uri.EscapeDataString(token!)))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        }
+
+        Assert.Equal(new[] { oldAlex.Id, oldBea.Id }.Order(), store.GetAll().Select(b => b.UserId).Order());
+
+        var again = await PostJsonAsync(host, "/Bookmarks/Admin/Users/Remap?by=Name&dryRun=true");
+        var applied = await PostJsonAsync(host, "/Bookmarks/Admin/Users/Remap?by=Name&dryRun=false&ifPlan=" + Uri.EscapeDataString(again.GetProperty("PlanToken").GetString()!));
+        Assert.False(applied.GetProperty("DryRun").GetBoolean());
+        Assert.Equal(new[] { newAlex.Id, newBea.Id }.Order(), store.GetAll().Select(b => b.UserId).Order());
+    }
+
+    [Fact]
     public async Task ApplyPolicy_GivesUnknownUsersBookmarksTheDeletedUserPolicy_AndRefusesACurrentUser()
     {
         var gone = User("gone");

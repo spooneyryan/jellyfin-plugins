@@ -312,6 +312,7 @@ public sealed class SqliteBusyTests : IDisposable
     [Fact]
     public async Task ASnapshotInUse_IsTriedAgain_LoggedOnceAtWarningThenAtDebug_AndThe503NamesIt()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that SQLite can't open or copy it is Windows' share mode.");
         var database = _fx.Open();
         SqliteFixture.AddFamilies(database, 3);
         var snapshot = (await database.SnapshotAsync(7, Ct))!;

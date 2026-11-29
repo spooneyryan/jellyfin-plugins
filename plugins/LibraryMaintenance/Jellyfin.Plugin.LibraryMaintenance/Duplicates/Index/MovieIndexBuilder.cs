@@ -183,6 +183,20 @@ internal sealed class MovieIndexBuilder
     }
 
     /// <summary>
+    /// Gets how many of the settings' included libraries the index can't read, counted against
+    /// <see cref="IncludedLibraries"/>: those no longer movie or mixed libraries on the server (deleted, or removed and
+    /// added again with a new id) and those disabled in Jellyfin.
+    /// </summary>
+    /// <param name="configuration">The settings.</param>
+    /// <returns>The count.</returns>
+    public int UnreadIncludedLibraries(PluginConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var read = IncludedLibraries(configuration).Select(l => l.Id).ToHashSet();
+        return (configuration.IncludedLibraryIds ?? []).Where(id => id != Guid.Empty).Distinct().Count(id => !read.Contains(id));
+    }
+
+    /// <summary>
     /// Builds the index's content with the saved settings.
     /// </summary>
     /// <param name="cancellationToken">Stops the build between queries.</param>

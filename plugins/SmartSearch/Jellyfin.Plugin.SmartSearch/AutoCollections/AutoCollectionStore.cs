@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// The auto-collection definitions, <c>data/smartsearch/auto-collections.json</c>, through the kit's JSON store, and the
+/// The dynamic collection definitions, <c>data/smartsearch/auto-collections.json</c>, through the kit's JSON store, and the
 /// kit's owner of the users they name.
 /// </summary>
 /// <remarks>
@@ -46,15 +46,12 @@ internal sealed class AutoCollectionStore : IUserDataOwner, IDisposable
     /// Initializes a new instance of the <see cref="AutoCollectionStore"/> class.
     /// </summary>
     /// <param name="file">The store file.</param>
-    /// <param name="snapshotDirectory">The snapshot folder.</param>
     /// <param name="logger">The store's logger.</param>
     /// <param name="timeProvider">The clock; the system clock by default.</param>
-    public AutoCollectionStore(string file, string snapshotDirectory, ILogger logger, TimeProvider? timeProvider = null)
+    public AutoCollectionStore(string file, ILogger logger, TimeProvider? timeProvider = null)
     {
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         _logger = logger;
-        SnapshotDirectory = snapshotDirectory;
-        Documents = CreateStore(file, logger, timeProvider, snapshotDirectory);
+        Documents = CreateStore(file, logger, timeProvider);
     }
 
     /// <summary>
@@ -62,22 +59,16 @@ internal sealed class AutoCollectionStore : IUserDataOwner, IDisposable
     /// upgrade steps, for the state a failed upgrade leaves).
     /// </summary>
     /// <param name="documents">The kit store.</param>
-    /// <param name="snapshotDirectory">The snapshot folder.</param>
     /// <param name="logger">The store's logger.</param>
-    internal AutoCollectionStore(JsonDocumentStore<AutoCollectionsDocument> documents, string snapshotDirectory, ILogger logger)
+    internal AutoCollectionStore(JsonDocumentStore<AutoCollectionsDocument> documents, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(documents);
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         _logger = logger;
-        SnapshotDirectory = snapshotDirectory;
         Documents = documents;
     }
 
     /// <summary>Gets the kit store.</summary>
     public JsonDocumentStore<AutoCollectionsDocument> Documents { get; }
-
-    /// <summary>Gets the snapshot folder.</summary>
-    public string SnapshotDirectory { get; }
 
     /// <inheritdoc />
     public string Name => Documents.StoreName;
@@ -115,10 +106,11 @@ internal sealed class AutoCollectionStore : IUserDataOwner, IDisposable
     /// <param name="file">The file.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="timeProvider">The clock.</param>
-    /// <param name="snapshotDirectory">The snapshot folder; <c>snapshots</c> next to the file by default.</param>
+    /// <param name="recoveryPage">Whether the kit's messages name a recovery on the settings page: never for the plugin,
+    /// whose page restores a snapshot only while the store can be written; the kit's conformance suite passes true.</param>
     /// <returns>The store.</returns>
-    public static JsonDocumentStore<AutoCollectionsDocument> CreateStore(string file, ILogger logger, TimeProvider? timeProvider = null, string? snapshotDirectory = null)
-        => new(file, AutoCollectionsDocument.CurrentVersion, AutoCollectionsDocument.CreateEmpty, [], logger, JsonStoreFormat.Options, timeProvider, snapshotDirectory);
+    public static JsonDocumentStore<AutoCollectionsDocument> CreateStore(string file, ILogger logger, TimeProvider? timeProvider = null, bool recoveryPage = false)
+        => new(file, AutoCollectionsDocument.CurrentVersion, AutoCollectionsDocument.CreateEmpty, [], logger, JsonStoreFormat.Options, timeProvider, recoveryPage: recoveryPage);
 
     /// <summary>Counts the definitions that name each user, as creator or evaluation user.</summary>
     /// <param name="document">The document.</param>
@@ -272,20 +264,18 @@ internal sealed class AutoCollectionStore : IUserDataOwner, IDisposable
         }
 
         await UpdateAsync(
-            document =>
-            {
-                var known = document.KnownUsers ?? KnownUsers.Empty;
-                var refreshed = known.Refresh(Users(document).Distinct(), currentNames);
-                return ReferenceEquals(refreshed, known) ? document : document with { KnownUsers = refreshed };
-            },
+            document => JsonUserDataOwnerExtensions.RefreshKnownUsers(
+                document,
+                static d => Users(d).Distinct(),
+                static d => d.KnownUsers,
+                static (d, known) => d with { KnownUsers = known },
+                currentNames),
             cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
-        => await Documents.PreOpSnapshotAsync(SnapshotDirectory, operation, cancellationToken).ConfigureAwait(false) is { } path
-            ? Path.GetFileName(path)
-            : null;
+    public Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
+        => Documents.PreOpSnapshotNameAsync(operation, cancellationToken);
 
     /// <inheritdoc />
     public bool WouldChangeRecords(Guid userId, DeletedUserPolicy policy) => false;
@@ -424,7 +414,7 @@ internal sealed class AutoCollectionStore : IUserDataOwner, IDisposable
             : document with { Definitions = same ? raw : definitions, KnownUsers = document.KnownUsers ?? KnownUsers.Empty };
         if (dropped > 0)
         {
-            _logger.LogWarning("The auto-collections file has {Count} empty definition entries; they are left out.", dropped);
+            _logger.LogWarning("The dynamic collections file has {Count} empty definition entries; they are left out", dropped);
         }
 
         Volatile.Write(ref _normalised, new Normalised(document, result));

@@ -151,7 +151,7 @@ public interface IAccessRolesAdmin
 
     /// <summary>
     /// Purges a deleted library's grants from the roles, the users' lists and the ledger (<c>Libraries/{id}/Purge</c>),
-    /// and since 1.0.1 keeps its exclusions (<i>All except…</i> roles, users' <c>Remove</c>) and, while they name
+    /// and keeps its exclusions (<i>All except…</i> roles, users' <c>Remove</c>) and, while they name
     /// it, its known library (<see cref="Access.LibraryLifecycle.Purge"/>).
     /// </summary>
     /// <param name="libraryId">The library.</param>

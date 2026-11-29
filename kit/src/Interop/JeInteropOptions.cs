@@ -26,7 +26,7 @@ internal sealed class JeInteropOptions
 
     /// <summary>
     /// Gets whether the settings page shows the overlap banner while JE's feature is on (the kit's common setting
-    /// <c>ShowJellyfinEnhancedBanner</c>, on by default; since Bookmarks 1.1), read with the request's services on
+    /// <c>ShowJellyfinEnhancedBanner</c>, on by default), read with the request's services on
     /// every Diagnostics request. Off, the entry's <c>Overlap.Banner</c> is <c>null</c> and <c>Overlap.BannerHidden</c>
     /// says a banner was left out; the checklist and "Use B" stay.
     /// </summary>

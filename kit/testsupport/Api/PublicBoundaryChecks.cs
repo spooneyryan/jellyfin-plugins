@@ -24,7 +24,7 @@ namespace Jellyfin.Plugin.Kit.TestSupport.Api;
 /// </summary>
 /// <remarks>
 /// <para>Every public type of the plugin's own namespaces (<see cref="PublicSurface"/>) must have one of these roles:
-/// a <b>controller</b>; a <b>Jellyfin part</b> (a public concrete class Jellyfin 10.11.5 discovers and creates itself:
+/// a <b>controller</b>; a <b>Jellyfin part</b> (a public concrete class Jellyfin discovers and creates itself:
 /// the plugin, its service registrator, scheduled and post-scan tasks, providers, resolvers; <see cref="DiscoveredInterfaces"/>);
 /// the plugin's <b>configuration</b>; a <b>service interface</b> that a controller's or part's public constructor takes;
 /// a <b>DTO</b> (a class or struct in <c>&lt;Root&gt;.Api.Models</c> (<see cref="ModelsNamespaceSuffix"/>) that Swashbuckle
@@ -58,7 +58,8 @@ internal static partial class PublicBoundaryChecks
     /// <summary>
     /// The Jellyfin 10.11.5 interfaces whose public concrete implementations the server discovers in plugin assemblies and
     /// creates itself (<c>ApplicationHost.GetExports</c>, <c>PluginManager</c>, <c>CoreAppHost</c>; types from
-    /// <c>GetExportedTypes()</c>, so only public ones).
+    /// <c>GetExportedTypes()</c>, so only public ones). Jellyfin 12.4 also discovers <c>ISearchProvider</c> and
+    /// <c>ISimilarItemsProvider</c>, which this list lacks: no plugin implements them, so a type that did would be reported.
     /// </summary>
     public static readonly IReadOnlyList<Type> DiscoveredInterfaces =
     [

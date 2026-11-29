@@ -18,7 +18,7 @@ namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 /// <param name="SavedQueries">The saved queries.</param>
 /// <param name="FindUser">Finds a user by id (<c>null</c> when deleted).</param>
 /// <param name="AllowedItemKinds">The setting <c>AllowedItemKinds</c>.</param>
-/// <param name="AutoCollectionIds">Every auto-collection's collection id.</param>
+/// <param name="AutoCollectionIds">Every dynamic collection's collection id.</param>
 /// <param name="MaxMembersPerCollection">The setting <c>MaxMembersPerCollection</c>.</param>
 internal sealed record AutoCollectionCheckContext(
     bool StoreReadOnly,

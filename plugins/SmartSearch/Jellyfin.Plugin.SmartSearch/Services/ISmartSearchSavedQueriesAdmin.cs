@@ -22,13 +22,13 @@ public interface ISmartSearchSavedQueriesAdmin
     SmartSearchSavedQueryListDto List(Guid? userId, int startIndex, int limit);
 
     /// <summary>
-    /// Gives a query to another user (a query whose owner was deleted, typically): one auto-collections use only when
+    /// Gives a query to another user (a query whose owner was deleted, typically): one dynamic collections use only when
     /// forced (they move with it by reassigning them), never one with an administrator-only field to a user who isn't an
     /// administrator, never past the user's quota.
     /// </summary>
     /// <param name="id">The query's id.</param>
     /// <param name="request">The new owner.</param>
-    /// <param name="force">Whether to move a query auto-collections use alone; they then stop until they follow another query.</param>
+    /// <param name="force">Whether to move a query dynamic collections use alone; they then stop until they follow another query.</param>
     /// <param name="cancellationToken">Cancels waiting for the store.</param>
     /// <returns>A task.</returns>
     Task SetOwnerAsync(Guid id, SmartSearchSavedQueryOwnerDto request, bool force, CancellationToken cancellationToken);
@@ -39,7 +39,7 @@ public interface ISmartSearchSavedQueriesAdmin
     IActionResult Export(HttpContext context);
 
     /// <summary>
-    /// Imports an export: a dry run by default. The report lists the auto-collection references the import would break
+    /// Imports an export: a dry run by default. The report lists the dynamic collection references the import would break
     /// (<c>BrokenAutoCollections</c>); a real run that would break any is refused unless forced.
     /// </summary>
     /// <param name="request">The request, whose body is the export.</param>
@@ -68,13 +68,17 @@ public interface ISmartSearchSavedQueriesAdmin
     /// <returns>The report.</returns>
     Task<IDictionary<string, object?>> ApplyPolicyAsync(SmartSearchApplyPolicyDto request, CancellationToken cancellationToken);
 
-    /// <summary>Lists the store's snapshots, newest first.</summary>
+    /// <summary>
+    /// Lists the saved queries' snapshots, newest first, and under <c>AutoCollections</c> those of the dynamic collection
+    /// definitions in the same shape.
+    /// </summary>
     /// <returns>The snapshots.</returns>
     IDictionary<string, object?> GetSnapshots();
 
     /// <summary>
-    /// Restores a snapshot (after a pre-operation snapshot of what is there), or with a dry run only reports; a real run
-    /// that would break auto-collection references is refused unless forced.
+    /// Restores a snapshot (after a pre-operation snapshot of what is there), or with a dry run only reports. A snapshot of
+    /// the saved queries that would break dynamic collection references is refused unless forced; a snapshot of the
+    /// definitions (its name says which store it is of) restores the definitions alone.
     /// </summary>
     /// <param name="name">The snapshot's name, as listed.</param>
     /// <param name="dryRun">Whether to only report; false when left out.</param>

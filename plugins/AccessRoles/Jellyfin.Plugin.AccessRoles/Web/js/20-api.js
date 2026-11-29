@@ -32,7 +32,7 @@ const KEPT_HEADER = 'X-AccessRoles-Kept';
 
 // A user id as the cache keys it: lower case, no dashes (jellyfin-apiclient and the server differ).
 function normalizeUserId(id) {
-    return id ? String(id).replace(/-/g, '').toLowerCase() : null;
+    return id ? kit.id(id) : null;
 }
 
 function cacheKey(userId) {

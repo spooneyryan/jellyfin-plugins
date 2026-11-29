@@ -3,12 +3,17 @@ using Jellyfin.Plugin.Kit.Library;
 using Jellyfin.Plugin.SmartSearch.Query.Execution;
 using Jellyfin.Plugin.SmartSearch.Services;
 using Jellyfin.Plugin.SmartSearch.Storage;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>What <see cref="AutoCollectionService"/> works with.</summary>
 internal sealed record AutoCollectionServiceParts
 {
+    /// <summary>Gets the service's logger (the managers' actions, with their user id); none by default.</summary>
+    public ILogger Logger { get; init; } = NullLogger.Instance;
+
     /// <summary>Gets the name checker.</summary>
     public required CollectionNameChecker Names { get; init; }
 

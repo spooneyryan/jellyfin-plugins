@@ -22,6 +22,20 @@ const TC_LOOK_DEFAULTS = Object.freeze({
     Background: 'Theme'
 });
 
+// The range of each number of a look, as the server holds it (CloudLook's ranges; the settings panel's sliders span them).
+const TC_LOOK_RANGES = Object.freeze({
+    SizeMixing: Object.freeze({ min: 0, max: 1 }),
+    WordSpacing: Object.freeze({ min: 0, max: 2 }),
+    LineSpacing: Object.freeze({ min: 0, max: 2 }),
+    MinFontSize: Object.freeze({ min: 0.4, max: 2 }),
+    MaxFontSize: Object.freeze({ min: 1.5, max: 8 })
+});
+
+// The word count moves in steps of TC_WORD_STEP (the server's PluginConfiguration.WordStep, also in its capabilities);
+// TC_WORDS_LIMIT is the server's default limit, for a look normalized before the capabilities are known.
+const TC_WORD_STEP = 25;
+const TC_WORDS_LIMIT = 1000;
+
 const TC_ARRANGEMENTS = Object.freeze([{ value: 'Packed', text: 'Cloud' }, { value: 'Flow', text: 'Rows' }]);
 
 const TC_ORDERS = Object.freeze([
@@ -105,26 +119,30 @@ function tcClampNumber(value, min, max, fallback) {
     return Number.isFinite(n) ? Math.round(Math.min(max, Math.max(min, n)) * 1000) / 1000 : fallback;
 }
 
+function tcInRange(look, name) {
+    const range = TC_LOOK_RANGES[name];
+    return tcClampNumber(look[name], range.min, range.max, TC_LOOK_DEFAULTS[name]);
+}
+
 // A look with every name known and every number in its range, as the server keeps it (CloudLook.Normalize).
 function tcNormalizeLook(look, maxWordsLimit) {
-    const d = TC_LOOK_DEFAULTS;
     const l = look || {};
-    const limit = maxWordsLimit || 1000;
-    const words = Math.round(tcClampNumber(l.MaxWords, 25, limit, d.MaxWords) / 25) * 25;
-    const smallest = tcClampNumber(l.MinFontSize, 0.4, 2, d.MinFontSize);
+    const limit = maxWordsLimit || TC_WORDS_LIMIT;
+    const words = Math.round(tcClampNumber(l.MaxWords, TC_WORD_STEP, limit, TC_LOOK_DEFAULTS.MaxWords) / TC_WORD_STEP) * TC_WORD_STEP;
+    const smallest = tcInRange(l, 'MinFontSize');
     return {
-        MaxWords: Math.max(25, Math.min(limit - (limit % 25), words)),
+        MaxWords: Math.max(TC_WORD_STEP, Math.min(limit - (limit % TC_WORD_STEP), words)),
         Arrangement: tcChoice(TC_ARRANGEMENTS, l.Arrangement).value,
         Order: tcChoice(TC_ORDERS, l.Order).value,
         Shape: tcChoice(TC_SHAPES, l.Shape).value,
         Seed: Number.isFinite(Number(l.Seed)) ? (Number(l.Seed) | 0) : 0,
-        SizeMixing: tcClampNumber(l.SizeMixing, 0, 1, d.SizeMixing),
-        WordSpacing: tcClampNumber(l.WordSpacing, 0, 2, d.WordSpacing),
-        LineSpacing: tcClampNumber(l.LineSpacing, 0, 2, d.LineSpacing),
+        SizeMixing: tcInRange(l, 'SizeMixing'),
+        WordSpacing: tcInRange(l, 'WordSpacing'),
+        LineSpacing: tcInRange(l, 'LineSpacing'),
         TextCase: tcChoice(TC_TEXT_CASES, l.TextCase).value,
         Font: tcChoice(TC_FONTS, l.Font).value,
         MinFontSize: smallest,
-        MaxFontSize: Math.max(smallest, tcClampNumber(l.MaxFontSize, 1.5, 8, d.MaxFontSize)),
+        MaxFontSize: Math.max(smallest, tcInRange(l, 'MaxFontSize')),
         Scale: tcChoice(TC_SCALES, l.Scale).value,
         Palette: tcChoice(TC_PALETTES, l.Palette).value,
         ColorBy: tcChoice(TC_COLOR_BYS, l.ColorBy).value,

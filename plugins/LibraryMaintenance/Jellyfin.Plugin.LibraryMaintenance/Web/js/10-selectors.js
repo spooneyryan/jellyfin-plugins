@@ -1,5 +1,5 @@
 /*
- * Library Maintenance's web client for jellyfin-web 10.11, on the shared kit. The kit's
+ * Library Maintenance's web client, on the shared kit. The kit's
  * EmbeddedScript concatenates kit.js and the files of this folder in name order into one IIFE, served by
  * GET /LibraryMaintenance/ClientScript and added to index.html by the kit's middleware while EnableWebUi is on. It adds:
  *   - "Move media to new location" to the item "⋮" menu of administrators: cards, list rows, right-click and the
@@ -23,26 +23,9 @@ const MOVE_MENU_VIEW = 'menus';
 // The item menu's command for "Media info", in ctx.commands: an item with media sources.
 const MOVE_MEDIA_INFO_COMMAND = 'moremediainfo';
 
-// The jellyfin-web route of an item's details page (#/details?id=<id>&serverId=<sid>).
-const MOVE_DETAILS_ROUTE = '/details';
-
 // Whether the menu's commands include "Media info".
 function moveSheetHasMediaInfo(commands) {
     return (commands || []).indexOf(MOVE_MEDIA_INFO_COMMAND) >= 0;
-}
-
-// The path of the current route: '/details' for #/details?id=…, '/home' for #/home.
-function moveRoutePath() {
-    return String(window.location.hash || '').replace(/^#!?/, '').split('?')[0];
-}
-
-function moveOnDetailsPage() {
-    return moveRoutePath() === MOVE_DETAILS_ROUTE;
-}
-
-// The item id the details page shows (its hash's id), or null on another route.
-function moveDetailsItemId() {
-    return moveOnDetailsPage() ? kit.hashParams().get('id') : null;
 }
 
 // The details page's More button (the kit's anchor): checked on each viewshow of a details page while the entry is on;

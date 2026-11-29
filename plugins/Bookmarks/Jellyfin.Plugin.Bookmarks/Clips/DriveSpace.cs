@@ -55,7 +55,8 @@ internal sealed record DriveSpace
 
     /// <summary>
     /// Gets the volume's name for messages and the log: <see cref="Volume"/>, else the root of the probed or asked-about folder
-    /// (<c>C:\</c>, <c>\\server\share\</c>). Never a folder below a root, so no per-user folder's name.
+    /// (<c>C:\</c>, <c>\\server\share\</c>). It names where the volume is mounted: a drive or share root, or on Linux a
+    /// mount point such as <c>/mnt/media</c>; the clip folder or a per-user folder only when a volume is mounted right there.
     /// </summary>
     public string VolumeName => Volume ?? Path.GetPathRoot(ProbedPath ?? Folder) ?? "the clip folder's drive";
 }

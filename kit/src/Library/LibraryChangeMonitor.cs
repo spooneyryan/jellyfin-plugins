@@ -23,7 +23,7 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// <remarks>
 /// <para><b>Subscriptions</b>, made once the startup gate is open (a <see cref="KitBackgroundService"/>) and only when the
 /// plugin has consumers: <c>ILibraryManager.ItemAdded</c>, <c>ItemUpdated</c> and <c>ItemRemoved</c>
-/// (<c>v10.11.5:MediaBrowser.Controller/Library/ILibraryManager.cs:35-45</c>), and <c>IUserDataManager.UserDataSaved</c>
+/// (the same on 10.11 and 12), and <c>IUserDataManager.UserDataSaved</c>
 /// when a consumer opts in. The handlers apply each consumer's <see cref="LibraryChangeFilter"/>, capture what is needed
 /// while the item still exists (the removed item's <see cref="IdentitySnapshot"/>, the top parent), add one small
 /// <see cref="ItemChange"/> to each accepting consumer's <see cref="LibraryChangeQueue"/> and wake the timer loop. They
@@ -32,14 +32,14 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// <c>ILibraryManager.IsScanRunning</c> is true: it keeps collecting and looks again every
 /// <see cref="ScanRecheckInterval"/>, counting one deferral per batch.</para>
 /// <para><b>The post-scan flush bypasses the scan guard.</b> Jellyfin runs the post-scan tasks inside the scan
-/// (<c>IsScanRunning</c> is set at <c>LibraryManager.cs:1133</c> and cleared in a <c>finally</c> after them), so the
+/// (<c>LibraryManager</c> sets <c>IsScanRunning</c> before the scan and clears it in a <c>finally</c> after them), so the
 /// flush can't go through the guarded timer path, or the full pass would only be collected and later go out as an
 /// ordinary batch. <see cref="FlushAsync"/> takes every consumer's waiting changes at once and dispatches them
 /// synchronously, on the post-scan thread, with <see cref="LibraryChangeBatch.FullPass"/> and
 /// <see cref="LibraryChangeBatch.DuringPostScan"/> true, and returns when every consumer is done (the scan's progress bar
 /// covers it). An empty full pass is dispatched too: the end of a scan's validation is news in itself.</para>
-/// <para><b>After the full pass.</b> Jellyfin 10.11.5 runs the plugins' post-scan tasks first
-/// (<c>ApplicationHost.cs:822-826</c>, <c>LibraryManager.cs:263, 1220-1265</c>), so its own (artists, genres, music genres,
+/// <para><b>After the full pass.</b> Jellyfin (10.11 and 12) runs the plugins' post-scan tasks first
+/// (see <see cref="KitPostScanTaskBase"/>), so its own (artists, genres, music genres,
 /// studios, collections, the clean-up of items whose parent is gone, the splash screen) and <c>UpdateInheritedValues()</c>
 /// run after the full pass, still inside the scan. A change raised from a full pass inside a scan until that scan ends is
 /// marked (<see cref="LibraryChangeQueue.HasAfterFullPass"/>); the timer path sends such changes as soon as it sees the scan
@@ -186,7 +186,7 @@ internal sealed class LibraryChangeMonitor : KitBackgroundService
         {
             if (duringPostScan)
             {
-                // Jellyfin's own post-scan tasks run after this one (ApplicationHost.cs:822-826): what they change comes
+                // Jellyfin's own post-scan tasks run after this one (the plugins' assemblies come first): what they change comes
                 // after the full pass. A change taken into a consumer's full pass below loses the mark.
                 Interlocked.Increment(ref _postScanFlushes);
             }
@@ -713,7 +713,7 @@ internal sealed class LibraryChangeMonitor : KitBackgroundService
 
         var elapsed = TimeProvider.GetElapsedTime(started);
         queue.Record(batch, utc, elapsed, scanRunning, error);
-        if (batch.FullPass)
+        if (batch.FullPass && error is null)
         {
             Logger.LogInformation(
                 "Library scan finished: full pass to {Consumer} ({Added} added, {Updated} updated, {Removed} removed, {RemovedFolders} removed folders, {UserData} user data) in {Milliseconds} ms",
@@ -837,6 +837,7 @@ internal sealed class LibraryChangeMonitor : KitBackgroundService
         }
         catch (Exception)
         {
+            // Only timing and Diagnostics depend on it: read as "no scan", changes are handed on without waiting for one.
             return false;
         }
     }

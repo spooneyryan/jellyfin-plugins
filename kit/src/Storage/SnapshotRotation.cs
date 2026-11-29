@@ -18,6 +18,12 @@ namespace Jellyfin.Plugin.Kit.Storage;
 internal static class SnapshotRotation
 {
     /// <summary>
+    /// The most daily snapshots a store keeps: a year of them. A <c>SnapshotsToKeep</c> setting above it is held to it
+    /// (<see cref="DailySnapshotsToKeep"/>).
+    /// </summary>
+    public const int MaxDailySnapshots = 365;
+
+    /// <summary>
     /// How far past now a snapshot's name may be dated before it counts as dated in the future: taken while the clock
     /// was wrong, or the clock is wrong now, so its name says nothing about how old its data is. Rotation given
     /// <c>nowUtc</c> neither deletes nor counts such a snapshot, and both stores' restores try it last (the JSON
@@ -26,6 +32,18 @@ internal static class SnapshotRotation
     public static readonly TimeSpan FutureTolerance = TimeSpan.FromDays(1);
 
     private const string TimestampFormat = "yyyyMMdd-HHmmss";
+
+    /// <summary>
+    /// Holds a <c>SnapshotsToKeep</c> setting to what a daily snapshot step may keep: 0 (no snapshots) to
+    /// <paramref name="max"/>. A settings page limits what an admin types, but a value saved straight through Jellyfin's
+    /// plugin configuration endpoint or written into the configuration file is not checked, so every daily snapshot
+    /// step reads the setting through this.
+    /// </summary>
+    /// <param name="configured">The setting as stored.</param>
+    /// <param name="max">The plugin's own maximum, when its settings page offers less than <see cref="MaxDailySnapshots"/>.</param>
+    /// <returns>The number of daily snapshots to keep.</returns>
+    public static int DailySnapshotsToKeep(int configured, int max = MaxDailySnapshots)
+        => Math.Clamp(configured, 0, Math.Max(0, max));
 
     /// <summary>
     /// Returns an unused path for a new daily snapshot of a store.
@@ -197,6 +215,54 @@ internal static class SnapshotRotation
         return snapshot.Utc < second;
     }
 
+    /// <summary>
+    /// Gets the names of a store's snapshots, daily and pre-operation, taken before a time (<see cref="IsBefore"/>).
+    /// </summary>
+    /// <param name="directory">The snapshot directory.</param>
+    /// <param name="storeName">The store's name.</param>
+    /// <param name="extension">The snapshot files' extension.</param>
+    /// <param name="utc">The time.</param>
+    /// <returns>The names, compared without case.</returns>
+    public static HashSet<string> NamesBefore(string directory, string storeName, string extension, DateTime utc)
+        => List(directory, storeName, extension)
+            .Concat(ListPreOp(directory, storeName, extension))
+            .Where(s => IsBefore(s, utc))
+            .Select(s => s.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gets a store's snapshots, daily and pre-operation, newest first (by time, then by sequence).
+    /// </summary>
+    /// <param name="directory">The snapshot directory.</param>
+    /// <param name="storeName">The store's name.</param>
+    /// <param name="extension">The snapshot files' extension.</param>
+    /// <returns>The snapshots.</returns>
+    public static List<StoreSnapshot> ListNewestFirst(string directory, string storeName, string extension)
+        => List(directory, storeName, extension)
+            .Concat(ListPreOp(directory, storeName, extension))
+            .OrderByDescending(s => s.Utc)
+            .ThenByDescending(s => s.Sequence)
+            .ToList();
+
+    /// <summary>
+    /// Orders snapshots for a restore at load or open after an earlier restore: the ones taken since the restore come
+    /// first, then the restored one, then the rest, each part keeping its order. Future-dated ones are left where they
+    /// are; each store puts them last.
+    /// </summary>
+    /// <param name="newestFirst">The snapshots, newest first (<see cref="ListNewestFirst"/>).</param>
+    /// <param name="last">The snapshot restored last and when (the store's <c>.last-restore</c> marker).</param>
+    /// <returns>The snapshots in that order.</returns>
+    public static List<StoreSnapshot> AfterLastRestore(IReadOnlyList<StoreSnapshot> newestFirst, (string Name, DateTime Utc) last)
+    {
+        ArgumentNullException.ThrowIfNull(newestFirst);
+        var second = new DateTime(last.Utc.Ticks - (last.Utc.Ticks % TimeSpan.TicksPerSecond), DateTimeKind.Utc);
+        return newestFirst.Where(s => s.Utc > second)
+            .Concat(newestFirst.Where(s => string.Equals(s.Name, last.Name, StringComparison.OrdinalIgnoreCase)))
+            .Concat(newestFirst)
+            .Distinct()
+            .ToList();
+    }
+
     private static HashSet<string> NameSet(IReadOnlyCollection<string>? names)
         => names is null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
 
@@ -253,6 +319,7 @@ internal static class SnapshotRotation
             {
                 File.Delete(snapshot.Path);
                 deleted.Add(snapshot.Path);
+                logger.LogDebug("Deleted the old snapshot {Snapshot}", snapshot.Name);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

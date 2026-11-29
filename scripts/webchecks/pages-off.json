@@ -146,7 +146,7 @@
     },
     {
       "name": "the shell's plain-text note shows, with no Bookmarks script",
-      "waitFor": "(() => { const notes = [...document.querySelectorAll('.userPreferencesPage:not(.hide) .jfbm-shell-note')].filter(n => n.getClientRects().length > 0); const n = notes.find(x => x.textContent === 'This page needs the Bookmarks web UI, which is turned off or failed to load.'); return !!n && { note: n.textContent, headerTitle: (document.querySelector('.skinHeader .pageTitle') || { textContent: '' }).textContent.trim(), bookmarksTags: document.querySelectorAll('script[data-jfbm-plugin]').length, kit: !!(window.__jfkit && window.__jfkit.jfbm) }; })()",
+      "waitFor": "(() => { const notes = [...document.querySelectorAll('.userPreferencesPage:not(.hide) .jfbm-shell-note')].filter(n => n.getClientRects().length > 0); const n = notes.find(x => x.textContent === 'This page needs the Bookmarks And Clips web UI, which is turned off or failed to load.'); return !!n && { note: n.textContent, headerTitle: (document.querySelector('.skinHeader .pageTitle') || { textContent: '' }).textContent.trim(), bookmarksTags: document.querySelectorAll('script[data-jfbm-plugin]').length, kit: !!(window.__jfkit && window.__jfkit.jfbm) }; })()",
       "save": "webUiOff"
     },
     {

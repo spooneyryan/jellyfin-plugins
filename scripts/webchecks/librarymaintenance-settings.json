@@ -452,13 +452,13 @@
     },
     {
       "name": "the web client's and Move's switches: labels, states, hints, and the note about Disable",
-      "eval": "(() => ({ ids: ['WebUi', 'Move', 'ItemMenu', 'AnchorReports'].map((n) => { const b = __lms.q('#LibraryMaintenanceSettings' + n); const l = __lms.q('label[for=LibraryMaintenanceSettings' + n + ']'); return { role: b && b.getAttribute('role'), on: b && b.getAttribute('aria-checked'), label: l ? l.textContent.trim() : null, hint: __lms.text('#LibraryMaintenanceSettings' + n + 'Hint') }; }), note: __lms.text('#LibraryMaintenanceSettingsWebNote') }))()",
+      "eval": "(async () => ({ ids: ['WebUi', 'Move', 'ItemMenu', 'AnchorReports'].map((n) => { const b = __lms.q('#LibraryMaintenanceSettings' + n); const l = __lms.q('label[for=LibraryMaintenanceSettings' + n + ']'); return { role: b && b.getAttribute('role'), on: b && b.getAttribute('aria-checked'), label: l ? l.textContent.trim() : null, hint: __lms.text('#LibraryMaintenanceSettings' + n + 'Hint') }; }), note: __lms.text('#LibraryMaintenanceSettingsWebNote'), noteShown: !!__lms.q('#LibraryMaintenanceSettingsWebNote'), server: ((await __lms.api('GET', 'System/Info/Public')).body || {}).Version || null }))()",
       "save": "webSwitches",
       "full": true
     },
     {
-      "name": "four switches, on as saved, with their hints, and the note says not to use Disable",
-      "assert": "(() => { const w = __vars.webSwitches; const s = __vars.before.settings; return JSON.stringify(w.ids.map((i) => i.label)) === JSON.stringify(['Add Library Maintenance to the web client', 'Move media', 'Move in the item menu', 'Report missing web client elements']) && w.ids.every((i) => i.role === 'switch' && i.hint.length > 20) && JSON.stringify(w.ids.map((i) => i.on)) === JSON.stringify([s.EnableWebUi, s.MoveEnabled, s.ShowInItemMenu, s.ReportWebAnchorProblems].map((v) => String(v !== false))) && /not Disable on Jellyfin's Plugins page: on Jellyfin 10\\.11\\.5 a disabled plugin is deleted at the next start\\./.test(w.note) && /^This version only previews a move: nothing is moved\\./.test(w.ids[1].hint); })()"
+      "name": "four switches, on as saved, with their hints; on Jellyfin 10.11 the note says not to use Disable, on 12 there is none",
+      "assert": "(() => { const w = __vars.webSwitches; const s = __vars.before.settings; return JSON.stringify(w.ids.map((i) => i.label)) === JSON.stringify(['Add Library Maintenance to the web client', 'Move media', 'Move in the item menu', 'Report missing web client elements']) && w.ids.every((i) => i.role === 'switch' && i.hint.length > 20) && JSON.stringify(w.ids.map((i) => i.on)) === JSON.stringify([s.EnableWebUi, s.MoveEnabled, s.ShowInItemMenu, s.ReportWebAnchorProblems].map((v) => String(v !== false))) && (parseInt(w.server, 10) >= 12 ? !w.noteShown : /not Disable on Jellyfin's Plugins page, which can remove the plugin at the next start\\./.test(w.note)) && /^Move only previews: it shows what a move would do, and nothing is moved\\./.test(w.ids[1].hint); })()"
     },
     {
       "name": "Move media: off",

@@ -26,12 +26,25 @@ namespace Jellyfin.Plugin.Bookmarks.Tests.Web;
 
 /// <summary>
 /// The kit's page hosting in Bookmarks: the My Bookmarks page (on by default, off with <c>EnableBookmarksPage</c>),
-/// the My Clips page (on by default, off with <c>EnableClipsPage</c>) and the page-hosting demo behind the developer
-/// setting <c>EnablePageDemo</c> (off by default), their shells, the head fragment of every known page on every
-/// <c>index.html</c>, and the Plugin Pages registration, with exactly what the registrator registers.
+/// the My Clips page (on by default, off with <c>EnableClipsPage</c>) and, in a build with the developer demos, the
+/// page-hosting demo behind the developer setting <c>EnablePageDemo</c> (off by default), their shells, the head fragment
+/// of every known page on every <c>index.html</c>, and the Plugin Pages registration, with exactly what the registrator
+/// registers.
 /// </summary>
 public sealed class PageHostingTests
 {
+#if KIT_DEMOS
+    // The demo's two pages follow the user pages in the head fragment's lists, off by default.
+    private const string DemoKeys = "\"demo-a\",\"demo-b\"";
+    private const string AndDemoKeys = "," + DemoKeys;
+    private const string AndDemoTitles = ",\"demo-a\":\"Demo page A\",\"demo-b\":\"Demo page B\"";
+#else
+    // A build without the developer demos has no demo page.
+    private const string DemoKeys = "";
+    private const string AndDemoKeys = "";
+    private const string AndDemoTitles = "";
+#endif
+
     private const string BookmarksShell = "<div class=\"jfbm-page\" data-jfbm-page=\"bookmarks\"><p class=\"jfbm-shell-note\">This page needs the Bookmarks And Clips web UI, which is turned off or failed to load.</p></div>";
     private const string BookmarksOff = "<div class=\"jfbm-page\"><p class=\"jfbm-shell-note\">My Bookmarks is turned off by your server admin.</p></div>";
     private const string ClipsShell = "<div class=\"jfbm-page\" data-jfbm-page=\"clips\"><p class=\"jfbm-shell-note\">This page needs the Bookmarks And Clips web UI, which is turned off or failed to load.</p></div>";
@@ -50,8 +63,10 @@ public sealed class PageHostingTests
 
         Assert.True(configuration.EnableBookmarksPage);
         Assert.True(configuration.EnableClipsPage);
+#if KIT_DEMOS
         Assert.False(configuration.EnablePageDemo);
         Assert.True(configuration.EnableDemoPageB);
+#endif
         Assert.Equal("FallbackOnly", configuration.PageHostMode);
         Assert.True(configuration.RegisterPluginPages);
         Assert.True(configuration.ShowFallbackNav);
@@ -60,10 +75,17 @@ public sealed class PageHostingTests
     [Fact]
     public void ThePages_AreDeclaredOnTheServer_AsInTheirScripts()
     {
-        // 60-page-bookmarks.js, 70-page-clips.js and 60-pagedemo.js register the same keys, titles, icons and Plugin Pages Id
-        // suffixes as BookmarksKit, My Bookmarks first, then My Clips ("My Bookmarks", collections_bookmark,
-        // BookmarksPage; "My Clips", video_library, ClipsPage).
-        var declared = new[] { "60-page-bookmarks.js", "70-page-clips.js", "60-pagedemo.js" }
+        // 60-page-bookmarks.js, 70-page-clips.js (and 60-pagedemo.js in a build with the developer demos) register the same
+        // keys, titles, icons and Plugin Pages Id suffixes as BookmarksKit, My Bookmarks first, then My Clips
+        // ("My Bookmarks", collections_bookmark, BookmarksPage; "My Clips", video_library, ClipsPage).
+        string[] scripts =
+        [
+            "60-page-bookmarks.js", "70-page-clips.js",
+#if KIT_DEMOS
+            "60-pagedemo.js",
+#endif
+        ];
+        var declared = scripts
             .SelectMany(file => Regex.Matches(File.ReadAllText(Path.Combine(WebJs, file)), "\\{ key: '(?<key>[^']+)', title: '(?<title>[^']+)', icon: '(?<icon>[^']+)', idSuffix: '(?<id>[^']+)'"))
             .Select(m => (m.Groups["key"].Value, m.Groups["title"].Value, m.Groups["icon"].Value, m.Groups["id"].Value))
             .ToList();
@@ -72,7 +94,13 @@ public sealed class PageHostingTests
         Assert.Equal(("bookmarks", "My Bookmarks", "collections_bookmark", "BookmarksPage"), declared[0]);
         Assert.Equal(("clips", "My Clips", "video_library", "ClipsPage"), declared[1]);
         Assert.Equal(
-            ["Jellyfin.Plugin.Bookmarks.BookmarksPage", "Jellyfin.Plugin.Bookmarks.ClipsPage", "Jellyfin.Plugin.Bookmarks.DemoAPage", "Jellyfin.Plugin.Bookmarks.DemoBPage"],
+            new[]
+            {
+                "Jellyfin.Plugin.Bookmarks.BookmarksPage", "Jellyfin.Plugin.Bookmarks.ClipsPage",
+#if KIT_DEMOS
+                "Jellyfin.Plugin.Bookmarks.DemoAPage", "Jellyfin.Plugin.Bookmarks.DemoBPage",
+#endif
+            },
             BookmarksKit.Options.Pages.Select(p => p.PluginPagesId("Bookmarks")));
         Assert.Equal("/Bookmarks/Pages/clips", BookmarksKit.Options.Pages[1].ShellUrl("Bookmarks"));
         Assert.Empty(BookmarksKit.Options.Validate());
@@ -90,8 +118,8 @@ public sealed class PageHostingTests
 
         Assert.Single(Regex.Matches(html, "<style data-jfbm-head>"));
         Assert.True(html.IndexOf("data-jfbm-pages", StringComparison.Ordinal) < html.IndexOf("</head>", StringComparison.Ordinal));
-        Assert.Contains("var t = {\"bookmarks\":\"My Bookmarks\",\"clips\":\"My Clips\",\"demo-a\":\"Demo page A\",\"demo-b\":\"Demo page B\"};", html, StringComparison.Ordinal);
-        Assert.Contains("data-jfbm-pages>{\"mode\":\"FallbackOnly\",\"nav\":true,\"off\":[\"demo-a\",\"demo-b\"],\"pages\":[\"bookmarks\",\"clips\",\"demo-a\",\"demo-b\"]}</script>", html, StringComparison.Ordinal);
+        Assert.Contains("var t = {\"bookmarks\":\"My Bookmarks\",\"clips\":\"My Clips\"" + AndDemoTitles + "};", html, StringComparison.Ordinal);
+        Assert.Contains("data-jfbm-pages>{\"mode\":\"FallbackOnly\",\"nav\":true,\"off\":[" + DemoKeys + "],\"pages\":[\"bookmarks\",\"clips\"" + AndDemoKeys + "]}</script>", html, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, shell.StatusCode);
         Assert.Equal(BookmarksShell, await shell.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("text/html; charset=utf-8", shell.Content.Headers.ContentType?.ToString());
@@ -100,10 +128,17 @@ public sealed class PageHostingTests
         Assert.Equal(ClipsShell, await clips.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("text/html; charset=utf-8", clips.Content.Headers.ContentType?.ToString());
         Assert.True(clips.Headers.CacheControl?.NoCache);
+#if KIT_DEMOS
         Assert.Equal(HttpStatusCode.OK, demo.StatusCode);
         Assert.Equal(
             "<div class=\"jfbm-page\"><p class=\"jfbm-shell-note\">Demo page A is turned off by your server admin.</p></div>",
             await demo.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+#else
+        // Without the developer demos the demo's page is unknown, as any other key, and index.html never names it.
+        Assert.Equal(HttpStatusCode.NotFound, demo.StatusCode);
+        Assert.DoesNotContain("demo-", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Demo page", html, StringComparison.Ordinal);
+#endif
     }
 
     [Fact]
@@ -120,7 +155,7 @@ public sealed class PageHostingTests
         _configuration.EnableBookmarksPage = true;
         using var on = await Get(host, "/Bookmarks/Pages/bookmarks", "user");
 
-        Assert.Contains("data-jfbm-pages>{\"mode\":\"FallbackOnly\",\"nav\":true,\"off\":[\"bookmarks\",\"demo-a\",\"demo-b\"],\"pages\":[\"bookmarks\",\"clips\",\"demo-a\",\"demo-b\"]}</script>", html, StringComparison.Ordinal);
+        Assert.Contains("data-jfbm-pages>{\"mode\":\"FallbackOnly\",\"nav\":true,\"off\":[\"bookmarks\"" + AndDemoKeys + "],\"pages\":[\"bookmarks\",\"clips\"" + AndDemoKeys + "]}</script>", html, StringComparison.Ordinal);
         Assert.Contains("var t = {\"bookmarks\":\"My Bookmarks\",", html, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, off.StatusCode);
         Assert.Equal(BookmarksOff, await off.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
@@ -144,16 +179,17 @@ public sealed class PageHostingTests
         using var on = await Get(host, "/Bookmarks/Pages/clips", "user");
         var htmlOn = await host.GetStringAsync("/web/index.html");
 
-        Assert.Contains("data-jfbm-pages>{\"mode\":\"FallbackOnly\",\"nav\":true,\"off\":[\"clips\",\"demo-a\",\"demo-b\"],\"pages\":[\"bookmarks\",\"clips\",\"demo-a\",\"demo-b\"]}</script>", html, StringComparison.Ordinal);
+        Assert.Contains("data-jfbm-pages>{\"mode\":\"FallbackOnly\",\"nav\":true,\"off\":[\"clips\"" + AndDemoKeys + "],\"pages\":[\"bookmarks\",\"clips\"" + AndDemoKeys + "]}</script>", html, StringComparison.Ordinal);
         Assert.Contains("\"clips\":\"My Clips\"", html, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, off.StatusCode);
         Assert.Equal(ClipsOff, await off.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.DoesNotContain("data-jfbm-page=", await off.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Equal(BookmarksShell, await bookmarks.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal(ClipsShell, await on.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.Contains("\"off\":[\"demo-a\",\"demo-b\"]", htmlOn, StringComparison.Ordinal);
+        Assert.Contains("\"off\":[" + DemoKeys + "]", htmlOn, StringComparison.Ordinal);
     }
 
+#if KIT_DEMOS
     [Fact]
     public async Task WithTheDemoOn_TheFragmentAndShellsFollowTheSettings_OnEveryRequest()
     {
@@ -175,6 +211,7 @@ public sealed class PageHostingTests
             await shellA.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Contains("Demo page B is turned off by your server admin.", await shellB.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
+#endif
 
     [Fact]
     public async Task TheShells_NeedASignedInCaller_AndOnlyKnownKeysExist()
@@ -217,7 +254,14 @@ public sealed class PageHostingTests
         // is off is never registered (Plugin Pages 2.4.x can't unregister).
         _configuration.EnableBookmarksPage = bookmarks;
         _configuration.EnableClipsPage = clips;
+#if KIT_DEMOS
         _configuration.EnablePageDemo = demo;
+        string[] expected = [page, clipsPage, a, b];
+#else
+        // Without the developer demos there are no demo pages, whatever the row says of them.
+        _ = (demo, a, b);
+        string[] expected = [page, clipsPage];
+#endif
         _configuration.PageHostMode = mode;
         using var provider = Registered().AddLogging().AddSingleton(ConfigurationProvider()).BuildServiceProvider();
 
@@ -226,9 +270,10 @@ public sealed class PageHostingTests
             await service.StartAsync(TestContext.Current.CancellationToken);
         }
 
-        Assert.Equal([page, clipsPage, a, b], provider.GetRequiredService<KitPageHosts>().Entries.Select(e => e.Host.ToString()));
+        Assert.Equal(expected, provider.GetRequiredService<KitPageHosts>().Entries.Select(e => e.Host.ToString()));
     }
 
+#if KIT_DEMOS
     [Fact]
     public async Task TheDemoScript_DoesNothingWithoutTheFragment_AndWorksWithIt_InAFakePage()
     {
@@ -239,6 +284,15 @@ public sealed class PageHostingTests
         Assert.True(run!.ExitCode == 0, run.Output);
         Assert.Contains("# pass 4", run.StandardOutput, StringComparison.Ordinal);
     }
+#else
+    [Fact]
+    public void TheClientScript_HasNoDemo_WithoutTheDeveloperDemos()
+    {
+        var script = new EmbeddedScript(BookmarksKit.Options, NullLoggerFactory.Instance).ClientScriptText;
+        Assert.DoesNotContain("PAGE_DEMO", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("demo-a", script, StringComparison.Ordinal);
+    }
+#endif
 
     /// <summary>
     /// page-bookmarks.test.mjs: the My Bookmarks page in the kit's fake page: the registration and the nav link, the
@@ -321,7 +375,7 @@ public sealed class PageHostingTests
     }
 
     /// <summary>
-    /// detail-rows.test.mjs: the details page's Bookmarks and Clips rows (since 1.6.0 / 2.4.0) in a fake page: the cards
+    /// detail-rows.test.mjs: the details page's Bookmarks and Clips rows in a fake page: the cards
     /// in time order, their frame images (the trickplay tile, the chapter image, the artwork), a clip's own artwork, the
     /// rows hidden while empty, a click that plays, and the menus' actions wired to the list's and My Clips' handlers.
     /// </summary>

@@ -147,7 +147,9 @@
                 probe.direction('rtl');
             }
 
-            var content = page.querySelector('.detailPageSecondaryContainer .detailPageContent') || page.querySelector('.detailPageContent');
+            // As the section's detailContent anchor (Web/anchors.json): 10.11.5 has .detailPageContent inside the
+            // secondary container, 12.4 puts the sections in the secondary container itself.
+            var content = page.querySelector('.detailPageSecondaryContainer .detailPageContent') || page.querySelector('.detailPageSecondaryContainer') || page.querySelector('.detailPageContent');
             var before = content && (content.querySelector('#castCollapsible') || content.querySelector('#guestCastCollapsible') || content.querySelector('#similarCollapsible'));
             var section = el('div', 'verticalSection detailVerticalSection jfur-probe-section');
             section.setAttribute('data-jfur-item', (location.hash.match(/id=([0-9a-f]+)/) || [])[1] || '');
@@ -460,7 +462,7 @@
             writeButton: page.querySelectorAll('.je-review-write-btn').length,
             tmdbSection: page.querySelectorAll('details.tmdb-reviews-section').length,
             names: names,
-            sectionOrder: Array.prototype.map.call((page.querySelector('.detailPageSecondaryContainer .detailPageContent') || page).children, function (n) {
+            sectionOrder: Array.prototype.map.call((page.querySelector('.detailPageSecondaryContainer .detailPageContent') || page.querySelector('.detailPageSecondaryContainer') || page).children, function (n) {
                 return describe(n).slice(0, 60);
             }).slice(0, 20)
         };

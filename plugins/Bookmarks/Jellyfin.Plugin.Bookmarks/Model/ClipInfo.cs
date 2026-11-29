@@ -74,7 +74,7 @@ internal sealed record ClipInfo
 
     /// <summary>
     /// Gets since when <see cref="FilePath"/> has been missing while its clip folder exists (UTC), set by the clip
-    /// maintenance sweep and cleared when the file is back (from 1.2.0). Since schema 2.
+    /// maintenance sweep and cleared when the file is back. Since schema 2.
     /// </summary>
     public DateTime? MissingSinceUtc { get; init; }
 

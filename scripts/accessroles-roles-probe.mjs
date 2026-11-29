@@ -31,6 +31,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildFileFor, sandboxLine } from './plugin-build.mjs';
+
+// The probes change Access Roles' settings through Jellyfin's plugin configuration endpoint on purpose; the plugin logs each
+// such change (a Warning when it switches a protection off), which is expected here, not a finding.
+const SETTINGS_WATCH_LINE = /AccessRolesSettingsWatch: Access Roles' settings were changed outside its Settings tab/;
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -68,7 +73,9 @@ for (const name of ['admin', 'viewer']) {
     if (!users[name] || !users[name].token) throw new Error(`no ${name} in credentials.json; run Initialize-Sandbox.ps1`);
 }
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
+// The Jellyfin the sandbox's line runs (dev-server.ps1's -JellyfinDir): 12.4.0 for the 12 line, 10.11.5 for 10.11.
+const JELLYFIN = sandboxLine(sandboxRoot) === '12' ? '12.4.0' : '10.11.5';
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid'), version: scalar('version') };
 const CONFIGURATION_PATH = `/Plugins/${plugin.guid}/Configuration`;
@@ -121,7 +128,7 @@ function request(method, p, user = null, body = null) {
 async function step(label, method, p, user, body = null) {
     const r = await request(method, p, user, body);
     const curl = `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}"${user ? ` -H "Authorization: MediaBrowser Token=<${user}>"` : ''}${body !== null ? ` -H "Content-Type: application/json" -d '${JSON.stringify(body)}'` : ''}`;
-    transcript.push({ step: label, curl, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, curl, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 
@@ -234,10 +241,10 @@ async function cleanup(label) {
 
 async function main() {
     const info = await request('GET', '/System/Info/Public');
-    check('the sandbox answers, Jellyfin 10.11.5', info.status === 200 && info.json && info.json.Version === '10.11.5', { status: info.status, version: info.json && info.json.Version });
+    check(`the sandbox answers, Jellyfin ${JELLYFIN}`, info.status === 200 && info.json && info.json.Version === JELLYFIN, { status: info.status, version: info.json && info.json.Version });
     const installed = await request('GET', '/Plugins', 'admin');
     const installedOurs = (installed.json || []).find((p) => (p.Id || '').replace(/-/g, '').toLowerCase() === plugin.guid.replace(/-/g, '').toLowerCase());
-    check('Access Roles is loaded and Active, at the build.yaml version', !!installedOurs && installedOurs.Version === plugin.version && installedOurs.Status === 'Active', installedOurs ? { version: installedOurs.Version, status: installedOurs.Status } : 'not listed');
+    check('Access Roles is loaded and Active, at the version its build file gives for the Jellyfin this sandbox runs', !!installedOurs && installedOurs.Version === plugin.version && installedOurs.Status === 'Active', installedOurs ? { version: installedOurs.Version, status: installedOurs.Status } : 'not listed');
 
     // The library sync (0.9.3) would write what this walkthrough assigns: it is paused for the run.
     const configurationBefore = await getConfiguration();
@@ -315,7 +322,7 @@ async function main() {
 
     // Roles from the presets.
     const empty = await step('Kid preset with no library', 'POST', '/AccessRoles/Admin/Roles', 'admin', { Name: `${PREFIX}Kid`, Preset: 'Kid' });
-    check('an Only… role with no library is 400 EmptyOnlyRole', empty.status === 400 && empty.json && empty.json.Code === 'EmptyOnlyRole', { status: empty.status, code: empty.json && empty.json.Code });
+    check('an Only… role with no library is 400 EmptyOnlyRole', empty.status === 400 && empty.json && empty.json.code === 'EmptyOnlyRole', { status: empty.status, code: empty.json && empty.json.code });
     const kidR = await step('Kid preset', 'POST', '/AccessRoles/Admin/Roles', 'admin', { Name: `${PREFIX}Kid`, Preset: 'Kid', Libraries: { Refs: [{ Id: libA.Id }] } });
     const kid = kidR.json && kidR.json.Role;
     check('the Kid preset locks its eight sections, grants Only… its library, and shows the Dashboard row',
@@ -336,7 +343,7 @@ async function main() {
     const badLock = await step('a lock that is none', 'POST', '/AccessRoles/Admin/Roles', 'admin', { Name: `${PREFIX}Bad`, Locks: ['Downloads'] });
     const badRef = await step('a library that is none', 'POST', '/AccessRoles/Admin/Roles', 'admin', { Name: `${PREFIX}Bad`, Libraries: { Mode: 'Only', Refs: [{ Id: '3c1d9f8e7b6a4c5d8e9f0a1b2c3d4e5f' }] } });
     check('validation: a taken name 409 DuplicateName, an unknown lock 400, an unknown library 400',
-        dup.status === 409 && dup.json.Code === 'DuplicateName' && badLock.status === 400 && badRef.status === 400, { duplicate: dup.status, lock: badLock.status, library: badRef.status });
+        dup.status === 409 && dup.json.code === 'DuplicateName' && badLock.status === 400 && badRef.status === 400, { duplicate: dup.status, lock: badLock.status, library: badRef.status });
 
     // A rename with IfUpdatedAt (the kit's optimistic concurrency): without it 400, with a stale one 409, with the role's own 200.
     const renameBody = (token) => ({ Name: `${PREFIX}Family`, Description: 'Synthetic, renamed', Locks: ['Playback'], Libraries: { Mode: 'Only', Refs: [{ Id: libA.Id }, { Id: libB.Id }] }, IfUpdatedAt: token });
@@ -344,7 +351,7 @@ async function main() {
     const staleToken = await step('change a role with a stale IfUpdatedAt', 'PUT', `/AccessRoles/Admin/Roles/${family.Id}`, 'admin', renameBody('2026-01-01T00:00:00Z'));
     const renamed = await step('change a role with its IfUpdatedAt', 'PUT', `/AccessRoles/Admin/Roles/${family.Id}`, 'admin', renameBody(family.UpdatedUtc));
     check('a role change needs its IfUpdatedAt: 400 without, 409 Changed when stale, 200 with it',
-        noToken.status === 400 && staleToken.status === 409 && staleToken.json.Code === 'Changed' && renamed.status === 200 && renamed.json.Role.Description === 'Synthetic, renamed',
+        noToken.status === 400 && staleToken.status === 409 && staleToken.json.code === 'Changed' && renamed.status === 200 && renamed.json.Role.Description === 'Synthetic, renamed',
         { none: noToken.status, stale: staleToken.status, own: renamed.status });
 
     // Assignments: one role, several roles, a lock override, a library mode, a Remove without a library role.
@@ -356,13 +363,13 @@ async function main() {
     const a1 = await put('the admin gets Standard', admin, { RoleIds: [standard.Id] });
     check('assigning roles answers each user\'s effective access, managed',
         [v1, v2, a1, g1, s1].every((r) => r.status === 200 && r.json.Effective && r.json.Effective.State === 'Managed'),
-        [v1, v2, a1, g1, s1].map((r) => ({ status: r.status, user: r.json && r.json.Effective && r.json.Effective.UserName, state: r.json && r.json.Effective && r.json.Effective.State, code: r.json && r.json.Code })));
+        [v1, v2, a1, g1, s1].map((r) => ({ status: r.status, user: r.json && r.json.Effective && r.json.Effective.UserName, state: r.json && r.json.Effective && r.json.Effective.State, code: r.json && r.json.code })));
     const noLibs = await put('viewer2 with Only… and nothing (no confirmation), as a dry run', viewer2, { Libraries: { Mode: 'Only' }, IfUpdatedAt: v2.json.Effective.UpdatedUtc }, '?dryRun=true');
-    check('an accidental empty result is 409 NoLibraries, naming the user', noLibs.status === 409 && noLibs.json.Code === 'NoLibraries' && noLibs.json.Users[0].Name === viewer2.Name, { status: noLibs.status, code: noLibs.json && noLibs.json.Code });
+    check('an accidental empty result is 409 NoLibraries, naming the user', noLibs.status === 409 && noLibs.json.code === 'NoLibraries' && noLibs.json.Users[0].Name === viewer2.Name, { status: noLibs.status, code: noLibs.json && noLibs.json.code });
     const lockout = await put('the admin gets Kid, as a dry run', admin, { RoleIds: [kid.Id], IfUpdatedAt: a1.json.Effective.UpdatedUtc }, '?dryRun=true');
     const confirmed = await put('the admin gets Kid, confirmed, as a dry run', admin, { RoleIds: [kid.Id], IfUpdatedAt: a1.json.Effective.UpdatedUtc }, '?dryRun=true&confirmNoFullAdmin=true');
     check('a library role for the only administrator needs confirmNoFullAdmin (409 NoFullAdministrator), and a dry run saves nothing',
-        lockout.status === 409 && lockout.json.Code === 'NoFullAdministrator' && confirmed.status === 200 && confirmed.json.DryRun === true,
+        lockout.status === 409 && lockout.json.code === 'NoFullAdministrator' && confirmed.status === 200 && confirmed.json.DryRun === true,
         { refused: lockout.status, confirmed: confirmed.status });
 
     // Effective: sources per lock and per library; the admin exempt from locks.
@@ -414,7 +421,7 @@ async function main() {
     const unlockSaved = await put(`${soloUser.Name}: Quick Connect unlocked, saved with the dry run's token`, soloUser, unlock(unlockDry.json && unlockDry.json.Effective && unlockDry.json.Effective.UpdatedUtc));
     check('a dry run answers the stored token, so the save that follows with it is 200, not 409 Changed',
         unlockDry.status === 200 && unlockDry.json.DryRun === true && unlockDry.json.Effective.UpdatedUtc === storedToken && unlockSaved.status === 200,
-        { dryRun: unlockDry.status, token: unlockDry.json && unlockDry.json.Effective && unlockDry.json.Effective.UpdatedUtc === storedToken ? 'the stored one' : 'another', saved: unlockSaved.status, code: unlockSaved.json && unlockSaved.json.Code });
+        { dryRun: unlockDry.status, token: unlockDry.json && unlockDry.json.Effective && unlockDry.json.Effective.UpdatedUtc === storedToken ? 'the stored one' : 'another', saved: unlockSaved.status, code: unlockSaved.json && unlockSaved.json.code });
     const restoreDry = await step(`${soloUser.Name} unmanaged with Restore, as a dry run`, 'POST', `/AccessRoles/Admin/Users/${soloUser.Id}/Unmanage?dryRun=true`, 'admin', { Choice: 'Restore' });
     const restoreRow = restoreDry.json && restoreDry.json.Preview.Users.find((u) => u.Name === soloUser.Name);
     check('Restore gives back the original access, not the one written meanwhile',
@@ -464,7 +471,7 @@ async function main() {
     const delDefault = await step('delete the default role', 'DELETE', `/AccessRoles/Admin/Roles/${standard.Id}`, 'admin');
     const previewDefault = await step('preview: delete the default role', 'POST', '/AccessRoles/Admin/Preview', 'admin', { DeleteRoleIds: [standard.Id] });
     check('default roles are stored, a default role can\'t be deleted (409 DefaultRole), and Preview names it as a refusal',
-        defaults.status === 200 && defaults.json.DefaultRoles[0].Name === standard.Name && delDefault.status === 409 && delDefault.json.Code === 'DefaultRole'
+        defaults.status === 200 && defaults.json.DefaultRoles[0].Name === standard.Name && delDefault.status === 409 && delDefault.json.code === 'DefaultRole'
             && previewDefault.status === 200 && names(previewDefault.json.DefaultRole).includes(standard.Name),
         { set: defaults.status, deleted: delDefault.status, preview: previewDefault.json && names(previewDefault.json.DefaultRole) });
     const viewerNow = (await request('GET', '/AccessRoles/Admin/Users', 'admin')).json.find((u) => u.UserId === ids([viewer.Id])[0] || u.Name === viewer.Name);
@@ -472,7 +479,7 @@ async function main() {
     const bulk = await step('bulk: Kid off viewer, Keep', 'POST', '/AccessRoles/Admin/Users/Bulk', 'admin', { UserIds: [viewer.Id], RemoveRoleIds: [kid.Id], OnUnmanage: 'Keep' });
     const bulkRow = bulk.json && bulk.json.Preview.Users.find((u) => u.Name === viewer.Name);
     check('leaving library management needs onUnmanage (400 UnmanageChoiceRequired); with Keep the access stays as it is',
-        leave.status === 400 && leave.json.Code === 'UnmanageChoiceRequired' && bulk.status === 200 && bulkRow && bulkRow.LeavesManagement.Choice === 'Keep' && bulkRow.PolicyWrite === false,
+        leave.status === 400 && leave.json.code === 'UnmanageChoiceRequired' && bulk.status === 200 && bulkRow && bulkRow.LeavesManagement.Choice === 'Keep' && bulkRow.PolicyWrite === false,
         { refused: leave.status, bulk: bulk.status, row: bulkRow && { choice: bulkRow.LeavesManagement.Choice, frozenAt: bulkRow.LeavesManagement.FrozenAt, policyWrite: bulkRow.PolicyWrite } });
 
     // Kid's UserDirectory lock is enforced since 0.9.7: the Kid-locked viewer lists only itself; with the library
@@ -493,10 +500,14 @@ async function main() {
     const ours = (audit && audit.Items || []).filter((e) => e.Seq > startSeq);
     const actions = ours.map((e) => e.Action);
     const count = (a) => actions.filter((x) => x === a).length;
-    evidence.audit = { startSeq, lines: ours.length, actions: Object.fromEntries([...new Set(actions)].map((a) => [a, count(a)])), newest: ours.slice(0, 3) };
-    check('audit lines were written for every change: roles created and changed, assignments, default roles, the frozen access',
+    // The probe's own pause of the library sync: a sync run while it is off writes one System LibrarySyncPaused line
+    // (LibrarySyncAudit.Pause) unless that server process has already written it for this pause, so a fresh start has it.
+    const ownPause = (e) => e.Actor.Kind === 'System' && e.Action === 'LibrarySyncPaused' && !!e.Details && e.Details.Reason === 'LibrarySyncDisabled';
+    evidence.audit = { startSeq, lines: ours.length, actions: Object.fromEntries([...new Set(actions)].map((a) => [a, count(a)])), newest: ours.slice(0, 3),
+        notByAdmin: ours.filter((e) => !(e.Actor.Kind === 'Admin' && e.Actor.Name === admin.Name)).map((e) => ({ Seq: e.Seq, Actor: e.Actor, Action: e.Action, Details: e.Details })) };
+    check('audit lines were written for every change: roles created and changed, assignments, default roles, the frozen access; each by the admin, but the sync\'s own line for the probe\'s pause',
         count('RoleCreated') === 4 && count('RoleUpdated') === 1 && count('DefaultRolesChanged') === 1 && count('AssignmentChanged') >= 5 && count('LibraryAccessFrozen') === 2
-            && ours.every((e) => e.Actor.Kind === 'Admin' && e.Actor.Name === admin.Name) && ours.length === ours.map((e) => e.Seq).filter((s, i, a) => a.indexOf(s) === i).length,
+            && count('LibrarySyncPaused') <= 1 && ours.every((e) => (e.Actor.Kind === 'Admin' && e.Actor.Name === admin.Name) || ownPause(e)) &&ours.length === ours.map((e) => e.Seq).filter((s, i, a) => a.indexOf(s) === i).length,
         evidence.audit.actions);
     const fileLines = auditFileLines().filter((l) => l.entry.Seq > startSeq);
     evidence.audit.files = [...new Set(fileLines.map((l) => l.file))];
@@ -545,7 +556,7 @@ async function main() {
     check('no user\'s policy changed from start to finish (GET /Users/{id}, every user)', changedAfter.length === 0, { users: serverUsers.length, changed: changedAfter });
 
     const log = logSinceStart();
-    const ownLog = log.filter((l) => /Jellyfin\.Plugin\.AccessRoles/.test(l.text) && (l.level === 'WRN' || l.level === 'ERR' || l.level === 'FTL'));
+    const ownLog = log.filter((l) => /Jellyfin\.Plugin\.AccessRoles/.test(l.text) && (l.level === 'WRN' || l.level === 'ERR' || l.level === 'FTL') && !SETTINGS_WATCH_LINE.test(l.text));
     evidence.log = { lines: log.length, saved: log.filter((l) => l.text.includes('Access Roles saved a change')).length };
     check('the log since the start has no warning or error of Access Roles', ownLog.length === 0, { own: ownLog.map((l) => l.text.slice(0, 220)) });
 }

@@ -58,6 +58,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor, sandboxLine } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -104,7 +105,9 @@ const baseUrl = (state.BaseUrl || '').replace(/\/+$/, '');
 const credentials = readJson(path.join(sandboxRoot, 'credentials.json')).users || {};
 if (!credentials.admin || !credentials.admin.token) throw new Error('no admin in credentials.json; run Initialize-Sandbox.ps1');
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
+// The Jellyfin the sandbox's line runs (dev-server.ps1's -JellyfinDir): 12.4.0 for the 12 line, 10.11.5 for 10.11.
+const JELLYFIN = sandboxLine(sandboxRoot) === '12' ? '12.4.0' : '10.11.5';
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid'), version: scalar('version') };
 
@@ -152,7 +155,7 @@ function request(method, p, user = 'admin', body = null) {
 // One admin request of the walkthrough, as curl would send it (the token as <admin>, never its value).
 async function step(label, method, p, body = null) {
     const r = await request(method, p, 'admin', body);
-    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<admin>"${body !== null ? ` -d '${JSON.stringify(body).slice(0, 300)}'` : ''}`, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<admin>"${body !== null ? ` -d '${JSON.stringify(body).slice(0, 300)}'` : ''}`, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 
@@ -347,10 +350,10 @@ let seed = [];
 
 async function main() {
     const info = await request('GET', '/System/Info/Public', null);
-    check('the sandbox answers, Jellyfin 10.11.5', info.status === 200 && info.json && info.json.Version === '10.11.5', { status: info.status, version: info.json && info.json.Version });
+    check(`the sandbox answers, Jellyfin ${JELLYFIN}`, info.status === 200 && info.json && info.json.Version === JELLYFIN, { status: info.status, version: info.json && info.json.Version });
     const installed = (await request('GET', '/Plugins')).json || [];
     const ours = installed.find((p) => idN(p.Id) === idN(plugin.guid));
-    check('Access Roles is loaded and Active, at the build.yaml version', !!ours && ours.Version === plugin.version && ours.Status === 'Active', ours ? { version: ours.Version, status: ours.Status } : 'not listed');
+    check('Access Roles is loaded and Active, at the version its build file gives for the Jellyfin this sandbox runs', !!ours && ours.Version === plugin.version && ours.Status === 'Active', ours ? { version: ours.Version, status: ours.Status } : 'not listed');
     await cleanup('earlier run');
 
     defaultRolesBefore = (await rolesList()).filter((r) => r.IsDefault).map((r) => r.Name).sort();
@@ -388,9 +391,9 @@ async function main() {
     const race = await step('another administrator: the same setting changed', 'PUT', '/AccessRoles/Admin/Settings', { ReconcileIntervalMinutes: m3 });
     const stale = await step('PUT Settings with the stale PreviewToken', 'PUT', `/AccessRoles/Admin/Settings?ifPreview=${encodeURIComponent(dry2.json.PreviewToken)}`, { ReconcileIntervalMinutes: m2 });
     const afterStale = await settings();
-    evidence.settingsRace = { status: stale.status, code: stale.json && stale.json.Code, detail: stale.json && stale.json.detail, after: afterStale.ReconcileIntervalMinutes };
+    evidence.settingsRace = { status: stale.status, code: stale.json && stale.json.code, detail: stale.json && stale.json.detail, after: afterStale.ReconcileIntervalMinutes };
     check('a save whose token another administrator\'s change of the same setting made stale is a 409 Changed naming it, nothing saved',
-        dry2.status === 200 && race.status === 200 && stale.status === 409 && stale.json && stale.json.Code === 'Changed' && /ReconcileIntervalMinutes/.test(stale.json.detail || '') && afterStale.ReconcileIntervalMinutes === m3,
+        dry2.status === 200 && race.status === 200 && stale.status === 409 && stale.json && stale.json.code === 'Changed' && /ReconcileIntervalMinutes/.test(stale.json.detail || '') && afterStale.ReconcileIntervalMinutes === m3,
         evidence.settingsRace);
     const control = await step('the negative control: the same save without ifPreview', 'PUT', '/AccessRoles/Admin/Settings', { ReconcileIntervalMinutes: m2 });
     check('the negative control: the same save without the token is saved', control.status === 200 && (await settings()).ReconcileIntervalMinutes === m2, { status: control.status });
@@ -402,9 +405,9 @@ async function main() {
         const refused = await step('PUT Settings with its token, without confirmSecretKeys', 'PUT', `/AccessRoles/Admin/Settings?ifPreview=${encodeURIComponent(dry3.json.PreviewToken)}`, withSecret);
         const afterRefused = await settings();
         check('adding a key that carries secrets: the dry run names it, and the save without confirmSecretKeys is a 400 SecretKeys, nothing saved',
-            dry3.status === 200 && stable(dry3.json.SecretKeysAdded) === stable(['network']) && refused.status === 400 && refused.json && refused.json.Code === 'SecretKeys'
+            dry3.status === 200 && stable(dry3.json.SecretKeysAdded) === stable(['network']) && refused.status === 400 && refused.json && refused.json.code === 'SecretKeys'
                 && stable(afterRefused.ConfigurationReadAllowList) === stable(list),
-            { dry: dry3.json && dry3.json.SecretKeysAdded, status: refused.status, code: refused.json && refused.json.Code });
+            { dry: dry3.json && dry3.json.SecretKeysAdded, status: refused.status, code: refused.json && refused.json.code });
     }
     const changedLines = await auditSince(seqAtStart, 'SettingsChanged');
     evidence.settingsAudit = changedLines.map((e) => ({ actor: e.Actor && e.Actor.Kind, changes: (e.Details.Changes || []).map((c) => `${c.Name}: ${c.Before} → ${c.After}`) }));
@@ -523,18 +526,18 @@ async function main() {
     // named the access it writes over, so the confirmed write is refused; put back, the same token is good again (below).
     await setOwnLibraries(kid, [seed[0], seed[1]]);
     const nativeRace = await step('POST Sync?userId=kid with the PlanToken, the kid\'s own access changed since', 'POST', `/AccessRoles/Admin/Sync?userId=${idN(kid.Id)}&reapplyDrift=true&ifPlan=${encodeURIComponent(dryUser.json.PlanToken)}`);
-    evidence.perUserNativeRace = { status: nativeRace.status, code: nativeRace.json && nativeRace.json.Code, users: ((nativeRace.json && nativeRace.json.Users) || []).map((u) => u.Name || u), kid: access(await policyOf(kid)).folders.length };
+    evidence.perUserNativeRace = { status: nativeRace.status, code: nativeRace.json && nativeRace.json.code, users: ((nativeRace.json && nativeRace.json.Users) || []).map((u) => u.Name || u), kid: access(await policyOf(kid)).folders.length };
     check('another administrator\'s change of the kid\'s own library access since the dry run makes the confirmed write a 409 Changed naming only the kid; nothing written',
-        nativeRace.status === 409 && nativeRace.json.Code === 'Changed' && stable(evidence.perUserNativeRace.users) === stable([KID]) && sameIds(access(await policyOf(kid)).folders, [seed[0], seed[1]]),
+        nativeRace.status === 409 && nativeRace.json.code === 'Changed' && stable(evidence.perUserNativeRace.users) === stable([KID]) && sameIds(access(await policyOf(kid)).folders, [seed[0], seed[1]]),
         evidence.perUserNativeRace);
     await setOwnLibraries(kid, [seed[0]]);
     // Another administrator adds a library for the kid, so the run would now write the kid other access: the plan the dry
     // run showed is stale too (the PlanToken covers what the run writes and the access it writes over).
     const raced = await step('another administrator adds a library for the kid', 'PUT', `/AccessRoles/Admin/Users/${kid.Id}`, { RoleIds: [pair.Id], Libraries: { Mode: 'Inherit', Add: [seedLibrary.Id] }, IfUpdatedAt: (await rowOf(kid)).UpdatedUtc || null });
     const staleUser = await step('POST Sync?userId=kid with the stale PlanToken', 'POST', `/AccessRoles/Admin/Sync?userId=${idN(kid.Id)}&reapplyDrift=true&ifPlan=${encodeURIComponent(dryUser.json.PlanToken)}`);
-    evidence.perUserRace = { assignment: raced.status, status: staleUser.status, code: staleUser.json && staleUser.json.Code, users: ((staleUser.json && staleUser.json.Users) || []).map((u) => u.Name || u) };
+    evidence.perUserRace = { assignment: raced.status, status: staleUser.status, code: staleUser.json && staleUser.json.code, users: ((staleUser.json && staleUser.json.Users) || []).map((u) => u.Name || u) };
     check('another administrator\'s change of what the run writes for the kid makes the write a 409 Changed naming only the kid; nothing written (both drifts left)',
-        raced.status === 200 && staleUser.status === 409 && staleUser.json.Code === 'Changed' && stable(evidence.perUserRace.users) === stable([KID])
+        raced.status === 200 && staleUser.status === 409 && staleUser.json.code === 'Changed' && stable(evidence.perUserRace.users) === stable([KID])
             && sameIds(access(await policyOf(teen)).folders, [seed[0]]) && sameIds(access(await policyOf(kid)).folders, [seed[0]]),
         evidence.perUserRace);
     const controlUser = await step('the negative control: POST Sync?userId=kid without ifPlan', 'POST', `/AccessRoles/Admin/Sync?userId=${idN(kid.Id)}&reapplyDrift=true`);
@@ -619,6 +622,9 @@ async function main() {
         await setOwnLibraries(kid, [seed[0]]);
         await step('POST Sync: the kid\'s drift reported', 'POST', '/AccessRoles/Admin/Sync');
         await waitFor('the kid drifted', async () => (await rowOf(kid)).Drift === true, 20000);
+        // Jellyfin 12.1 and later raise a user update event for the drift's policy save, and the run it asks for (2 s
+        // later) would read DriftPolicy Reapply if the save below came first: it runs under ReportOnly here.
+        await delay(3000);
     }
     // What the roles give the kid now, as Effective resolves it (the library given again and the renamed one after the
     // page; the renamed one alone without --webcheck).

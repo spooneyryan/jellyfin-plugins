@@ -1,5 +1,5 @@
 {
-  "name": "User Ratings 1.0.4.0, the Settings tab in the TV layout: in the default sandbox as admin in jellyfin-web 10.11.5's TV layout: the Settings tab has no select; the D-pad moves the focus between its controls; OK flips a switch and flips it back; OK on Save opens the dry run's dialog with the focus on Cancel; Down past the last control and Up past the first keep the focus inside it (no wrap, no way out); Back (keyCode 461) closes it with the focus back on Save, the page where it was and nothing saved; OK on Save, Down and OK on the dialog's Save save it, the focus back on Save. Every setting as it began at the end.",
+  "name": "User Ratings, the Settings tab in the TV layout: in the default sandbox as admin in jellyfin-web 10.11.5's TV layout: the Settings tab has no select; the D-pad moves the focus between its controls; OK flips a switch and flips it back; OK on Save opens the dry run's dialog with the focus on Cancel; Down past the last control and Up past the first keep the focus inside it (no wrap, no way out); Back (keyCode 461) closes it with the focus back on Save, the page where it was and nothing saved; OK on Save, Down and OK on the dialog's Save save it, the focus back on Save. Every setting as it began at the end.",
   "failOnException": false,
   "timeout": 30000,
   "steps": [
@@ -22,14 +22,14 @@
       "reload": true
     },
     {
-      "name": "admin: User Ratings 1.0.4.0 started",
+      "name": "admin: User Ratings started",
       "waitFor": "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)",
       "timeout": 40000
     },
     {
-      "name": "the served script is 1.0.4.0",
-      "assert": "window.__jfkit.jfur.version === '1.0.4.0'",
-      "message": "User Ratings 1.0.4.0 is not the script the page loaded"
+      "name": "the served script is this checkout's build for the sandbox's Jellyfin line",
+      "assert": "window.__jfkit.jfur.version === (parseInt(ApiClient.appVersion(), 10) >= 12 ? '2.1.0.0' : '1.1.0.0')",
+      "message": "the page loaded another build of User Ratings And Reviews than this checkout's"
     },
     {
       "name": "the settings before the run",
@@ -39,8 +39,8 @@
     },
     {
       "name": "the settings this run changes are at their defaults",
-      "assert": "(() => { const s = __vars.before.Settings; return s.EnableRatings === true && s.EnableReviews === true && s.WhoCanRate === 'AllUsers' && s.RaterUserIds.length === 0 && s.RateableItemTypes.indexOf('Movie') >= 0 && s.RateableItemTypes.indexOf('Trailer') < 0 && s.EnableTopRatedPage === true && s.MirrorToUserData === false && s.ReviewsPageSize < 50 && s.MaxReviewLength < 20000 && s.MinRatingsForAverage < 10 && s.SnapshotsToKeep < 365 && s.DetachedRetentionDays < 36500 && s.ModerationLogDays < 3650; })()",
-      "message": "start with the defaults for EnableRatings, EnableReviews, WhoCanRate (AllUsers, nobody chosen), RateableItemTypes (Movie in, Trailer out), EnableTopRatedPage and MirrorToUserData, and every number under its largest"
+      "assert": "(() => { const s = __vars.before.Settings; return s.EnableRatings === true && s.EnableReviews === true && s.WhoCanRate === 'AllUsers' && s.RaterUserIds.length === 0 && s.RateableItemTypes.indexOf('Movie') >= 0 && s.RateableItemTypes.indexOf('Trailer') < 0 && s.ReviewsPageSize < 50 && s.MaxReviewLength < 20000 && s.MinRatingsForAverage < 10 && s.SnapshotsToKeep < 365 && s.DetachedRetentionDays < 36500 && s.ModerationLogDays < 3650; })()",
+      "message": "start with the defaults for EnableRatings, EnableReviews, WhoCanRate (AllUsers, nobody chosen), RateableItemTypes (Movie in, Trailer out), and every number under its largest"
     },
     {
       "name": "viewer's and viewer2's ids",
@@ -76,7 +76,7 @@
     },
     {
       "name": "the page, its tabs, and the Settings tab mounted with every setting",
-      "waitFor": "!!document.querySelector('#UserRatingsConfigPage:not(.hide) #UserRatingsTabs') && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 32 && !!document.querySelector('#UserRatingsSettingsRoot .jfur-set-save:not(.hide)')",
+      "waitFor": "!!document.querySelector('#UserRatingsConfigPage:not(.hide) #UserRatingsTabs') && document.querySelectorAll('#UserRatingsSettingsRoot .jfur-set-row').length === 24 && !!document.querySelector('#UserRatingsSettingsRoot .jfur-set-save:not(.hide)')",
       "timeout": 30000
     },
     {

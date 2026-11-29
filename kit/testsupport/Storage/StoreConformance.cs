@@ -361,7 +361,7 @@ internal sealed record StoreOpenOptions(IJsonMigration? ExtraMigration = null, I
 /// <summary>
 /// A file a store must load unchanged (at the current version) or migrate (at an older one).
 /// </summary>
-/// <param name="Name">What the file is, for example <c>Bookmarks 1.0.0</c>.</param>
+/// <param name="Name">What the file is, for example <c>schema 1</c>.</param>
 /// <param name="Content">The file's exact bytes.</param>
 /// <param name="Version">Its schema version (1 when it has no <c>Version</c>).</param>
 /// <param name="Records">How many records the store must find in it.</param>

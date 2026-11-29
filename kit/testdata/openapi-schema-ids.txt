@@ -2,10 +2,10 @@
 # A type of ours whose schema id is listed here breaks GET /api-docs/openapi.json for the whole server.
 # Read by kit/testsupport/Api/SchemaPrefixChecks.cs.
 #
-# Seeded on 2026-09-29 from the OpenAPI document of a sandbox with Jellyfin 10.11.5, Bookmarks 1.0 and the newest copy
-# of each of those community plugins, minus Bookmarks 1.0's own 8 ids: 409 ids, 357 from core and 52 from the community
-# plugins. Refresh it after a Jellyfin or community-plugin update: list the schema ids of GET /api-docs/openapi.json in
-# a sandbox with the same plugins, then remove our own plugins' ids.
+# Taken from the OpenAPI document of a test server running Jellyfin 10.11.5 and the copy of each community plugin current
+# at the time, minus our own plugins' ids: 409 ids, 357 from core and 52 from the community plugins. Refresh it after a
+# Jellyfin or community-plugin update: list the schema ids of GET /api-docs/openapi.json in a test server with the
+# same plugins, then remove our own plugins' ids.
 
 # --- core (Jellyfin 10.11.5)
 AccessSchedule
@@ -366,8 +366,8 @@ VirtualFolderInfo
 WebSocketMessage
 XbmcMetadataOptions
 
-# --- community plugins (Jellyfin Enhanced 12.8, Intro Skipper, Reports, Media Bar, Open Subtitles, Plugin Pages, Custom Tabs,
-# --- File Transformation, Playback Reporting, JavaScript Injector)
+# --- community plugins: Jellyfin Enhanced, Intro Skipper, Reports, Media Bar, Open Subtitles, Plugin Pages, Custom Tabs,
+# --- File Transformation, Playback Reporting and JavaScript Injector
 AddBookmarkPayload
 AnalysisMode
 AnalyzerAction

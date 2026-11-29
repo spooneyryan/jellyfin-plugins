@@ -1,0 +1,30 @@
+name: Suggest an idea or ask a question
+description: An idea for a plugin, or a question about using one.
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Which plugin?
+      options:
+        - Access Roles
+        - Bookmarks And Clips
+        - Library Maintenance
+        - Smart Search And Dynamic Collections
+        - Tag Cloud
+        - User Ratings And Reviews
+        - All of them, or something new
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Your idea or question
+      description: For an idea, say what you're trying to do. That often matters more than the feature itself.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Plugin and Jellyfin versions, if it is about what you have now
+      placeholder: "Tag Cloud 2.2.1 on Jellyfin 12.4.0"

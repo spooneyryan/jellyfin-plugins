@@ -1,7 +1,7 @@
 ---
 name: "Smart Search And Dynamic Collections"
 guid: "d92488d5-409f-4ad0-af1d-3615db9d0513"
-version: "1.2.2.0"
+version: "1.3.0.0"
 targetAbi: "10.11.5.0"
 framework: "net9.0"
 overview: "Search by almost any detail, save and share searches, and build collections that update themselves"
@@ -20,6 +20,30 @@ owner: "NoRepine"
 artifacts:
 - "Jellyfin.Plugin.SmartSearch.dll"
 changelog: |
+  1.3.0
+  - "Auto-collections" are now called dynamic collections everywhere
+    you read it, including the scheduled task, now "Smart Search:
+    Refresh dynamic collections".
+  - The daily snapshots now cover the dynamic collections too. The
+    settings page lists both kinds, and you can check and restore
+    either one there.
+  - After a restore, a dynamic collection no longer undoes your own
+    adds and removes. It holds every removal for your review, and the
+    review says why.
+  - Keep these items now also lets go of links to deleted items, so
+    the same review doesn't come back at the next update.
+  - The settings page no longer saves a blank form when it couldn't
+    load your settings.
+  - Giving a deleted user's dynamic collection to someone else now
+    asks first, and Delete says what else goes with it.
+  - The Dynamic collections list no longer jumps or loses your place
+    while an update runs.
+  - A link whose rules are too long no longer searches for everything:
+    it runs nothing and says why.
+  - In the TV layout, rules no longer have a large empty gap.
+  - The server log says what dynamic collections do, and by whom.
+  - The server log warns when the dynamic collections' run state file
+    has gone missing, as it did when the file couldn't be read.
   1.2.2
   - After updating from a version installed under the old name,
     Smart Search, Jellyfin could fail to start. This is fixed.

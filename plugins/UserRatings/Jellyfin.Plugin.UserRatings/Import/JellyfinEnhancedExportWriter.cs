@@ -24,10 +24,9 @@ namespace Jellyfin.Plugin.UserRatings.Import;
 /// Left out, each counted by its reason: a rating on an item kind JE doesn't review (<c>NotInJe</c>: music, books, home
 /// videos...), one whose title has no TMDb id (<c>NoTmdbId</c>), a former member's (<c>FormerMember</c>: no user here for JE
 /// to show), a detached rating Jellyfin Enhanced didn't give (<c>Detached</c>: its title isn't in the library, and
-/// imported back it would be a second, detached copy), an archived one it didn't give (<c>Archived</c>, since 0.3.24: a
-/// review of 0.3.23 found archived ratings dropped without a count), and, while the export leaves them out (the
-/// default), one of a title some member can't open (<c>RestrictedLibrary</c>, since 0.3.24, JE 12.14
-/// serving every review by TMDb id to any signed-in user). A detached or archived rating JE's import made stays in, with
+/// imported back it would be a second, detached copy), an archived one it didn't give (<c>Archived</c>,
+/// counted like the others), and, while the export leaves them out (the default), one of a title some member can't open
+/// (<c>RestrictedLibrary</c>: JE 12.14 serves every review by TMDb id to any signed-in user). A detached or archived rating JE's import made stays in, with
 /// its stored identity (imported back it is <c>AlreadyImported</c>). Copies of one title a member rated in two libraries
 /// are one key in JE: the newer is written (<c>MergedCopies</c>). A review over JE's 2,000 characters is written whole and
 /// counted (<c>OverJeLimit</c>): JE shows it but refuses to save an edit of it. The writer reads nothing and writes nothing
@@ -50,10 +49,10 @@ internal static class JellyfinEnhancedExportWriter
     /// <summary>A detached rating that didn't come from Jellyfin Enhanced.</summary>
     public const string Detached = "Detached";
 
-    /// <summary>An archived rating that didn't come from Jellyfin Enhanced (since 0.3.24).</summary>
+    /// <summary>An archived rating that didn't come from Jellyfin Enhanced.</summary>
     public const string Archived = "Archived";
 
-    /// <summary>A rating of a title some member can't open, while the export leaves those out (since 0.3.24).</summary>
+    /// <summary>A rating of a title some member can't open, while the export leaves those out.</summary>
     public const string RestrictedLibrary = "RestrictedLibrary";
 
     /// <summary>The most characters Jellyfin Enhanced 12.14 saves in a review ("Review content must not exceed 2000 characters.").</summary>

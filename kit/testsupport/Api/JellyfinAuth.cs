@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 namespace Jellyfin.Plugin.Kit.TestSupport.Api;
 
 /// <summary>
-/// A copy of Jellyfin 10.11.5's authentication claims and its <c>RequiresElevation</c> policy, for tests of
+/// A copy of Jellyfin 10.11.5's authentication claims and its <c>RequiresElevation</c> policy (the same in 12.4), for tests of
 /// <c>CurrentUser</c> and of controllers. Jellyfin.Api has no package, so the literals are copied and cited.
 /// </summary>
 internal static class JellyfinAuth

@@ -36,6 +36,11 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor, sandboxLine } from './plugin-build.mjs';
+
+// The probes change Access Roles' settings through Jellyfin's plugin configuration endpoint on purpose; the plugin logs each
+// such change (a Warning when it switches a protection off), which is expected here, not a finding.
+const SETTINGS_WATCH_LINE = /AccessRolesSettingsWatch: Access Roles' settings were changed outside its Settings tab/;
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -70,7 +75,9 @@ const baseUrl = (state.BaseUrl || '').replace(/\/+$/, '');
 const credentials = readJson(path.join(sandboxRoot, 'credentials.json')).users || {};
 if (!credentials.admin || !credentials.admin.token) throw new Error('no admin in credentials.json; run Initialize-Sandbox.ps1');
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
+// The Jellyfin the sandbox's line runs (dev-server.ps1's -JellyfinDir): 12.4.0 for the 12 line, 10.11.5 for 10.11.
+const JELLYFIN = sandboxLine(sandboxRoot) === '12' ? '12.4.0' : '10.11.5';
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid'), version: scalar('version') };
 const CONFIGURATION_PATH = `/Plugins/${plugin.guid}/Configuration`;
@@ -124,7 +131,7 @@ function request(method, p, user = 'admin', body = null, deviceId = undefined) {
 // One request of the walkthrough, as curl would send it (the token as <admin>, never its value).
 async function step(label, method, p, body = null) {
     const r = await request(method, p, 'admin', body);
-    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<admin>"${body !== null ? ` -d '${JSON.stringify(body)}'` : ''}`, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<admin>"${body !== null ? ` -d '${JSON.stringify(body)}'` : ''}`, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 
@@ -320,10 +327,10 @@ let configurationToRestore = null;
 
 async function main() {
     const info = await request('GET', '/System/Info/Public', null);
-    check('the sandbox answers, Jellyfin 10.11.5', info.status === 200 && info.json && info.json.Version === '10.11.5', { status: info.status, version: info.json && info.json.Version });
+    check(`the sandbox answers, Jellyfin ${JELLYFIN}`, info.status === 200 && info.json && info.json.Version === JELLYFIN, { status: info.status, version: info.json && info.json.Version });
     const installed = (await request('GET', '/Plugins', 'admin')).json || [];
     const ours = installed.find((p) => idN(p.Id) === idN(plugin.guid));
-    check('Access Roles is loaded and Active, at the build.yaml version', !!ours && ours.Version === plugin.version && ours.Status === 'Active', ours ? { version: ours.Version, status: ours.Status } : 'not listed');
+    check('Access Roles is loaded and Active, at the version its build file gives for the Jellyfin this sandbox runs', !!ours && ours.Version === plugin.version && ours.Status === 'Active', ours ? { version: ours.Version, status: ours.Status } : 'not listed');
 
     const configuration = await getConfiguration();
     configurationToRestore = { EnforcementEnabled: configuration.EnforcementEnabled, LibrarySyncEnabled: configuration.LibrarySyncEnabled, DriftPolicy: configuration.DriftPolicy };
@@ -584,7 +591,7 @@ try {
         const left = cleanupResult.probeLeft || {};
         check('afterwards nothing of the probe\'s is left (roles, managed users, users, default roles) and the settings are as before',
             left.roles === 0 && left.managed === 0 && left.users === 0 && left.defaultRoles === 0 && cleanupResult.configurationRestored, cleanupResult);
-        const log = logSinceStart().filter((l) => /Jellyfin\.Plugin\.AccessRoles/.test(l.text) && (l.level === 'WRN' || l.level === 'ERR' || l.level === 'FTL'));
+        const log = logSinceStart().filter((l) => /Jellyfin\.Plugin\.AccessRoles/.test(l.text) && (l.level === 'WRN' || l.level === 'ERR' || l.level === 'FTL') && !SETTINGS_WATCH_LINE.test(l.text));
         // A post-write check's finding after a sign-in or a save of the walkthrough is the 10.11.5 race's, not an error.
         const expected = log.filter((l) => l.level === 'WRN' && /the server enforces .* \((Reverted|Changed)\)/.test(l.text));
         evidence.log = { warnings: log.length, expectedRaceWarnings: expected.length };

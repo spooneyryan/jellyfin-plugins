@@ -109,7 +109,7 @@
       "waitFor": "__lmm.log('/LibraryMaintenance/Move/Plan').length > __s.plans && __lmm.settled()"
     },
     {
-      "waitFor": "/^Showing \\d+ of 1999 folders\\.$/.test(__lmm.text('.jflm-move-count') || '')"
+      "waitFor": "/^Showing \\d+ of 1,?999 folders\\.$/.test(__lmm.text('.jflm-move-count') || '')"
     },
     {
       "name": "phone: the filter (typed)",

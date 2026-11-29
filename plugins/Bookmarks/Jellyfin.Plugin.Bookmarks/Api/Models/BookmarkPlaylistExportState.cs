@@ -1,7 +1,7 @@
 namespace Jellyfin.Plugin.Bookmarks.Api.Models;
 
 /// <summary>
-/// Where a playlist export is (since 1.5.0 / 2.3.0).
+/// Where a playlist export is.
 /// </summary>
 public enum BookmarkPlaylistExportState
 {

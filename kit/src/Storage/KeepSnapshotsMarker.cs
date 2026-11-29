@@ -12,7 +12,7 @@ namespace Jellyfin.Plugin.Kit.Storage;
 /// <summary>
 /// Records, writes and reads a store's <c>&lt;file&gt;.keep-snapshots</c> marker (<see cref="KeptSnapshots{TStatus}"/>),
 /// the same for the JSON store and the SQLite database: <c>{KeepSnapshotsBeforeUtc, SinceUtc, Reason, Incident,
-/// Snapshots}</c>, and <c>ReleaseBeforeUtc</c> for names recorded from an earlier version's marker.
+/// Snapshots}</c>, and <c>ReleaseBeforeUtc</c> for names recorded from a marker of the older shape (a time only).
 /// </summary>
 internal static class KeepSnapshotsMarker
 {
@@ -22,8 +22,8 @@ internal static class KeepSnapshotsMarker
     private const string BeforeProperty = "KeepSnapshotsBeforeUtc";
 
     /// <summary>
-    /// How far ahead of now a marker's <c>KeepSnapshotsBeforeUtc</c> may be (since Bookmarks 1.2.1): a week, well past the
-    /// snapshots of a clock that was a day or two ahead, which an earlier version must keep by that time.
+    /// How far ahead of now a marker's <c>KeepSnapshotsBeforeUtc</c> may be: a week, well past the
+    /// snapshots of a clock that was a day or two ahead, which an earlier plugin version must keep by that time.
     /// </summary>
     public static readonly TimeSpan MaxAhead = TimeSpan.FromDays(7);
 
@@ -31,9 +31,9 @@ internal static class KeepSnapshotsMarker
     /// Records every snapshot there is now, daily and pre-operation, by name (an incident: the data started empty, or was
     /// restored from a snapshot or a stale backup). The time is the later of now, the newest snapshot's time plus a second
     /// and the existing marker's, so it is never moved back and is later than every kept snapshot even after the clock moved
-    /// back (what an earlier version reads as "every snapshot dated before it"); but never later than
-    /// <see cref="CapOf"/>, a week ahead (since Bookmarks 1.2.1): a snapshot dated further ahead (taken while the clock was
-    /// wrong) would otherwise make an earlier version, after a downgrade, keep every snapshot it takes for years. Such a snapshot is still
+    /// back (what an earlier plugin version reads as "every snapshot dated before it"); but never later than
+    /// <see cref="CapOf"/>, a week ahead: a snapshot dated further ahead (taken while the clock was
+    /// wrong) would otherwise make an earlier plugin version, after a downgrade, keep every snapshot it takes for years. Such a snapshot is still
     /// kept by name here, and an earlier version keeps it as the newest by date.
     /// </summary>
     /// <typeparam name="TStatus">The store's status.</typeparam>
@@ -122,8 +122,8 @@ internal static class KeepSnapshotsMarker
 
     /// <summary>
     /// Reads the marker, or <c>null</c> when there is none. Formats: the names (<c>Snapshots</c>); and, written by
-    /// earlier versions, a time that kept every snapshot dated before it: Bookmarks 1.1's <c>{KeepSnapshotsBeforeUtc,
-    /// Reason}</c>, 1.2's first <c>{KeepSnapshotsBeforeUtc, SinceUtc, Reason}</c>, and (with
+    /// earlier plugin versions, a time that kept every snapshot dated before it: <c>{KeepSnapshotsBeforeUtc,
+    /// Reason}</c>, <c>{KeepSnapshotsBeforeUtc, SinceUtc, Reason}</c>, and (with
     /// <paramref name="readsPlainTime"/>) a development build's SQLite database's, the time alone as text. Those are
     /// recorded by name once (the marker rewritten, its fields kept): the snapshots there are now dated before the
     /// time, and only one of them dated before the incident (<c>SinceUtc</c>, else the time) releases them, since one
@@ -211,8 +211,8 @@ internal static class KeepSnapshotsMarker
     }
 
     /// <summary>
-    /// The latest <c>KeepSnapshotsBeforeUtc</c> a marker holds (since Bookmarks 1.2.1): <see cref="MaxAhead"/> after now.
-    /// Only an earlier version reads the time (this one keeps by name), and it keeps every snapshot dated before it until
+    /// The latest <c>KeepSnapshotsBeforeUtc</c> a marker holds: <see cref="MaxAhead"/> after now.
+    /// Only an earlier plugin version reads the time (this one keeps by name), and it keeps every snapshot dated before it until
     /// the marker goes: a time far ahead, from a snapshot taken while the clock was wrong or a marker written then, would
     /// keep every snapshot it takes for years. A snapshot dated later than this is never rotated out by name here, and an
     /// earlier version keeps it as the newest by date.

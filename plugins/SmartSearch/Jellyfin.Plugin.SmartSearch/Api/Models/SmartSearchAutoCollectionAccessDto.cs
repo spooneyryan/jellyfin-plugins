@@ -1,9 +1,9 @@
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
-/// <summary>What the caller may do with auto-collections, so the page shows their tab only to those who may use it.</summary>
+/// <summary>What the caller may do with dynamic collections, so the page shows their tab only to those who may use it.</summary>
 public sealed class SmartSearchAutoCollectionAccessDto
 {
-    /// <summary>Gets or sets a value indicating whether auto-collections are on (the setting <c>EnableAutoCollections</c>).</summary>
+    /// <summary>Gets or sets a value indicating whether dynamic collections are on (the setting <c>EnableAutoCollections</c>).</summary>
     public bool Enabled { get; set; }
 
     /// <summary>Gets or sets a value indicating whether the caller manages collections: an administrator, or a user allowed to manage collections.</summary>

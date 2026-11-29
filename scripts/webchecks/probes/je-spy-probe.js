@@ -1,7 +1,6 @@
 // Jellyfin Enhanced (JE) action spies for the je checks of our name dialog's keys next to JE's shortcuts.
-// Loaded by webcheck's initScript into every document before any page script. Taken from an earlier experiment's probe
-// (not in this repository): once JE has registered its key listener, its key actions on window.JellyfinEnhanced
-// (toast, jumpToPercentage, resetPlaybackSpeed, skipIntroOutro, ...) and its bookmark modal are wrapped (pass-through) and
+// Loaded by webcheck's initScript into every document before any page script. Once JE has registered its key
+// listener, its key actions on window.JellyfinEnhanced (toast, jumpToPercentage, resetPlaybackSpeed, skipIntroOutro, ...) and its bookmark modal are wrapped (pass-through) and
 // every call logged, and clicks on the jellyfin-web buttons JE's shortcuts click are logged, so "JE did nothing" is
 // observed rather than inferred. It never prevents, stops or changes an event.
 (function () {

@@ -32,7 +32,7 @@ public sealed class FallbackRouteRenderTests
 
         var fragment = FallbackRouteHeadFragment.Render(kit.Options, NoServices)!;
 
-        var expectedHead = FallbackRouteHeadFragment.Build("jfkt", ("alpha", "Alpha"), ("beta", "Beta"));
+        var expectedHead = FallbackRouteHeadFragmentTests.BuildFragment("jfkt", ("alpha", "Alpha"), ("beta", "Beta"));
         Assert.StartsWith(expectedHead, fragment, StringComparison.Ordinal);
         Assert.Equal(
             "<script type=\"application/json\" data-jfkt-head data-jfkt-pages>{\"mode\":\"Auto\",\"nav\":false,\"off\":[\"beta\"],\"pages\":[\"alpha\",\"beta\"]}</script>",

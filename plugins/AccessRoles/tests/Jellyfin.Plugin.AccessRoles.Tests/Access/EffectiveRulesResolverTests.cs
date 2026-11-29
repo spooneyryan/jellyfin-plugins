@@ -432,7 +432,12 @@ public sealed class EffectiveRulesResolverTests
         var open = Resolve(user, Assign(user, [LocksOnly]), LocksOnly);
         var locked = Resolve(user, Assign(user, [Kid]), Kid);
 
+#if JELLYFIN_12
+        // Jellyfin 12 asks for an administrator for every Live TV settings write itself: no lock to mention.
+        Assert.Contains("EnableLiveTvManagement is on: this user can schedule and delete recordings.", open.Warnings);
+#else
         Assert.Contains(open.Warnings, w => w.Contains("without the AdminSurfaces lock", StringComparison.Ordinal));
+#endif
         Assert.Contains("EnableLiveTvManagement is on: this user can schedule and delete recordings.", locked.Warnings);
     }
 

@@ -54,7 +54,7 @@ const AR_IMPORT_SKIPPED = {
 
 // A user, a library or a record of the report: its name, else its id.
 function arImportName(item) {
-    return (item && (item.Name || item.LastKnownName)) || ('id ' + arId(item && (item.Id || item.ExportId || item.UserId || item.OldId)));
+    return (item && (item.Name || item.LastKnownName)) || ('id ' + kit.id(item && (item.Id || item.ExportId || item.UserId || item.OldId)));
 }
 
 function arImportCounts(counts) {
@@ -79,21 +79,21 @@ function arImportReport(report, libraryName) {
     });
     const rows = [
         ['From', report.Source === 'Snapshot'
-            ? 'The snapshot ' + report.SourceName + ' (' + arDate(report.SourceUtc) + ')'
-            : 'An export of Access Roles ' + (report.SourceName || '') + ' made ' + arDate(report.SourceUtc) + (report.SameServer ? ' on this server' : ' on another server')],
+            ? 'The snapshot ' + report.SourceName + ' (' + kit.format.dateTime(report.SourceUtc) + ')'
+            : 'An export of Access Roles ' + (report.SourceName || '') + ' made ' + kit.format.dateTime(report.SourceUtc) + (report.SameServer ? ' on this server' : ' on another server')],
         ['Users found here', mapped.length + (report.MapUsersBy === 'Name' ? ', by name' : ', by id')],
         ['Roles', arImportCounts(records.Roles)],
         ['Users\' roles and overrides', arImportCounts(records.Assignments)]
     ];
     if (records.Ledger && records.Ledger.Added) {
-        rows.push(['Original access filled in', arCount(records.Ledger.Added, 'user')]);
+        rows.push(['Original access filled in', kit.format.count(records.Ledger.Added, 'user')]);
     }
 
     const parts = [arTable(rows)];
     if (unknown.length) {
         parts.push(arHeading(4, 'Users not found here (' + unknown.length + '): nothing is written for them'));
         parts.push(arList(unknown.map(function (u) {
-            return arImportName(u) + ': ' + (AR_IMPORT_USER_REASONS[u.Reason] || u.Reason) + ', ' + arCount(u.Records || 0, 'record');
+            return arImportName(u) + ': ' + (AR_IMPORT_USER_REASONS[u.Reason] || u.Reason) + ', ' + kit.format.count(u.Records || 0, 'record');
         })));
     }
 
@@ -141,24 +141,6 @@ function arDataQuery(options, extra) {
     return query;
 }
 
-// The text of a file the admin picked (Blob.text, else a FileReader).
-function arReadFile(file) {
-    if (file && typeof file.text === 'function') {
-        return Promise.resolve(file.text());
-    }
-
-    return new Promise(function (resolve, reject) {
-        const reader = new FileReader();
-        reader.onload = function () {
-            resolve(String(reader.result || ''));
-        };
-        reader.onerror = function () {
-            reject(new Error('The file couldn\'t be read.'));
-        };
-        reader.readAsText(file);
-    });
-}
-
 function arDataTab(ctx) {
     const loading = arEl('p', { id: 'AccessRolesDataLoading', text: 'Loading…' });
     const content = arEl('div', { id: 'AccessRolesData' });
@@ -178,9 +160,10 @@ function arDataTab(ctx) {
         forget();
     });
     usersBy.select.setAttribute('data-ar-import', 'users-by');
+    // Off until a status has been read: without it nothing says the data can be imported into.
     const checkButton = arButton('Check the file', function () {
-        arBusy(checkButton, check);
-    });
+        arBusy(checkButton, check, statusRead);
+    }, { disabled: true });
     checkButton.id = 'AccessRolesImportCheck';
     const mergeButton = arButton('Merge…', function () {
         arBusy(mergeButton, function () {
@@ -243,9 +226,19 @@ function arDataTab(ctx) {
         return !!ctx.readOnly;
     }
 
+    function statusRead() {
+        return !!ctx.statusRead;
+    }
+
+    // Why the import and the restores are off: the status couldn't be loaded, or the data file is read-only.
+    function whyOff() {
+        return statusRead() ? 'The data file is read-only: nothing can be imported until it is put right.'
+            : 'The status couldn\'t be loaded: nothing can be imported until it is. Refresh on the Overview tab to try again.';
+    }
+
     function forget() {
         checked = null;
-        arClear(importReport);
+        kit.clear(importReport);
         importError.textContent = '';
         mergeButton.disabled = true;
         replaceButton.disabled = true;
@@ -258,11 +251,8 @@ function arDataTab(ctx) {
     function exportData() {
         exportError.textContent = '';
         return arAdmin.exportData().then(function (response) {
-            const name = arFileName(response, 'accessroles-export.json');
-            return Promise.resolve(typeof response.blob === 'function' ? response.blob() : response.text().then(function (text) {
-                return new Blob([text], { type: 'application/json' });
-            })).then(function (blob) {
-                arDownload(blob, name);
+            const name = kit.fileName(response, 'accessroles-export.json');
+            return kit.download(response, name, { className: arClass('download') }).then(function () {
                 kit.toast('The data is saved as ' + name + '.');
             });
         }).then(null, function (e) {
@@ -274,7 +264,7 @@ function arDataTab(ctx) {
         mergeButton.disabled = readOnly();
         replaceButton.disabled = readOnly();
         if (readOnly()) {
-            importError.textContent = 'The data file is read-only: nothing can be imported until it is put right.';
+            importError.textContent = whyOff();
         }
     }
 
@@ -288,7 +278,7 @@ function arDataTab(ctx) {
         }
 
         const by = usersBy.select.value;
-        return arReadFile(file).then(function (text) {
+        return kit.readFile(file).then(function (text) {
             let body;
             try {
                 body = JSON.parse(text);
@@ -358,12 +348,12 @@ function arDataTab(ctx) {
     }
 
     function snapshotLabel(s) {
-        return (s.Kind === 'PreOp' ? 'before ' + (s.Operation || 'an operation') : 'daily') + ', ' + arDate(s.Utc)
+        return (s.Kind === 'PreOp' ? 'before ' + kit.labels.snapshotOperation(s.Operation) : 'daily') + ', ' + kit.format.dateTime(s.Utc)
             + (typeof s.Size === 'number' ? ', ' + kit.format.size(s.Size) : '') + (s.SchemaVersion ? ', schema ' + s.SchemaVersion : '');
     }
 
     function renderSnapshots() {
-        arClear(snapshots);
+        kit.clear(snapshots);
         if (!snapshotList) {
             snapshots.appendChild(arHint('Loading the snapshots…'));
             return;
@@ -386,7 +376,7 @@ function arDataTab(ctx) {
                 }, function () {
                     return !readOnly();
                 });
-            }, { disabled: readOnly(), title: readOnly() ? 'The data file is read-only.' : null });
+            }, { disabled: readOnly(), title: readOnly() ? whyOff() : null });
             button.setAttribute('data-snapshot', s.Name);
             return arEl('li', { class: arClass('snapshot') }, [arEl('span', { text: s.Name + ': ' + snapshotLabel(s) + ' ' }), button]);
         })));
@@ -403,7 +393,7 @@ function arDataTab(ctx) {
     }
 
     function restore(snapshot) {
-        arClear(snapshotsResult);
+        kit.clear(snapshotsResult);
         return arReview({
             title: 'Restore ' + snapshot.Name,
             intro: 'The roles, the users\' roles and overrides and the default roles become this snapshot\'s (' + snapshotLabel(snapshot) + '). A snapshot of what it replaces is taken first. Afterwards the library sync writes nothing until you have seen its dry run and confirmed it on the Overview.',
@@ -443,26 +433,27 @@ function arDataTab(ctx) {
         }
 
         arShow(loading, false);
-        arClear(content);
+        kit.clear(content);
+        checkButton.disabled = !statusRead();
         const store = d.Store || {};
         const records = d.Records || {};
         const settings = ctx.settings;
         content.appendChild(arStatusSection('Data file', [
             ['Name', store.Name],
             ['File', store.File],
-            ['Schema', store.Version + (store.CurrentVersion && store.Version !== store.CurrentVersion ? ' (this build writes ' + store.CurrentVersion + ')' : '')],
-            ['Status', store.Status + (store.ReadOnly ? ', read-only: nothing can be changed until it is put right' : '')],
+            ['Schema', arStoreSchema(store)],
+            ['Status', arStoreStatus(store, ', read-only: nothing can be changed until it is put right')],
             ['Message', store.Message || 'None'],
-            ['Last snapshot', arDate(store.LastSnapshotUtc) || 'None yet'],
+            ['Last snapshot', kit.format.dateTime(store.LastSnapshotUtc) || 'None yet'],
             ['Snapshots kept', settings ? (settings.SnapshotsToKeep === 0 ? 'None (switched off)' : 'The last ' + settings.SnapshotsToKeep) : 'See the Settings tab'],
-            ['Audit log kept', settings ? (settings.AuditRetentionMonths === 0 ? 'Without a time limit' : arCount(settings.AuditRetentionMonths, 'month')) + ', 50 MB at most' : 'See the Settings tab']
+            ['Audit log kept', settings ? (settings.AuditRetentionMonths === 0 ? 'Without a time limit' : kit.format.count(settings.AuditRetentionMonths, 'month')) + ', 50 MB at most' : 'See the Settings tab']
         ]));
         const kept = store.KeptFiles || [];
         content.appendChild(arEl('div', { class: arClass('section'), id: 'AccessRolesKeptFiles' }, [
             arHeading(4, 'Copies kept next to it (' + (store.KeptFileCount || 0) + ')'),
             kept.length
                 ? arEl('ul', { class: arClass('list') }, kept.map(function (f) {
-                    return arEl('li', { text: f.Name + ': ' + (f.Kind || 'copy') + (f.SchemaVersion ? ', schema ' + f.SchemaVersion : '') + ', ' + arDate(f.Utc) + (typeof f.Size === 'number' ? ', ' + kit.format.size(f.Size) : '') });
+                    return arEl('li', { text: f.Name + ': ' + (f.Kind || 'copy') + (f.SchemaVersion ? ', schema ' + f.SchemaVersion : '') + ', ' + kit.format.dateTime(f.Utc) + (typeof f.Size === 'number' ? ', ' + kit.format.size(f.Size) : '') });
                 }))
                 : arHint('None: no upgrade or corrupt load has kept one.')
         ]));
@@ -483,9 +474,13 @@ function arDataTab(ctx) {
         renderSnapshots();
     }
 
+    // Export works without the status; the import waits for it (a check already made is kept for when it loads).
     function failed() {
         arShow(loading, true);
-        loading.textContent = 'The data file\'s status couldn\'t be loaded. The server log has the details.';
+        loading.textContent = 'The data file\'s status couldn\'t be loaded, so nothing can be imported until it is. Refresh on the Overview tab to try again; the server log has the details.';
+        checkButton.disabled = true;
+        mergeButton.disabled = true;
+        replaceButton.disabled = true;
     }
 
     // The settings it shows are read once, with the Settings tab's; the snapshots each time the tab is shown.

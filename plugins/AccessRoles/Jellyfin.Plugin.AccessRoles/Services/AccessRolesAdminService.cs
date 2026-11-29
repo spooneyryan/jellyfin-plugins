@@ -36,8 +36,8 @@ namespace Jellyfin.Plugin.AccessRoles.Services;
 /// 409 <c>NoFullAdministrator</c>), the ledger kept, and the users' names. A dry run does the same on the stored document
 /// and saves nothing. The audit lines follow a saved change; a change that changes nothing writes nothing.</para>
 /// <para><b>Nothing here writes a user's policy or blocks a request</b>: the preview's <c>PolicyWrite</c> and the
-/// ledger's pending releases say what the library sync will write; a save raises the store's change, which starts it
-/// (since 0.9.3), and <see cref="SyncAsync"/> runs it at once.</para>
+/// ledger's pending releases say what the library sync will write; a save raises the store's change, which starts it,
+/// and <see cref="SyncAsync"/> runs it at once.</para>
 /// </remarks>
 internal sealed partial class AccessRolesAdminService : IAccessRolesAdmin, IAccessRolesAudit
 {
@@ -681,7 +681,7 @@ internal sealed partial class AccessRolesAdminService : IAccessRolesAdmin, IAcce
                 var document = context.Document;
                 var name = document.KnownLibraries.FirstOrDefault(k => k.Id.Equals(libraryId))?.Name
                     ?? document.Roles.SelectMany(r => r.Libraries.Refs).FirstOrDefault(x => x.Id.Equals(libraryId))?.NameAtSelection;
-                // Its grants go and its exclusions stay (1.0.1): a library only exclusions name has nothing to purge.
+                // Its grants go and its exclusions stay: a library only exclusions name has nothing to purge.
                 var purged = LibraryLifecycle.Purge(document, libraryId)
                     ?? throw (LibraryLifecycle.IsExcluded(document, libraryId)
                         ? PluginException.Conflict("Only exclusions refer to library " + (name is null ? AccessRolesAuditDetails.Id(libraryId) : "\"" + name + "\"") + " now (an All except… role or a user's own Remove list): they keep leaving it out, so a library created again under its id stays left out of them, also after Grant again. To drop one, take the library out of that role or out of that user's Remove list.")
@@ -737,7 +737,7 @@ internal sealed partial class AccessRolesAdminService : IAccessRolesAdmin, IAcce
                 "Look at what the library sync would write first: POST /AccessRoles/Admin/Sync?dryRun=true, then confirm with confirmRestore=true and its PlanToken as ifPlan. Nothing was changed, and the sync stays paused.");
         }
 
-        // The confirmation is of the plan the admin saw (since 0.9.16): while held, ifPlan is required, so a hold another
+        // The confirmation is of the plan the admin saw: while held, ifPlan is required, so a hold another
         // restore began since that dry run (whose own dry run is then required) or another plan is never confirmed by it.
         if (options.ConfirmRestore && !options.DryRun && string.IsNullOrWhiteSpace(options.IfPlan) && sync.RestoreHeld())
         {
@@ -1255,9 +1255,24 @@ internal sealed partial class AccessRolesAdminService : IAccessRolesAdmin, IAcce
 
         IReadOnlyList<long> seq = [];
         string? auditNote = null;
+        var guardConfirmed = report!.NoFullAdministrator && options.ConfirmNoFullAdmin;
+        if (guardConfirmed)
+        {
+            _logger.LogWarning(
+                "{ActorKind} {ActorUserId} confirmed a change ({Reason}) that leaves no enabled administrator with access to every library",
+                actor.Kind,
+                actor.UserId,
+                proposal!.Reason);
+        }
+
         try
         {
             var lines = AccessRolesAuditDetails.Lines(proposal!.Lines(report!), report!, proposal.Reason, actor, catalog);
+            if (guardConfirmed)
+            {
+                lines = [.. lines, new AuditRecord(actor, AuditActions.LockoutGuardConfirmed, null, null, null, new Dictionary<string, object?>(StringComparer.Ordinal) { ["Reason"] = proposal.Reason })];
+            }
+
             var written = await _audit.AppendAsync(lines, CancellationToken.None).ConfigureAwait(false);
             seq = [.. written.Select(e => e.Seq)];
             if (lines.Count > 0 && written.Count == 0)
@@ -1267,13 +1282,15 @@ internal sealed partial class AccessRolesAdminService : IAccessRolesAdmin, IAcce
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogError(ex, "Access Roles saved a change ({Reason}), but couldn't write its audit lines", proposal!.Reason);
+            _logger.LogError(ex, "Access Roles saved a change ({Reason}) by {ActorKind} {ActorUserId}, but couldn't write its audit lines", proposal!.Reason, actor.Kind, actor.UserId);
             auditNote = AuditNotWritten;
         }
 
         _logger.LogInformation(
-            "Access Roles saved a change ({Reason}): {Affected} users affected, {Assignments} assignments changed, {Lines} audit lines",
+            "Access Roles saved a change ({Reason}) by {ActorKind} {ActorUserId}: {Affected} users affected, {Assignments} assignments changed, {Lines} audit lines",
             proposal!.Reason,
+            actor.Kind,
+            actor.UserId,
             report!.Affected.Count,
             report.Users.Count(u => u.AssignmentChanged),
             seq.Count);

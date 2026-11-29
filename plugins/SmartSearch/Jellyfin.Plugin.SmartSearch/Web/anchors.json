@@ -20,7 +20,7 @@
       "css": ["#itemDetailPage:not(.hide) .detailPagePrimaryContent .collectionItems", "#itemDetailPage:not(.hide) .collectionItems"],
       "required": false,
       "views": ["details"],
-      "note": "A collection's item list in the shown details view (itemDetails-index-html chunk; cached views stay in the DOM hidden). An auto-collection's note goes right before it, above Movies, Shows and the like; verified 2026-11-10 on a BoxSet page, desktop and phone. Missing: no note; the collection is unaffected."
+      "note": "A collection's item list in the shown details view (itemDetails-index-html chunk; cached views stay in the DOM hidden). A dynamic collection's note goes right before it, above Movies, Shows and the like; verified 2026-11-10 on a BoxSet page, desktop and phone. Missing: no note; the collection is unaffected."
     }
   ]
 }

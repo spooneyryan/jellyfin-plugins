@@ -27,7 +27,7 @@ namespace Jellyfin.Plugin.UserRatings.Lifecycle;
 /// <item>No path, or a path in no library folder (a library removed, a folder taken out of one): keep it attached while any
 /// library folder is unavailable (the item may have been on it), otherwise it may detach.</item>
 /// </list>
-/// <para>Core 10.11.5 skips a top-level library folder that is inaccessible or empty, but a folder whose listing fails part
+/// <para>Core (seen on 10.11; the rule is kept on 12.4, where it costs nothing) skips a top-level library folder that is inaccessible or empty, but a folder whose listing fails part
 /// way still reads as empty there (<c>Folder.ValidateChildrenInternal2</c>, fixed after 10.11), and its startup cleanup has
 /// removed items before; this check doesn't depend on either.</para>
 /// </remarks>

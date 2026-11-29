@@ -7,7 +7,7 @@ using System.Text;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// Builds the ffmpeg command of a playlist export (since 1.5.0 / 2.3.0): every video an input of one ffmpeg run, joined end
+/// Builds the ffmpeg command of a playlist export: every video an input of one ffmpeg run, joined end
 /// to end by the <c>concat</c> filter into one H.264/AAC MP4 with the clip encoding settings (<see cref="ClipEncodingOptions"/>).
 /// </summary>
 /// <remarks>

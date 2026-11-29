@@ -4,6 +4,7 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.SmartSearch.Query;
 using Jellyfin.Plugin.SmartSearch.Query.Execution;
 using Jellyfin.Plugin.SmartSearch.Search;
@@ -13,6 +14,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Jellyfin.Plugin.SmartSearch.Tests.Api;
@@ -20,7 +22,7 @@ namespace Jellyfin.Plugin.SmartSearch.Tests.Api;
 /// <summary>
 /// What the value index costs, and when: one build per (folder, profile) at a time while other keys build alongside,
 /// waits that end with the caller's token, a slot and a timeout that answer <c>Busy</c>, a key that backs off after a
-/// timeout, item events that don't touch what it holds ignored, a burst of events rebuilding once after it settles while
+/// timeout or a failed build (logged once), item events that don't touch what it holds ignored, a burst of events rebuilding once after it settles while
 /// the stale index is still served, the series picker served from it, and a search that never waits for a build.
 /// </summary>
 public sealed class ValueIndexTests
@@ -216,6 +218,46 @@ public sealed class ValueIndexTests
         clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal(1, (await Genres(index, world, world.Shows))["Drama"]);
         Assert.Equal(1, index.Builds);
+    }
+
+    [Fact]
+    public async Task ABuildThatFails_IsLoggedOnce_WithItsException_AndBacksOffLikeATimeout()
+    {
+        var world = World();
+        var clock = new ManualTimeProvider();
+        var log = new ListLogger<ValueIndexService>();
+        using var index = new ValueIndexService(world.Core.Library.Object, world.Core.Access(), clock, buildSlots: 4, logger: log);
+        var folder = world.Shows.PhysicalFolderIds[0];
+        int BuildQueries() => world.Core.Queries.Count(q => q.TopParentIds.SequenceEqual([folder]) && q.IncludeItemTypes.Length == ValueIndexService.Kinds.Count);
+        world.Core.OnQuery = q =>
+        {
+            if (q.TopParentIds.SequenceEqual([folder]) && q.ItemIds.Length == 0)
+            {
+                throw new InvalidOperationException("database is locked");
+            }
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Genres(index, world, world.Shows));
+        var error = Assert.Single(log.At(LogLevel.Error));
+        Assert.IsType<InvalidOperationException>(error.Exception);
+        Assert.Contains(folder.ToString(), error.Message, StringComparison.Ordinal);
+        var queries = BuildQueries();
+
+        // Within the back-off: Busy at once, nothing read, nothing logged again.
+        var busy = await Assert.ThrowsAsync<SmartSearchRefusedException>(() => Genres(index, world, world.Shows));
+        Assert.Equal(SmartSearchRefusedException.BusyCode, busy.Code);
+        Assert.Equal(queries, BuildQueries());
+
+        // After it, failing again: Debug, not a second Error.
+        clock.Advance(ValueIndexService.BuildBackOff);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Genres(index, world, world.Shows));
+        Assert.Single(log.At(LogLevel.Error));
+
+        // Then a build that succeeds; a later failure would be an Error again.
+        world.Core.OnQuery = null;
+        clock.Advance(ValueIndexService.BuildBackOff);
+        Assert.Equal(1, (await Genres(index, world, world.Shows))["Drama"]);
+        Assert.Empty(log.At(LogLevel.Warning));
     }
 
     [Fact]

@@ -1,5 +1,5 @@
 /*
- * Bookmarks web client for jellyfin-web 10.11, on the shared kit. The kit's EmbeddedScript concatenates
+ * Bookmarks web client, on the shared kit. The kit's EmbeddedScript concatenates
  * kit.js and the files of this folder in name order into one IIFE, served by GET /Bookmarks/ClientScript and added to
  * index.html by the kit's middleware. It provides:
  *   - player controls: bookmark the current moment (also the B key), mark a start/end range, and a list of the video's
@@ -45,7 +45,7 @@ function findAllAnchors(name, scope) {
 
 // The Bookmarks view of the current route ('details', 'player'), or null.
 function currentView() {
-    const path = String(window.location.hash || '').replace(/^#!?/, '').split('?')[0];
+    const path = kit.route.path();
     const names = Object.keys(VIEWS);
     for (let i = 0; i < names.length; i++) {
         if (path === VIEWS[names[i]].route) {

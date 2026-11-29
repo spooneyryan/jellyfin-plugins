@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Jellyfin.Plugin.Kit.Hosting;
 using Jellyfin.Plugin.Kit.Web.Pages;
 
@@ -30,7 +29,7 @@ namespace Jellyfin.Plugin.Kit.Web;
 /// keys, the keys the admin turned off, <c>PageHostMode</c> and <c>ShowFallbackNav</c>. These are server-wide settings
 /// that say nothing about a user or an item, the only kind of value a head fragment may hold.</para>
 /// </summary>
-internal static partial class FallbackRouteHeadFragment
+internal static class FallbackRouteHeadFragment
 {
     /// <summary>
     /// The attribute of <c>#fallbackPage</c> that keeps its own <c>data-title</c> while one of our plugins claims it, shared
@@ -39,8 +38,8 @@ internal static partial class FallbackRouteHeadFragment
     public const string OriginalTitleAttribute = "data-jfkit-orig-title";
 
     /// <summary>
-    /// Builds the fragment. Keys and titles are fixed per build, so a plugin builds it once and returns the same text on
-    /// every request (<c>KitOptions.HeadFragment = _ =&gt; fragment</c>).
+    /// Builds the fragment for the given routes. Plugins call <see cref="Render"/> on every request, which builds it for
+    /// every known page and adds the page-host state.
     /// </summary>
     /// <param name="prefix">The plugin's DOM prefix, for example <c>jfbm</c>.</param>
     /// <param name="titles">The route keys (the <c>clips</c> of <c>#/jfbm-clips</c>) and their page titles.</param>
@@ -50,7 +49,7 @@ internal static partial class FallbackRouteHeadFragment
     {
         ArgumentNullException.ThrowIfNull(prefix);
         ArgumentNullException.ThrowIfNull(titles);
-        if (!Prefix().IsMatch(prefix))
+        if (!KitOptions.IsDomPrefix(prefix))
         {
             throw new ArgumentException($"'{prefix}' is not a DOM prefix such as 'jfbm'.", nameof(prefix));
         }
@@ -58,7 +57,7 @@ internal static partial class FallbackRouteHeadFragment
         var map = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, title) in titles)
         {
-            if (key is null || !Key().IsMatch(key))
+            if (key is null || !KitOptions.IsPageKey(key))
             {
                 throw new ArgumentException($"'{key}' is not a route key: lower-case letters, digits and '-', such as 'clips'.", nameof(titles));
             }
@@ -144,18 +143,6 @@ internal static partial class FallbackRouteHeadFragment
     /// <returns>The attribute name.</returns>
     public static string StateAttribute(string prefix) => "data-" + prefix + "-pages";
 
-    /// <summary>
-    /// Builds the fragment for routes given as key and title pairs.
-    /// </summary>
-    /// <param name="prefix">The plugin's DOM prefix.</param>
-    /// <param name="routes">The route keys and titles.</param>
-    /// <returns>The fragment.</returns>
-    public static string Build(string prefix, params (string Key, string Title)[] routes)
-    {
-        ArgumentNullException.ThrowIfNull(routes);
-        return Build(prefix, routes.Select(r => KeyValuePair.Create(r.Key, r.Title)));
-    }
-
     private static T Read<T>(Func<T> read, T fallback)
     {
         try
@@ -164,13 +151,8 @@ internal static partial class FallbackRouteHeadFragment
         }
         catch (Exception)
         {
+            // A setting that can't be read must not cost every page load its head fragment: the default is served.
             return fallback;
         }
     }
-
-    [GeneratedRegex("^jf[a-z0-9]{2,8}$")]
-    private static partial Regex Prefix();
-
-    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,39}$")]
-    private static partial Regex Key();
 }

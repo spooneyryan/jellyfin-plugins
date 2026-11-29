@@ -1,6 +1,6 @@
 // The jellyfin-web anchors Smart Search uses (the kit's anchor rules). Their selectors, with fallbacks, are declared
 // once in Web/anchors.json: jellyfin-web's own search button in the header, which the Advanced search button goes
-// before, and the collection's item list on its details page, which an auto-collection's note goes before. The kit embeds that list in this script and the server checks health reports against it; the code finds the
+// before, and the collection's item list on its details page, which a dynamic collection's note goes before. The kit embeds that list in this script and the server checks health reports against it; the code finds the
 // anchors by name through the helpers below. No Smart Search file, this one included, writes a jellyfin-web selector
 // (the kit's coupling checks refuse any CSS selector here).
 
@@ -28,7 +28,7 @@ function ssCollectionNoteBefore() {
     return kit.anchors.find('collectionNoteBefore');
 }
 
-// The health self-check on an auto-collection's details page: a missing place warns once and is reported.
+// The health self-check on a dynamic collection's details page: a missing place warns once and is reported.
 function ssCheckCollectionNoteAnchor() {
     return kit.health.expect(['collectionNoteBefore'], SS_DETAILS_VIEW);
 }

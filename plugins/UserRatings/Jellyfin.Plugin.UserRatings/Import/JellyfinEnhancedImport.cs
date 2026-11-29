@@ -50,7 +50,7 @@ namespace Jellyfin.Plugin.UserRatings.Import;
 /// One <c>ImportJe</c> log row; nothing of JE's is written, and Jellyfin's own user data is never read or written (JE's
 /// <c>MirrorReviewRatingsToJellyfin</c> values stay as JE left them, and are never a second rating of a review).</para>
 /// </remarks>
-internal sealed class JellyfinEnhancedImport
+internal sealed partial class JellyfinEnhancedImport
 {
     /// <summary>The ledger's source for JE entries (key: the entry's key in <c>reviews.json</c>).</summary>
     public const string LedgerSource = "JE";
@@ -195,8 +195,8 @@ internal sealed class JellyfinEnhancedImport
             }
         }
 
-        // A real run compares its plan first, rolled back, before the import snapshot (a review of 0.3.21 found that a
-        // refused run took one); the write compares again, in the same hold of the writer lock, so it always agrees.
+        // A real run compares its plan first, rolled back, before the import snapshot, so a refused run takes
+        // none; the write compares again, in the same hold of the writer lock, so it always agrees.
         var (applied, safety) = await _store.RunWriteAsync(
             w =>
             {
@@ -220,24 +220,16 @@ internal sealed class JellyfinEnhancedImport
         if (!request.DryRun)
         {
             job.MarkCommitted(safetyName);
-            if (applied.ArchivePurges > 0)
-            {
-                try
-                {
-                    await _archivedLines.RunAsync(CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex, "Jellyfin Enhanced import: the archive lines of the reviews it replaced stay pending; the daily maintenance takes them out");
-                }
-            }
+            await _archivedLines.RunAfterCommitAsync(applied.ArchivePurges, "the Jellyfin Enhanced import").ConfigureAwait(false);
 
             RatingsCheckpoint.RequestAfter(_store, _logger, "the Jellyfin Enhanced import");
             _logger.LogInformation(
-                "Imported Jellyfin Enhanced's reviews (Copies {Copies}): {Outcomes}; snapshot before: {Snapshot}",
+                "Imported Jellyfin Enhanced's reviews (Copies {Copies}): {Outcomes}; snapshot before: {Snapshot}; job {JobId} by {Actor}",
                 request.Copies,
                 string.Join(", ", applied.Outcomes.OrderBy(o => o.Key, StringComparer.Ordinal).Select(o => o.Key + " " + o.Value.ToString(CultureInfo.InvariantCulture))),
-                safetyName ?? "none");
+                safetyName ?? "none",
+                job.Id,
+                AdminActor.Of(adminId));
         }
 
         return Report(file, settings, request, candidates, applied, safetyName);
@@ -378,191 +370,6 @@ internal sealed class JellyfinEnhancedImport
 
     private static void Count(Dictionary<string, int> outcomes, string outcome) => outcomes[outcome] = outcomes.GetValueOrDefault(outcome) + 1;
 
-    private Candidate Resolve(JeReview entry, JeImportRequest request, DateTime ceiling)
-    {
-        var c = new Candidate { Key = entry.Key };
-        var key = ParseKey(entry.Key);
-        var userText = entry.UserId ?? key?.User;
-        var mediaType = (entry.MediaType ?? key?.MediaType)?.Trim().ToLowerInvariant();
-
-        // The body's TmdbId: the key's whole TMDb key, as JE 12.14 writes it (the series' id, then :sN and :eM), or the
-        // series' id alone. The series' (or movie's) id is the part before ":s", the body's when it has one (the body wins
-        // over the key); the season and episode are the key's, else the body's. A body that can't be split is an id as it is.
-        var bodyTmdb = entry.TmdbId?.Trim();
-        (string Tmdb, int? Season, int? Episode)? body = bodyTmdb is null ? null : ParseTmdbKey(bodyTmdb) ?? (bodyTmdb, null, null);
-        var tmdb = body?.Tmdb ?? key?.Tmdb;
-        var season = key is not null ? key.Value.Season : body?.Season;
-        var episode = key is not null ? key.Value.Episode : body?.Episode;
-        if (key is { } k)
-        {
-            // The body equal to the key's whole TMDb key, or to its series' id alone, agrees with it.
-            c.KeyMismatch = (entry.UserId is { } u && !(Guid.TryParse(u, out var a) && Guid.TryParse(k.User, out var b) && a == b))
-                || (entry.MediaType is { } m && !string.Equals(m.Trim(), k.MediaType, StringComparison.OrdinalIgnoreCase))
-                || (body is { } t && (!string.Equals(t.Tmdb, k.Tmdb, StringComparison.Ordinal) || (t.Season is not null && (t.Season != k.Season || t.Episode != k.Episode))));
-        }
-
-        if (!Guid.TryParse(userText, out var jeUser) || jeUser == Guid.Empty)
-        {
-            return c.LeftOut("Invalid", "No user id.");
-        }
-
-        c.JeUserId = jeUser.ToString("N", CultureInfo.InvariantCulture);
-        if (mediaType is not ("movie" or "tv"))
-        {
-            return c.LeftOut("Invalid", "The media type isn't movie or tv.");
-        }
-
-        if (string.IsNullOrEmpty(tmdb))
-        {
-            return c.LeftOut("Invalid", "No TMDb id.");
-        }
-
-        if (mediaType == "movie" && (season is not null || body?.Season is not null))
-        {
-            return c.LeftOut("Invalid", "A movie's key has a season.");
-        }
-
-        c.Stars2 = Stars2(entry.Rating, out var adjusted);
-        c.Adjusted = adjusted && c.Stars2 is not null;
-        c.Text = ReviewText.Normalize(entry.Content);
-        if (c.Stars2 is null && c.Text is null)
-        {
-            return c.LeftOut("Empty", null);
-        }
-
-        if (c.Text is { Length: > RatingsSettings.MaxReviewLimit })
-        {
-            return c.LeftOut("Invalid", string.Create(CultureInfo.InvariantCulture, $"The review is longer than {RatingsSettings.MaxReviewLimit} characters."));
-        }
-
-        var updated = ParseTime(entry.UpdatedAt) ?? ParseTime(entry.CreatedAt);
-        if (updated is not { } raw)
-        {
-            return c.LeftOut("Invalid", "No time it was written that can be read.");
-        }
-
-        var created = ParseTime(entry.CreatedAt) is { } made && made < raw ? made : raw;
-        c.Raw = raw;
-        c.Updated = ImportTimes.Clamp(raw, ceiling);
-        c.Created = ImportTimes.Clamp(created, ceiling);
-        c.Clamped = ImportTimes.IsAhead(raw, ceiling) || ImportTimes.IsAhead(created, ceiling);
-
-        var user = _users.GetUserById(jeUser);
-        if (user is null && request.UserMap.TryGetValue(c.JeUserId, out var mapped))
-        {
-            user = _users.GetUserById(mapped);
-        }
-
-        if (user is null)
-        {
-            return c.LeftOut("UnknownUser", null);
-        }
-
-        c.UserId = user.Id;
-        c.UserName = user.Username;
-        c.Hidden = user.HasPermission(PermissionKind.IsHidden);
-        c.Disabled = user.HasPermission(PermissionKind.IsDisabled);
-
-        var matches = Find(mediaType, tmdb, season, episode);
-        c.Matches = matches.Count;
-        if (matches.Count == 0)
-        {
-            if (!request.StoreUnmatched)
-            {
-                return c.LeftOut("Unmatched", null);
-            }
-
-            var kind = mediaType == "movie" ? "Movie" : episode is not null ? "Episode" : season is not null ? "Season" : "Series";
-            var ids = new Dictionary<string, string>(StringComparer.Ordinal) { ["Tmdb"] = tmdb };
-            // A detached row keeps an item id: one made from the entry's TMDb key, the same at every run (never an item's).
-            var placeholder = PlaceholderItemId(kind, tmdb, season, episode);
-            var identity = kind is "Movie" or "Series"
-                ? new IdentitySnapshot { ItemId = placeholder, Kind = kind, Name = "TMDb " + tmdb, ProviderIds = ids }
-                : new IdentitySnapshot { ItemId = placeholder, Kind = kind, Name = "TMDb " + tmdb, SeriesProviderIds = ids, Season = season, Episode = episode };
-            c.Targets.Add(new Target(null, identity));
-            c.TargetKey = string.Join(",", ItemIdentity.StrongKeys(identity));
-            c.ItemName = identity.Name + (season is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" S{season:D2}")) + (episode is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"E{episode:D2}"));
-            return c;
-        }
-
-        var visible = IdentityResolver.VisibleTo(_library, user);
-        var ordered = matches
-            .OrderBy(i => visible(i) ? 0 : 1)
-            .ThenBy(i => i.DateCreated)
-            .ThenBy(i => i.Path ?? string.Empty, StringComparer.Ordinal)
-            .ThenBy(i => i.Id)
-            .ToList();
-        var chosen = request.Copies == JeImportRequest.All ? ordered : ordered.Take(1).ToList();
-        foreach (var item in chosen)
-        {
-            c.Targets.Add(new Target(item.Id, ItemIdentity.Capture(item, _library)));
-        }
-
-        c.AlsoMatched = ordered.Skip(chosen.Count).Select(i => i.Id).ToList();
-        c.TargetKey = string.Join(",", c.Targets.Select(t => t.ItemId!.Value.ToString("N", CultureInfo.InvariantCulture)).Order(StringComparer.Ordinal));
-        c.ItemName = Describe(ordered[0]);
-        return c;
-    }
-
-    // The items with the TMDb id: the Movie, or the Series and the Season or Episode under it by number; not virtual (a
-    // missing episode), in a library, merged versions collapsed to the one that stands for them.
-    private List<BaseItem> Find(string mediaType, string tmdb, int? season, int? episode)
-    {
-        var tops = _library.GetItemList(new InternalItemsQuery
-        {
-            HasAnyProviderId = new Dictionary<string, string> { ["Tmdb"] = tmdb },
-            IncludeItemTypes = [mediaType == "movie" ? BaseItemKind.Movie : BaseItemKind.Series],
-            Recursive = true
-        });
-        var found = new List<BaseItem>();
-        if (mediaType == "movie" || season is null)
-        {
-            found.AddRange(tops);
-        }
-        else
-        {
-            foreach (var series in tops)
-            {
-                var query = new InternalItemsQuery
-                {
-                    AncestorIds = [series.Id],
-                    IncludeItemTypes = [episode is null ? BaseItemKind.Season : BaseItemKind.Episode],
-                    Recursive = true
-                };
-                if (episode is null)
-                {
-                    query.IndexNumber = season;
-                }
-                else
-                {
-                    query.ParentIndexNumber = season;
-                    query.IndexNumber = episode;
-                }
-
-                found.AddRange(_library.GetItemList(query));
-            }
-        }
-
-        var inLibrary = found.Where(i => !i.IsVirtualItem && LibraryPresence.IsInLibrary(_library, i)).GroupBy(i => i.Id).Select(g => g.First()).ToList();
-        if (inLibrary.Count < 2)
-        {
-            return inLibrary;
-        }
-
-        var lookup = VersionSets.LibraryLookup(_library);
-        var representatives = VersionSets.Collapse(
-            inLibrary.Select(VersionMember.From).ToList(),
-            ids => ids.Where(id => LibraryPresence.IsInLibrary(_library, id)).ToHashSet(),
-            lookup,
-            VersionSets.LibraryPaths(_library));
-        var byId = inLibrary.ToDictionary(i => i.Id);
-        return representatives
-            .Select(r => byId.TryGetValue(r.Id, out var item) ? item : _library.GetItemById(r.Id))
-            .Where(i => i is not null)
-            .Select(i => i!)
-            .ToList();
-    }
-
     private Applied Apply(IRatingsWriter w, List<Candidate> candidates, JeImportRequest request, Guid? adminId, ArchivedLinePurges.ArchiveView view, DateTime now, string origin)
     {
         var outcomes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -616,8 +423,8 @@ internal sealed class JellyfinEnhancedImport
     // One entry's rows: the ledger's first, then the copies it hasn't (Copies = All), or the one copy without a ledger. A
     // detached row in the ledger covers every copy: it is the entry's rating, waiting on the
     // Detached list for the admin to say which copy it belongs to (it stays detached while two copies match), so Copies =
-    // All adds none beside it. Before, it added one on every copy, three ratings for one JE review; once the admin attaches
-    // it, the next Copies = All run adds the other copies.
+    // All adds none beside it (not one on every copy, which would make three ratings of one JE review); once the admin
+    // attaches it, the next Copies = All run adds the other copies.
     private (int Created, int Updated) ApplyEntry(IRatingsWriter w, Candidate c, JeImportRequest request, ArchivedLinePurges.ArchiveView view, DateTime now, List<Guid> textReplaced)
     {
         int created = 0, updated = 0;
@@ -779,97 +586,6 @@ internal sealed class JellyfinEnhancedImport
         {
             textReplaced.Add(row.Id);
         }
-    }
-
-    private Dictionary<string, object?> Report(JeReviewsFile file, JeSettings settings, JeImportRequest request, List<Candidate> candidates, Applied applied, string? safetyName)
-    {
-        int Outcome(string name) => applied.Outcomes.GetValueOrDefault(name);
-        var resolved = candidates.Where(c => c.Outcome is null or "DuplicateInSource").ToList();
-        var multiple = candidates.Count(c => c.Matches > 1);
-        var copiesNote = multiple == 0
-            ? null
-            : string.Create(CultureInfo.InvariantCulture, $"{multiple} {(multiple == 1 ? "review matches" : "reviews match")} more than one copy. In Jellyfin Enhanced a review showed on every copy with its TMDb id; ")
-                + (request.Copies == JeImportRequest.All
-                    ? "with Copies = All each copy gets its own rating, counted on each copy."
-                    : "here each attaches to one copy (the one its member can see, then the oldest), and the other copies show the \"Also rated on another copy\" hint.");
-        var mirror = settings.Flag("MirrorReviewRatingsToJellyfin");
-        var notes = new List<string>();
-        var clamped = candidates.Count(c => c.Clamped && c.Outcome is null);
-        if (clamped > 0)
-        {
-            notes.Add(string.Create(CultureInfo.InvariantCulture, $"{clamped} {(clamped == 1 ? "review was" : "reviews were")} dated ahead of this server's clock (Jellyfin Enhanced's times local, or its clock ahead), so the import dates them no later than the import."));
-        }
-
-        var jeSettings = new Dictionary<string, object?>(StringComparer.Ordinal) { ["SettingsFile"] = settings.Exists };
-        foreach (var name in _reportedFlags)
-        {
-            jeSettings[name] = settings.Flag(name);
-        }
-
-        // Whether the translation service is set, never what it is.
-        jeSettings["ReviewTranslationUrlSet"] = settings.IsSet("ReviewTranslationUrl");
-        jeSettings["ReviewTranslationApiKeySet"] = settings.IsSet("ReviewTranslationApiKey");
-        var report = new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["DryRun"] = request.DryRun,
-            ["SourceFile"] = SourceFile,
-            ["Format"] = JeReviewsFile.FormatName,
-            ["Copies"] = request.Copies,
-            ["StoreUnmatched"] = request.StoreUnmatched,
-            ["RecreatePurged"] = request.RecreatePurged,
-            ["Total"] = file.Entries.Count + file.Invalid.Count,
-            ["Created"] = request.DryRun ? 0 : Outcome("Created"),
-            ["Updated"] = request.DryRun ? 0 : Outcome("Updated") + Outcome("ConflictTookJe"),
-            ["WouldCreate"] = request.DryRun ? Outcome("Created") : 0,
-            ["WouldUpdate"] = request.DryRun ? Outcome("Updated") + Outcome("ConflictTookJe") : 0,
-            ["Matched"] = resolved.Count(c => c.Matches > 0),
-            ["MatchedMultiple"] = multiple,
-            ["Unmatched"] = candidates.Count(c => c.Outcome is null or "DuplicateInSource" or "Unmatched" && c.Matches == 0 && c.UserId != Guid.Empty),
-            ["StoredDetached"] = Outcome("StoredDetached"),
-            ["UnknownUser"] = Outcome("UnknownUser"),
-            ["Empty"] = Outcome("Empty"),
-            ["Invalid"] = Outcome("Invalid") + file.Invalid.Count,
-            ["Adjusted"] = candidates.Count(c => c.Adjusted && c.Outcome is null),
-            ["AlreadyImported"] = Outcome("AlreadyImported"),
-            ["AlreadyImportedArchived"] = Outcome("AlreadyImportedArchived"),
-            ["SkippedNewer"] = Outcome("SkippedNewer"),
-            ["SkippedDeleted"] = Outcome("SkippedDeleted"),
-            ["PreviouslyPurged"] = Outcome("PreviouslyPurged"),
-            ["Conflict"] = Outcome("ConflictKeptLocal") + Outcome("ConflictTookJe"),
-            ["ConflictKeptLocal"] = Outcome("ConflictKeptLocal"),
-            ["ConflictTookJe"] = Outcome("ConflictTookJe"),
-            ["DuplicateInSource"] = Outcome("DuplicateInSource"),
-            ["KeyMismatch"] = candidates.Count(c => c.KeyMismatch),
-            ["Clamped"] = clamped,
-            ["HiddenUserReviews"] = candidates.Count(c => c.Hidden && c.Outcome is null),
-            ["DisabledUserReviews"] = candidates.Count(c => c.Disabled && c.Outcome is null),
-            ["CopiesNote"] = copiesNote,
-            ["MirrorNote"] = mirror ? MirrorOnNote : MirrorOffNote,
-            ["SpoilerNote"] = SpoilerNote,
-            ["JeSettings"] = jeSettings,
-            ["SourceFields"] = file.Fields,
-            ["UnknownUserIds"] = candidates.Where(c => c.Outcome == "UnknownUser").GroupBy(c => c.JeUserId!, StringComparer.Ordinal)
-                .Select(g => new Dictionary<string, object?>(StringComparer.Ordinal) { ["JeUserId"] = g.Key, ["Reviews"] = g.Count() })
-                .Take(MaxListed).ToList(),
-            ["LeftOut"] = file.Invalid.Select(p => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Key"] = p.Key, ["Reason"] = p.Reason })
-                .Concat(candidates.Where(c => c.Outcome == "Invalid").Select(c => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Key"] = c.Key, ["Reason"] = c.Reason }))
-                .Take(MaxListed).ToList(),
-            ["Samples"] = candidates.Take(MaxSamples).Select(c => new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["Key"] = c.Key,
-                ["User"] = c.UserName,
-                ["Item"] = c.ItemName,
-                ["Stars"] = c.Stars2 is { } s ? s / 2.0 : null,
-                ["HasReview"] = c.Text is not null,
-                ["Outcome"] = string.Join(", ", c.RowOutcomes.Distinct()),
-                ["AlsoMatched"] = c.AlsoMatched.Count
-            }).ToList(),
-            ["Outcomes"] = applied.Outcomes.OrderBy(o => o.Key, StringComparer.Ordinal).ToDictionary(o => o.Key, o => (object?)o.Value, StringComparer.Ordinal),
-            ["Notes"] = notes,
-            ["PlanToken"] = applied.PlanToken,
-            ["SafetySnapshot"] = safetyName
-        };
-        return report;
     }
 
     private sealed record Target(Guid? ItemId, IdentitySnapshot Identity);

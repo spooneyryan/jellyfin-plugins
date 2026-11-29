@@ -4,8 +4,8 @@ namespace Jellyfin.Plugin.Kit.Library;
 
 /// <summary>
 /// The broken states of a merged version set (Library Maintenance's <c>VersionState</c>), as
-/// <see cref="VersionSets.Group"/> finds them. On Jellyfin 10.11.5 nothing repairs them: deleting a primary leaves its
-/// secondaries pointing at nothing, and native "Group versions" leaves chains.
+/// <see cref="VersionSets.Group"/> finds them. Jellyfin doesn't repair them: on 10.11 deleting a primary leaves its
+/// secondaries pointing at nothing (12 promotes one), and on both lines native "Group versions" leaves chains.
 /// </summary>
 [Flags]
 internal enum VersionSetState

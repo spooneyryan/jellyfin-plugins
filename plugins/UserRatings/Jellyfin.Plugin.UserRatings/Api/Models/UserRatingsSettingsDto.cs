@@ -84,28 +84,28 @@ public sealed class UserRatingsSettingsDto
     /// <summary>Gets or sets a value indicating whether the settings page shows the banner while Jellyfin Enhanced's reviews are on (default on).</summary>
     public bool? ShowJellyfinEnhancedBanner { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether poster cards show a rating badge (1.1; default off).</summary>
+    /// <summary>Gets or sets a value indicating whether poster cards would show a rating badge (reserved, not used yet; default off).</summary>
     public bool? ShowOnPosters { get; set; }
 
-    /// <summary>Gets or sets what a badge shows (1.1): <c>Average</c> (the default), <c>Mine</c> or <c>Both</c>.</summary>
+    /// <summary>Gets or sets what a badge would show (reserved, not used yet): <c>Average</c> (the default), <c>Mine</c> or <c>Both</c>.</summary>
     public string? PosterBadgeContent { get; set; }
 
-    /// <summary>Gets or sets a badge's corner (1.1): <c>top-start</c> (the default), <c>top-end</c>, <c>bottom-start</c> or <c>bottom-end</c>.</summary>
+    /// <summary>Gets or sets a badge's corner (reserved, not used yet): <c>top-start</c> (the default), <c>top-end</c>, <c>bottom-start</c> or <c>bottom-end</c>.</summary>
     public string? PosterBadgePosition { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether the Top Rated page is on (1.1; default on; a change needs a restart).</summary>
+    /// <summary>Gets or sets a value indicating whether a Top Rated page would be on (reserved, not used yet; default on).</summary>
     public bool? EnableTopRatedPage { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether the pages are registered with the Plugin Pages plugin (1.1; default on; a change needs a restart).</summary>
+    /// <summary>Gets or sets a value indicating whether pages would be registered with the Plugin Pages plugin (reserved, not used yet; default on).</summary>
     public bool? RegisterPluginPages { get; set; }
 
-    /// <summary>Gets or sets where the pages live (1.1): <c>FallbackOnly</c> (the default), <c>Auto</c> or <c>PluginPagesOnly</c>; a change needs a restart.</summary>
+    /// <summary>Gets or sets where pages would live (reserved, not used yet): <c>FallbackOnly</c> (the default), <c>Auto</c> or <c>PluginPagesOnly</c>.</summary>
     public string? PageHostMode { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether the pages are linked from the drawer's Library tools (1.1; default on).</summary>
+    /// <summary>Gets or sets a value indicating whether pages would be linked from the drawer's Library tools (reserved, not used yet; default on).</summary>
     public bool? ShowFallbackNav { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether a member's rating is written into Jellyfin's own user rating too (1.1; off, and it can't be turned on yet).</summary>
+    /// <summary>Gets or sets a value indicating whether a member's rating would be written into Jellyfin's own user rating too (reserved; off, and it can't be turned on).</summary>
     public bool? MirrorToUserData { get; set; }
 
     /// <summary>

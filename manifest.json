@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/spooneyryan/jellyfin-plugins/main/plugins/AccessRoles/image.png",
     "versions": [
       {
+        "version": "2.1.0.0",
+        "changelog": "- If the data file can't be saved during a library sync, the sync\n  carries on with the other users and nobody is refused at sign-in.\n  Diagnostics names the users it couldn't finish.\n- Settings changed on Jellyfin's own plugin settings page are kept\n  in the audit log, with who changed them.\n- The admin page says when it can't read its data or part of its\n  status, and allows no changes until it can.\n- If the status can't be read, the Data tab says so and keeps Check\n  the file off, instead of calling the data file read-only.\n- Up to 365 snapshots of the data file can be kept (was 100).\n- On Linux, library folders that differ only in letter case are no\n  longer taken for the same library.\n- For scripts: error replies spell the error field \"code\" (lower\n  case), not \"Code\".\n- On Jellyfin 12, Diagnostics records web client problems again.\n- The server log names who did each admin action, and the README has\n  the steps for stopping, recovering and removing the plugin.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/spooneyryan/jellyfin-plugins/releases/download/accessroles%2Fv2.1.0/accessroles_2.1.0.0.zip",
+        "checksum": "141c3edcb39cb9fdca81bfa1cc6c1fcd",
+        "timestamp": "2026-11-29T05:44:18Z"
+      },
+      {
         "version": "2.0.1.0",
         "changelog": "- Lock parts of a user's own settings, such as profile or playback.\n- Pick which libraries each role can open, and keep every user's\n  library access up to date as libraries come and go.\n- Keep non-admins away from the Dashboard's data and other users.\n- The server enforces the roles in every app, not just the web client.\n- Give new users default roles, LDAP and SSO users included.\n- Preview every change before it is saved, and keep a log of each one.\n- Export, import and restore your setup, or move it to a new server.\n- Turn your users' current library access into roles in one step.",
         "targetAbi": "12.4.0.0",
@@ -43,6 +51,14 @@
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/spooneyryan/jellyfin-plugins/main/plugins/Bookmarks/image.png",
     "versions": [
+      {
+        "version": "2.6.0.0",
+        "changelog": "- The settings page no longer saves a blank form when your settings\n  could not be loaded, and a failed load or save says why.\n- A dropped connection no longer stops the page from following a\n  clip or export being made, so the \"Clip ready\" message still\n  comes.\n- If the server's ffmpeg can't make Accurate clips or playlist\n  exports, you get a plain message before anything is queued. The\n  Diagnostics tab shows what the ffmpeg check found.\n- A clip folder must now be a full path, such as D:\\Clips or\n  /media/clips. The folder check on the settings page says so.\n- Clip artwork is no longer written into a clip folder the plugin\n  doesn't recognise as its own.\n- In the TV layout, the player's buttons stay on one row: the\n  fullscreen button no longer drops to a second line.\n- Each person can keep up to 10,000 bookmarks.\n- On Jellyfin 12, Diagnostics records web client problems again.\n- Clearer server log: admin actions name the admin, and every ffmpeg\n  run and clip file change is logged.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/spooneyryan/jellyfin-plugins/releases/download/bookmarks%2Fv2.6.0/bookmarks_2.6.0.0.zip",
+        "checksum": "b7180734f6cb3d158505b289a6d9cabd",
+        "timestamp": "2026-11-29T05:44:18Z"
+      },
       {
         "version": "2.5.2.0",
         "changelog": "- After updating from a version installed under the old name,\n  Bookmarks, Jellyfin could fail to start. This is fixed.\n- If the older copy is still running, the plugin turns it off and\n  asks you to restart Jellyfin once more. The Plugins page may list\n  the older copy as disabled until the server next starts fresh, or\n  you can uninstall it there.\n- Your bookmarks, clips and settings are kept. If Jellyfin had\n  already failed to start, the settings may be back at their\n  defaults: look them over on the plugin's settings page.",
@@ -112,12 +128,20 @@
   {
     "guid": "fd47a1d3-dd8c-4e34-aeea-4f2edd973800",
     "name": "Library Maintenance",
-    "description": "Library Maintenance helps you find the movies you have more than once. It adds a Dashboard page for administrators that lists the duplicates across your libraries, explains why each match was made, shows the space the extra copies take and suggests a copy to keep. You can filter and sort the groups, and compare a movie's copies side by side to decide which to keep. You can also preview moving a movie, episode or music video to another folder, and export and import your settings. Nothing in your libraries is deleted, moved or changed.",
-    "overview": "Find the movies you have more than once, and preview moving media",
+    "description": "Library Maintenance helps you find the movies you have more than once. It adds a Dashboard page for administrators that lists the duplicates across your libraries, explains why each match was made, shows the space the extra copies take and suggests a copy to keep. You can filter and sort the groups, and compare a movie's copies side by side to decide which to keep. On a Windows server you can also preview moving a movie, episode or music video to another folder. You can export and import your settings. Nothing in your libraries is deleted, moved or changed.",
+    "overview": "Find the movies you have more than once; on Windows, preview moving media",
     "owner": "NoRepine",
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/spooneyryan/jellyfin-plugins/main/plugins/LibraryMaintenance/image.png",
     "versions": [
+      {
+        "version": "2.1.0.0",
+        "changelog": "- The Duplicates tab says when libraries chosen in Settings are gone\n  or disabled, with a button to open Settings.\n- On a server that isn't Windows, the Settings tab says that Move\n  media needs a Windows server instead of showing switches that do\n  nothing there.\n- The Move preview says when the server can't read the folders it\n  needs, instead of a general server error.\n- On a TV, the remote now reaches every button on a duplicate's\n  card.\n- Move texts no longer promise later versions, and the season\n  warning's title is corrected.\n- On Jellyfin 12, Diagnostics records web client problems again.\n- The log says more: what is on at start-up, who saved or exported\n  the settings, and chosen libraries that are gone.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/spooneyryan/jellyfin-plugins/releases/download/librarymaintenance%2Fv2.1.0/librarymaintenance_2.1.0.0.zip",
+        "checksum": "951518023a7b7b456a5f65c8228442f7",
+        "timestamp": "2026-11-29T05:44:18Z"
+      },
       {
         "version": "2.0.2.0",
         "changelog": "- Lists the movies your libraries hold more than once.\n- Explains each match and suggests a copy to keep.\n- Shows how much space the extra copies take.\n- Filters and sorts the groups by library, confidence, title and more.\n- Compares a movie's copies side by side and marks the best of each\n  detail.\n- Previews moving a movie, episode or music video to another folder.\n- Exports and imports the settings, and previews a change to them.\n- Leaves your files alone: nothing is deleted, moved or changed.",
@@ -162,6 +186,14 @@
     "imageUrl": "https://raw.githubusercontent.com/spooneyryan/jellyfin-plugins/main/plugins/SmartSearch/image.png",
     "versions": [
       {
+        "version": "2.2.0.0",
+        "changelog": "- \"Auto-collections\" are now called dynamic collections everywhere\n  you read it, including the scheduled task, now \"Smart Search:\n  Refresh dynamic collections\".\n- The daily snapshots now cover the dynamic collections too. The\n  settings page lists both kinds, and you can check and restore\n  either one there.\n- After a restore, a dynamic collection no longer undoes your own\n  adds and removes. It holds every removal for your review, and the\n  review says why.\n- Keep these items now also lets go of links to deleted items, so\n  the same review doesn't come back at the next update.\n- The settings page no longer saves a blank form when it couldn't\n  load your settings.\n- Giving a deleted user's dynamic collection to someone else now\n  asks first, and Delete says what else goes with it.\n- The Dynamic collections list no longer jumps or loses your place\n  while an update runs.\n- A link whose rules are too long no longer searches for everything:\n  it runs nothing and says why.\n- In the TV layout, rules no longer have a large empty gap.\n- On Jellyfin 12, Diagnostics records web client problems again.\n- The server log says what dynamic collections do, and by whom.\n- The server log warns when the dynamic collections' run state file\n  has gone missing, as it did when the file couldn't be read.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/spooneyryan/jellyfin-plugins/releases/download/smartsearch%2Fv2.2.0/smartsearch_2.2.0.0.zip",
+        "checksum": "f8783207560a27073264590ca3396c68",
+        "timestamp": "2026-11-29T05:44:18Z"
+      },
+      {
         "version": "2.1.2.0",
         "changelog": "- After updating from a version installed under the old name,\n  Smart Search, Jellyfin could fail to start. This is fixed.\n- If the older copy is still running, the plugin turns it off and\n  asks you to restart Jellyfin once more. The Plugins page may list\n  the older copy as disabled until the server next starts fresh, or\n  you can uninstall it there.\n- Your saved searches, collections and settings are kept. If\n  Jellyfin had already failed to start, the settings may be back at\n  their defaults: look them over on the plugin's settings page.",
         "targetAbi": "12.4.0.0",
@@ -196,6 +228,14 @@
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/spooneyryan/jellyfin-plugins/main/plugins/TagCloud/image.png",
     "versions": [
+      {
+        "version": "2.3.0.0",
+        "changelog": "- The Retry button shown when the page can't load now works.\n- Opening a saved cloud from a shared link no longer traps the Back\n  button on that cloud.\n- If the saved clouds can't be read, the page says so with a Retry\n  instead of \"None yet\".\n- If counting the library fails, the page says so instead of \"being\n  counted\" for ever, and Count the library again tries at once.\n- Changes to a folder's or library's tags now reach each viewer's\n  cloud, and parental-control changes apply within five minutes.\n- Turning a cloud on in the settings starts counting it straight\n  away.\n- Copy link shows the link when the browser won't copy it.\n- The hint under the cloud matches the device: remote, touch or\n  mouse.\n- On a touch screen, a long press on a word now only opens its\n  titles' cloud. On some phones it added the word to the filters.\n- A word's titles have an Add to the filters button, so phones and\n  TVs can narrow the cloud too.\n- On Jellyfin 12, Diagnostics records web client problems again.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/spooneyryan/jellyfin-plugins/releases/download/tagcloud%2Fv2.3.0/tagcloud_2.3.0.0.zip",
+        "checksum": "e13ae952d93ce59ef86249451b74120c",
+        "timestamp": "2026-11-29T05:44:18Z"
+      },
       {
         "version": "2.2.1.0",
         "changelog": "- A Tag Cloud page that turns your tags, genres, people and studios\n  into a word cloud, with the most common words drawn biggest.\n- Click a word to see its movies and shows, then filter and sort them.\n- Hold a word down to see its titles as a cloud of their own.\n- Right-click words to narrow the cloud to the titles they share.\n- Change the layout, shape, font, colours and backdrop to your taste.\n- Save clouds to rename, copy or share, or show one full screen.\n- Each person's counts cover just the titles they can see.\n- Daily backups of the saved clouds, and a recount when you need it.",
@@ -247,6 +287,14 @@
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/spooneyryan/jellyfin-plugins/main/plugins/UserRatings/image.png",
     "versions": [
+      {
+        "version": "2.1.0.0",
+        "changelog": "- The Settings tab no longer lists eight \"Coming later\" settings\n  that did nothing.\n- Importing a backup with Replace now says that it also replaces the\n  archived ratings and the moderation log, and how to undo it.\n- Detach now, for ratings on titles that are gone, needs an admin\n  who can see every library. Other admins are told so on the page.\n- The detached list tells an admin without access to every library\n  why it is empty and how to get access.\n- If part of Diagnostics can't be read, the rest is still shown and\n  that part says so.\n- On Jellyfin 12, Diagnostics records web client problems again.\n- The server log names the admin who ran each export, import,\n  restore, settings save and review removal.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/spooneyryan/jellyfin-plugins/releases/download/userratings%2Fv2.1.0/userratings_2.1.0.0.zip",
+        "checksum": "eb03172c4cfcccc940e23d1ea9c3c04b",
+        "timestamp": "2026-11-29T05:44:18Z"
+      },
       {
         "version": "2.0.2.0",
         "changelog": "- After updating from a version installed under the old name,\n  User Ratings, Jellyfin could fail to start. This is fixed.\n- If the older copy is still running, the plugin turns it off and\n  asks you to restart Jellyfin once more. The Plugins page may list\n  the older copy as disabled until the server next starts fresh, or\n  you can uninstall it there.\n- Your ratings, reviews and settings are kept. If Jellyfin had\n  already failed to start, the settings may be back at their\n  defaults: look them over on the plugin's settings page.",

@@ -9,7 +9,7 @@
     { "name": "GET /Bookmarks/Admin/Snapshots", "eval": "await ApiClient.getJSON(ApiClient.getUrl('Bookmarks/Admin/Snapshots'))", "save": "snapshots", "full": true },
     { "name": "recoverable, with the reason", "assert": "__vars.snapshots.Recoverable === true && __vars.snapshots.StoreReadOnlyReason === __vars.before.StoreReadOnlyReason" },
     { "name": "the snapshot to restore: the newest of this schema, if any", "eval": "(s => s ? s.Name : null)(__vars.snapshots.Snapshots.filter(s => s.SchemaVersion === 2)[0])", "save": "target" },
-    { "name": "open Bookmarks' settings page", "goto": "/web/index.html#/configurationpage?name=Bookmarks" },
+    { "name": "open Bookmarks' settings page", "goto": "/web/index.html#/configurationpage?name=Bookmarks%20And%20Clips" },
     { "name": "the page is loaded, with the store's banner", "waitFor": "(() => { const p = document.querySelector('#BookmarksConfigPage:not(.hide)'); return !!p && !!p.querySelector('#BookmarksBanners .bookmarksStoreBanner') && p.querySelector('#BookmarksDiagnosticsSummary').textContent.length > 0; })()", "timeout": 20000 },
     { "name": "open the Data tab", "click": "#BookmarksConfigPage:not(.hide) #BookmarksTabData" },
     { "name": "the way out is offered", "waitFor": "(p => !!p.querySelector('#BookmarksSnapshots .bookmarksSnapshotsSummary') && !p.querySelector('#BookmarksRecovery').classList.contains('hide'))(document.querySelector('#BookmarksConfigPage:not(.hide)'))", "timeout": 20000 },

@@ -38,8 +38,8 @@
 //      moved back: the bookmark follows through the journal (Exact) in the scan; a bookmark upgraded from 1.0 whose video
 //      was already gone (another id, no runtime) with one TMDb candidate in the library: detached by the startup sweep,
 //      it stays detached and ambiguous, never moved onto the candidate, whose runtime it can't check;
-//   7. the daily maintenance runs its eight steps in order (Snapshots, Archive, Users, VerifySweep, ResolveDetached,
-//      Reattach, ClipFiles, MissingClips: the last since Bookmarks 1.2), none failing, and writes a snapshot of bookmarks.json;
+//   7. the daily maintenance runs its nine steps in order (Snapshots, Archive, Users, VerifySweep, ResolveDetached,
+//      Reattach, ClipFiles, MissingClips, ClipArtwork), none failing, and writes a snapshot of bookmarks.json;
 //   8. no error of Bookmarks or the kit in the server log; clean-up.
 // It prints one JSON result (pass, checks, evidence) and exits with 0 when every check passed.
 
@@ -591,9 +591,9 @@ async function run(context) {
     const snapshots = fs.existsSync(path.join(dataRoot, 'bookmarks', 'snapshots'))
         ? fs.readdirSync(path.join(dataRoot, 'bookmarks', 'snapshots')).filter((f) => /^bookmarks-\d{8}-\d{6}(-\d+)?\.json$/.test(f)) : [];
     const snapshotStep = (daily.Steps || []).find((s) => s.Name === 'Snapshots');
-    // MissingClips (the missing-clip sweep) is the task's last step since Bookmarks 1.2.0.
-    check('the daily "Bookmarks: Maintenance" runs Snapshots, Archive, Users, VerifySweep, ResolveDetached, Reattach, ClipFiles and MissingClips in that order, none failing, and snapshots bookmarks.json',
-        daily.Failed === 0 && (daily.Steps || []).map((s) => s.Name).join() === 'Snapshots,Archive,Users,VerifySweep,ResolveDetached,Reattach,ClipFiles,MissingClips'
+    // MissingClips is the missing-clip sweep, ClipArtwork the clips' poster and thumb files.
+    check('the daily "Bookmarks: Maintenance" runs Snapshots, Archive, Users, VerifySweep, ResolveDetached, Reattach, ClipFiles, MissingClips and ClipArtwork in that order, none failing, and snapshots bookmarks.json',
+        daily.Failed === 0 && (daily.Steps || []).map((s) => s.Name).join() === 'Snapshots,Archive,Users,VerifySweep,ResolveDetached,Reattach,ClipFiles,MissingClips,ClipArtwork'
         && snapshotStep && snapshots.includes(snapshotStep.Result.Snapshot),
         { steps: (daily.Steps || []).map((s) => ({ Name: s.Name, Outcome: s.Outcome, Milliseconds: s.Milliseconds })), snapshot: snapshotStep && snapshotStep.Result, snapshots: snapshots.length });
 }

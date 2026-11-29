@@ -21,7 +21,6 @@ internal sealed class AccessRolesUserDataOwner : IUserDataOwner
 {
     private readonly AccessRolesStore _store;
     private readonly AccessRolesAuditLog _audit;
-    private readonly string _snapshotDirectory;
     private readonly ILogger _logger;
 
     /// <summary>
@@ -29,17 +28,14 @@ internal sealed class AccessRolesUserDataOwner : IUserDataOwner
     /// </summary>
     /// <param name="store">The store.</param>
     /// <param name="audit">The audit log.</param>
-    /// <param name="snapshotDirectory">The snapshot folder (<c>AccessRolesPaths.SnapshotsDirectory</c>).</param>
     /// <param name="logger">The logger.</param>
-    public AccessRolesUserDataOwner(AccessRolesStore store, AccessRolesAuditLog audit, string snapshotDirectory, ILogger logger)
+    public AccessRolesUserDataOwner(AccessRolesStore store, AccessRolesAuditLog audit, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(audit);
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         ArgumentNullException.ThrowIfNull(logger);
         _store = store;
         _audit = audit;
-        _snapshotDirectory = snapshotDirectory;
         _logger = logger;
     }
 
@@ -72,19 +68,18 @@ internal sealed class AccessRolesUserDataOwner : IUserDataOwner
         }
 
         await _store.UpdateAsync(
-            document =>
-            {
-                var known = document.KnownUsers.Refresh(document.Assignments.Select(a => a.UserId).Concat(document.Ledger.Keys), currentNames);
-                return ReferenceEquals(known, document.KnownUsers) ? document : document with { KnownUsers = known };
-            },
+            document => JsonUserDataOwnerExtensions.RefreshKnownUsers(
+                document,
+                static d => d.Assignments.Select(a => a.UserId).Concat(d.Ledger.Keys),
+                static d => d.KnownUsers,
+                static (d, known) => d with { KnownUsers = known },
+                currentNames),
             cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
-        => await _store.Documents.PreOpSnapshotAsync(_snapshotDirectory, operation, cancellationToken).ConfigureAwait(false) is { } path
-            ? System.IO.Path.GetFileName(path)
-            : null;
+    public Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
+        => _store.Documents.PreOpSnapshotNameAsync(operation, cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> HandleUserDeletedAsync(Guid userId, DeletedUserPolicy policy, CancellationToken cancellationToken)
@@ -125,6 +120,9 @@ internal sealed class AccessRolesUserDataOwner : IUserDataOwner
         {
             return 0;
         }
+
+        // The write that removed the user's records left them in the .bak; written once more, it doesn't hold them.
+        await _store.Documents.ForgetInBackupAsync(userId, _logger, cancellationToken).ConfigureAwait(false);
 
         await _audit.AppendAsync(
             [new AuditRecord(AuditActorScope.Current ?? AuditActor.System, AuditActions.UserDeleted, userId, null, name, new Dictionary<string, object?>(StringComparer.Ordinal)

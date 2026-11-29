@@ -12,7 +12,7 @@ namespace Jellyfin.Plugin.Kit.Hosting;
 /// <see cref="StartupGate"/>, then runs <see cref="RunAsync"/>, and no exception ever leaves it.
 /// </summary>
 /// <remarks>
-/// <para>Jellyfin 10.11.5 sets no <c>BackgroundServiceExceptionBehavior</c>, so .NET's default since 6.0, <c>StopHost</c>,
+/// <para>Jellyfin (10.11.5 and 12.4) sets no <c>BackgroundServiceExceptionBehavior</c>, so .NET's default since 6.0, <c>StopHost</c>,
 /// applies: an exception escaping a plugin's <c>ExecuteAsync</c> stops the whole server. Here
 /// every exception is caught except the cancellation of shutdown. A failed <see cref="RunAsync"/> is logged as an Error
 /// and, unless <see cref="RestartAfterFailure"/> is false, runs again after <see cref="FirstRestartDelay"/> (30 s),

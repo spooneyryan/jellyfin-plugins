@@ -177,6 +177,26 @@ public sealed class UserRatingsModerationTests : IAsyncLifetime
     }
 
     [Fact]
+    public void TheSearch_IgnoresCase_WhateverTheServersCulture()
+    {
+        // In Turkish, "i" and "I" are not each other's case: a search that used the server's culture found "Viewer" for
+        // "viewer" but not for "VIEWER" there.
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
+            Assert.True(RatingsModeration.Contains("Viewer", "VIEWER"));
+            Assert.True(RatingsModeration.Contains("A FILM THAT", "film that"));
+            Assert.False(RatingsModeration.Contains(null, "x"));
+            Assert.False(RatingsModeration.Contains("Heat", "ronin"));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    [Fact]
     public async Task ASignedInAdmin_ModeratesOnlyRowsOnItemsTheyCanOpen_AndAnApiKeyEveryRow()
     {
         await _fx.StartAsync();

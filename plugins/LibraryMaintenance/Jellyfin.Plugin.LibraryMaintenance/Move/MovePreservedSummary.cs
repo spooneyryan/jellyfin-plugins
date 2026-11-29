@@ -16,9 +16,8 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Move;
 /// <summary>
 /// The plan's "Kept" summary (<c>Preserved</c>): how many users have watch state, favourites and resume points
 /// on the unit's items, the date added, the collections and playlists that hold them, the metadata carry-over mode, the
-/// locked fields and the images kept in Jellyfin's metadata folder. It is a preview read now; the job's
-/// <c>StateSnapshotter</c> takes the definitive snapshot when it starts, through the kit's <c>FreshUserData</c>, and
-/// counts the downloaded subtitles and trickplay resolutions, which stay null here.
+/// locked fields and the images kept in Jellyfin's metadata folder. It is a preview read now; the downloaded subtitles
+/// and trickplay resolutions stay null, as only the move job, which isn't built, would count them.
 /// </summary>
 internal sealed class MovePreservedSummary
 {

@@ -17,9 +17,10 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 internal static class ClipRootPaths
 {
     /// <summary>
-    /// The message for a <c>ClipOutputPath</c> that isn't a folder path.
+    /// The message for a <c>ClipOutputPath</c> that isn't a full folder path (<see cref="IsFullPath"/>), or that
+    /// <see cref="Path.GetFullPath(string)"/> refuses.
     /// </summary>
-    public const string InvalidFolderMessage = "The clip folder in the plugin's settings isn't a valid folder path.";
+    public const string InvalidFolderMessage = "The clip folder in the plugin's settings isn't a full folder path, such as D:\\Clips or /media/clips.";
 
     /// <summary>
     /// Gets how clip paths are compared: the file system's case rules, as <c>ClipPlanner.PathsEqual</c>.
@@ -67,7 +68,7 @@ internal static class ClipRootPaths
     /// <param name="configuration">The settings.</param>
     /// <param name="paths">The plugin's paths, for the default folder.</param>
     /// <param name="root">The normalised folder.</param>
-    /// <returns><c>false</c> when <c>ClipOutputPath</c> isn't a folder path.</returns>
+    /// <returns><c>false</c> when <c>ClipOutputPath</c> isn't a full folder path (<see cref="IsFullPath"/>).</returns>
     public static bool TryGetCurrent(PluginConfiguration configuration, BookmarkPaths paths, out string root)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -75,8 +76,19 @@ internal static class ClipRootPaths
         var configured = string.IsNullOrWhiteSpace(configuration.ClipOutputPath)
             ? paths.DefaultClipsDirectory
             : configuration.ClipOutputPath.Trim();
-        return TryNormalize(configured, out root);
+        root = string.Empty;
+        return IsFullPath(configured) && TryNormalize(configured, out root);
     }
+
+    /// <summary>
+    /// Whether a clip folder as typed is a full path (<see cref="Path.IsPathFullyQualified(string)"/>). A relative one such
+    /// as <c>clips</c> would land under the server's working directory (the install folder, or <c>/</c> in a container), and
+    /// a Windows path such as <c>D:\Clips</c> is a relative name on Linux, so neither is used.
+    /// </summary>
+    /// <param name="path">The path as typed.</param>
+    /// <returns>Whether it is a full path.</returns>
+    public static bool IsFullPath(string? path)
+        => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path.Trim());
 
     /// <summary>
     /// Whether a normalised path is a normalised folder or lies under it, on whole path segments.

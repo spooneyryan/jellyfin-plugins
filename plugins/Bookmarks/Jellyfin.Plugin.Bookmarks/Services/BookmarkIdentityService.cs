@@ -78,7 +78,6 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
     private readonly Func<AttachedRecordVerifier> _verifier;
     private readonly Func<DetachedRecords> _detached;
     private readonly IPluginConfigurationProvider _configuration;
-    private readonly string _snapshotDirectory;
     private readonly SemaphoreSlim _catchUpLock = new(1, 1);
     private readonly Channel<bool> _catchUpRequests = Channel.CreateBounded<bool>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
@@ -100,7 +99,6 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
     /// <param name="verifier">The kit's verify sweep, resolved when first needed.</param>
     /// <param name="detached">The kit's detached records, resolved when first needed.</param>
     /// <param name="configuration">The plugin settings.</param>
-    /// <param name="snapshotDirectory">The snapshot folder, for the pre-purge snapshot.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="timeProvider">The lifecycle's clock (the kit's <c>Clock</c>).</param>
     public BookmarkIdentityService(
@@ -112,7 +110,6 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
         Func<AttachedRecordVerifier> verifier,
         Func<DetachedRecords> detached,
         IPluginConfigurationProvider configuration,
-        string snapshotDirectory,
         ILogger logger,
         TimeProvider? timeProvider = null)
         : base(applicationHost, logger, timeProvider)
@@ -124,7 +121,6 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
         ArgumentNullException.ThrowIfNull(verifier);
         ArgumentNullException.ThrowIfNull(detached);
         ArgumentNullException.ThrowIfNull(configuration);
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         _store = store;
         _gate = gate;
         _library = library;
@@ -132,7 +128,6 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
         _verifier = verifier;
         _detached = detached;
         _configuration = configuration;
-        _snapshotDirectory = snapshotDirectory;
         _hook = RequestCatchUp;
         Filter = new LibraryChangeFilter
         {
@@ -197,41 +192,6 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
             || identity.Year is null
             || (string.Equals(identity.Kind, nameof(BaseItemKind.Episode), StringComparison.Ordinal)
                 && (identity.SeriesId is null || identity.SeasonId is null || identity.SeriesName is null || identity.Season is null || identity.Episode is null));
-    }
-
-    /// <summary>
-    /// Completes a stored snapshot with the one captured when its item was removed (the monitor captures it in the handler):
-    /// each field the capture has wins, the others are kept, so a record whose item left before the backfill
-    /// looked it up still carries the runtime, path and provider ids its reattach needs.
-    /// </summary>
-    /// <param name="stored">The record's snapshot.</param>
-    /// <param name="captured">The snapshot captured at removal, or null.</param>
-    /// <returns>The completed snapshot; <paramref name="stored"/> when the capture is of another item or missing.</returns>
-    public static IdentitySnapshot Complete(IdentitySnapshot stored, IdentitySnapshot? captured)
-    {
-        ArgumentNullException.ThrowIfNull(stored);
-        if (captured is null || captured.ItemId != stored.ItemId)
-        {
-            return stored;
-        }
-
-        var completed = stored with
-        {
-            Kind = string.IsNullOrEmpty(captured.Kind) ? stored.Kind : captured.Kind,
-            Name = string.IsNullOrEmpty(captured.Name) ? stored.Name : captured.Name,
-            Year = captured.Year ?? stored.Year,
-            ProviderIds = captured.ProviderIds.Count > 0 ? captured.ProviderIds : stored.ProviderIds,
-            SeriesProviderIds = captured.SeriesProviderIds ?? stored.SeriesProviderIds,
-            SeriesName = captured.SeriesName ?? stored.SeriesName,
-            Season = captured.Season ?? stored.Season,
-            Episode = captured.Episode ?? stored.Episode,
-            SeriesId = captured.SeriesId ?? stored.SeriesId,
-            SeasonId = captured.SeasonId ?? stored.SeasonId,
-            AlbumId = captured.AlbumId ?? stored.AlbumId,
-            RunTimeTicks = captured.RunTimeTicks ?? stored.RunTimeTicks,
-            Path = captured.Path ?? stored.Path
-        };
-        return completed.Equals(stored) ? stored : completed;
     }
 
     /// <summary>
@@ -622,10 +582,8 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
     }
 
     /// <inheritdoc />
-    public async Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
-        => await _store.Documents.PreOpSnapshotAsync(_snapshotDirectory, operation, cancellationToken).ConfigureAwait(false) is { } path
-            ? System.IO.Path.GetFileName(path)
-            : null;
+    public Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
+        => _store.Documents.PreOpSnapshotNameAsync(operation, cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> PurgeDetachedAsync(DateTime? detachedBefore, CancellationToken cancellationToken)
@@ -701,7 +659,7 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
 
     /// <summary>
     /// Gets a detached bookmark as the kit's archive keeps it: its resolution fields and the record itself in
-    /// the store's JSON shape. The retention step archives through it, and since 1.1 an import of an export's
+    /// the store's JSON shape. The retention step archives through it, and an import of an export's
     /// <c>Archive</c> (<see cref="Storage.BookmarkImportAdapter"/>).
     /// </summary>
     /// <param name="bookmark">A detached bookmark on a library item.</param>
@@ -721,7 +679,7 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
     }
 
     /// <summary>
-    /// Gets a bookmark as the kit's archive keeps one archived for a reason of Bookmarks' own (since 1.2.0): a deleted
+    /// Gets a bookmark as the kit's archive keeps one archived for a reason of Bookmarks' own: a deleted
     /// bookmark whose clip file has been missing longer than <c>MissingClipRetentionDays</c>
     /// (<see cref="Clips.MissingClipSweep.ArchiveReason"/>), whose video may well still be in the library. Its archive line's
     /// detach time is when its reason began, and the kit never re-resolves it.
@@ -896,7 +854,7 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
                     {
                         // Detached already, by the verify sweep another consumer of this plugin ran for the same batch first:
                         // the snapshot still takes what the monitor captured of its removed video.
-                        if (removed.TryGetValue(b.ItemId, out var earlier) && Complete(snapshot, earlier.Identity) is var more && !more.Equals(snapshot))
+                        if (removed.TryGetValue(b.ItemId, out var earlier) && ItemIdentity.Complete(snapshot, earlier.Identity) is var more && !more.Equals(snapshot))
                         {
                             completed++;
                             return b with { Identity = more };
@@ -908,7 +866,7 @@ internal sealed class BookmarkIdentityService : KitBackgroundService, ILibraryCh
                     if (removed.TryGetValue(b.ItemId, out var change))
                     {
                         byItem++;
-                        return b with { DetachedUtc = now, Identity = Complete(snapshot, change.Identity) };
+                        return b with { DetachedUtc = now, Identity = ItemIdentity.Complete(snapshot, change.Identity) };
                     }
 
                     if (IsRemovedByAny(snapshot, removed))

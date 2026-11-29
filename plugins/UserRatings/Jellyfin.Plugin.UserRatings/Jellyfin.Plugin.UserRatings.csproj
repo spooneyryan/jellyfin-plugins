@@ -3,16 +3,16 @@
   <!-- Framework, nullable, warnings-as-errors, analyzers and InternalsVisibleTo come from the root Directory.Build.props. -->
   <PropertyGroup>
     <RootNamespace>Jellyfin.Plugin.UserRatings</RootNamespace>
-    <!-- Keep equal to build.yaml's version (checked by tests/Repo.Tests). Development builds are 0.3.<n>.0. -->
-    <Version Condition="'$(JellyfinTarget)' != '12'">1.0.4.0</Version>
-    <Version Condition="'$(JellyfinTarget)' == '12'">2.0.2.0</Version>
-    <AssemblyVersion Condition="'$(JellyfinTarget)' != '12'">1.0.4.0</AssemblyVersion>
-    <AssemblyVersion Condition="'$(JellyfinTarget)' == '12'">2.0.2.0</AssemblyVersion>
-    <FileVersion Condition="'$(JellyfinTarget)' != '12'">1.0.4.0</FileVersion>
-    <FileVersion Condition="'$(JellyfinTarget)' == '12'">2.0.2.0</FileVersion>
+    <!-- Keep equal to build.yaml's (10.11) and build.12.yaml's (12) versions (checked by tests/Repo.Tests). -->
+    <Version Condition="'$(JellyfinTarget)' != '12'">1.1.0.0</Version>
+    <Version Condition="'$(JellyfinTarget)' == '12'">2.1.0.0</Version>
+    <AssemblyVersion Condition="'$(JellyfinTarget)' != '12'">1.1.0.0</AssemblyVersion>
+    <AssemblyVersion Condition="'$(JellyfinTarget)' == '12'">2.1.0.0</AssemblyVersion>
+    <FileVersion Condition="'$(JellyfinTarget)' != '12'">1.1.0.0</FileVersion>
+    <FileVersion Condition="'$(JellyfinTarget)' == '12'">2.1.0.0</FileVersion>
     <!--
       The kit's SQLite layer: Kit.props then compiles kit/src/Sqlite and references
-      Microsoft.Data.Sqlite.Core 9.0.11 with ExcludeAssets=runtime and PrivateAssets=all, so the plugin runs on the server's
+      Microsoft.Data.Sqlite.Core (the server's version, Directory.Packages.props) with ExcludeAssets=runtime and PrivateAssets=all, so the plugin runs on the server's
       own copy and ships no SQLite file (Deploy's allowlist refuses one). Set before the import, which reads it.
     -->
     <KitUseSqlite>true</KitUseSqlite>

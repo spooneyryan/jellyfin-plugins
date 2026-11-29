@@ -8,7 +8,7 @@ using Jellyfin.Plugin.Bookmarks.Api.Models;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// Playlist exports (since 1.5.0 / 2.3.0): a playlist's videos joined end to end, in playlist order, into one MP4 in the
+/// Playlist exports: a playlist's videos joined end to end, in playlist order, into one MP4 in the
 /// caller's clip folder, re-encoded with the clip settings. The same permission as clips (clips on, and the user may
 /// download media), only playlists the caller may open, only videos they may see and download.
 /// </summary>

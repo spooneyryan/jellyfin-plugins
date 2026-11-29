@@ -52,7 +52,7 @@ internal static class AutoCollectionReasons
     /// <summary>A kind a collection doesn't hold.</summary>
     public const string KindNotAllowed = "KindNotAllowed";
 
-    /// <summary>An <c>InCollection</c> rule names an auto-collection.</summary>
+    /// <summary>An <c>InCollection</c> rule names a dynamic collection.</summary>
     public const string CycleWithAutoCollection = "CycleWithAutoCollection";
 
     /// <summary>The query's limit is above <c>MaxMembersPerCollection</c>.</summary>
@@ -105,13 +105,13 @@ internal static class AutoCollectionReasons
         QueryMissing or SourceMissing => "The saved query it follows is gone.",
         SourceOwnerChanged => "The saved query it follows now belongs to someone else.",
         QueryUnsupported or InvalidQuery => "Its query can't be used by this version of Smart Search.",
-        AdminOnlyField => "Its query uses a field only an administrator's auto-collection may use.",
+        AdminOnlyField => "Its query uses a field only an administrator's dynamic collection may use.",
         FieldUnavailable => "Its query uses a field that isn't available on this server.",
         BoxSetKind or KindNotAllowed => "Its query searches a kind of item a collection can't hold.",
         CycleWithAutoCollection => "Its query depends on its own collection.",
         LimitAboveCap or TooManyMembers => "The collection would have more items than allowed.",
         CreatorDeleted => "The user who made it no longer exists.",
-        EvaluationUserRequired or EvaluationUserDeleted or EvaluationUserNotAllowed or EvaluationUserNotNeeded => "Its evaluation user needs a look.",
+        EvaluationUserRequired or EvaluationUserDeleted or EvaluationUserNotAllowed or EvaluationUserNotNeeded => "The user whose watch state it reads needs a look.",
         NewerDefinition or StoreReadOnly => "It was saved by a newer version of Smart Search.",
         NameTaken => "Another collection uses its name.",
         TooManyManualEdits => "More items were added or removed outside the rules than can be kept as pins or excludes.",

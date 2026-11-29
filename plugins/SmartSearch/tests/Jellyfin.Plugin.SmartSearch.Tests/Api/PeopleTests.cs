@@ -25,7 +25,7 @@ namespace Jellyfin.Plugin.SmartSearch.Tests.Api;
 /// The <c>People</c> rule: people in a role or in any, matched any, all, none or not all; its pushdown on each line
 /// (<c>PersonIds</c>, and on Jellyfin 12 <c>PersonTypes</c> beside it; 10.11 checks the role per item); a stale person
 /// id resolved by name; <c>GET /SmartSearch/People</c>, which never suggests a person credited only on items the caller
-/// can't see; and a saved People query and an auto-collection built from one.
+/// can't see; and a saved People query and a dynamic collection built from one.
 /// </summary>
 public sealed class PeopleTests
 {
@@ -249,7 +249,7 @@ public sealed class PeopleTests
         w.World.Core.AddPerson("Robert De Niro");
         Assert.Equal(["Heat", "The Godfather Part II"], await RunSaved());
 
-        // An auto-collection from the saved query: the server's evaluation, every rule in memory.
+        // A dynamic collection from the saved query: the server's evaluation, every rule in memory.
         var definition = "{\"Name\":\"Pacino and De Niro\",\"Source\":{\"SavedQueryId\":\"" + id + "\"}}";
         var preview = await host.OkAsync("POST", "/SmartSearch/AutoCollections/Preview", manager, "{\"Definition\":" + definition + "}");
         var (created, _, createdText) = await host.SendAsync("POST", "/SmartSearch/AutoCollections", manager, "{\"Definition\":" + definition + ",\"AcceptedPreviewHash\":\"" + preview.GetProperty("PreviewHash").GetString() + "\"}");

@@ -40,14 +40,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddKit(LibraryMaintenanceKit.Options);
 
         // The Dashboard page's module: the kit builds GET /LibraryMaintenance/AdminScript from kit.js,
-        // Web/admin/js and Web/admin/css. Since 1.0.2 also the web client's script, GET /LibraryMaintenance/ClientScript
-        // from kit.js, Web/js and Web/css (Move's item-menu entry and dialog), which the kit's middleware, the only startup
-        // filter, adds to index.html while EnableWebUi is on.
+        // Web/admin/js and Web/admin/css. Also the web client's script, GET /LibraryMaintenance/ClientScript from kit.js,
+        // Web/js and Web/css (Move's item-menu entry and dialog), which the kit's middleware, the only startup filter, adds
+        // to index.html while EnableWebUi is on and the server is Windows.
         serviceCollection.AddEmbeddedScript();
         serviceCollection.AddIndexHtmlInjection();
 
         // Diagnostics: GET /LibraryMaintenance/Admin/Diagnostics, the kit's body with the plugin's own sources,
-        // and since 1.0.2 POST /LibraryMaintenance/Diagnostics/ClientHealth, the web client's anchor reports.
+        // and POST /LibraryMaintenance/Diagnostics/ClientHealth, the web client's anchor reports.
         serviceCollection.AddKitDiagnostics();
 
         serviceCollection.AddSingleton<IPluginConfigurationProvider, PluginConfigurationProvider>();
@@ -73,7 +73,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IDuplicateGroups>(static provider => provider.GetRequiredService<DuplicateGroupsService>());
         serviceCollection.AddKitDiagnosticsSource("DuplicateGroups", static provider => provider.GetRequiredService<DuplicateGroupsService>().Describe());
 
-        // The comparison of one group's copies (since 1.0.5): read on request from the library's items, their stored
+        // The comparison of one group's copies: read on request from the library's items, their stored
         // streams, extras and watch data; it writes nothing.
         serviceCollection.AddSingleton<IDuplicateComparison, DuplicateComparison>();
 
@@ -82,14 +82,17 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SettingsService>();
         serviceCollection.AddSingleton<ILibraryMaintenanceSettings>(static provider => provider.GetRequiredService<SettingsService>());
 
-        // Move media (Library Maintenance 1.1, in development): the gate (MoveEnabled, a Windows host) and the
-        // service behind GET /LibraryMaintenance/Capabilities and the /LibraryMaintenance/Move routes.
+        // Move media, preview only: the gate (MoveEnabled, a Windows host) and the service behind
+        // GET /LibraryMaintenance/Capabilities and the /LibraryMaintenance/Move routes.
         serviceCollection.AddSingleton(static provider => new MoveFeature(provider.GetRequiredService<IPluginConfigurationProvider>()));
         serviceCollection.AddSingleton<MoveMedia>();
         serviceCollection.AddSingleton<IMoveMedia>(static provider => provider.GetRequiredService<MoveMedia>());
 
-        // The operation gate Move shares with Duplicates: one file- or version-changing operation at a
-        // time and the per-item busy set. Move's item checks and preflight read it.
+        // One line in the log once the server has started: the version and which halves are on.
+        serviceCollection.AddHostedService<LibraryMaintenanceStartup>();
+
+        // The operation gate: one file- or version-changing operation at a time and the per-item busy set. Move's item
+        // checks and preflight read it; nothing takes it yet (the move job isn't built).
         serviceCollection.AddSingleton<LibraryOperationGate>();
         serviceCollection.AddSingleton(static provider => new MoveEligibility(
             provider.GetRequiredService<LibraryAccess>(),
@@ -97,16 +100,17 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider.GetRequiredService<LibraryOperationGate>(),
             provider.GetRequiredService<MoveFeature>()));
         serviceCollection.AddSingleton(static _ => new FileLockProbe());
-        serviceCollection.AddSingleton<IFolderWriteAccess>(static _ => new FolderWriteAccess());
+        serviceCollection.AddSingleton<IFolderWriteAccess>(static provider => new FolderWriteAccess(logger: provider.PluginLogger<FolderWriteAccess>()));
         serviceCollection.AddSingleton<MovePreflight>();
 
         // Move's paths: the locations of the libraries the caller can open, the volume a path is on (its
         // GUID, never the drive letter), and a client's destination resolved to a folder inside one, never an arbitrary path.
         serviceCollection.AddSingleton<LibraryLocationCatalog>();
-        serviceCollection.AddSingleton<IVolumeInfoProvider>(static _ => new VolumeInfoProvider());
+        serviceCollection.AddSingleton<IVolumeInfoProvider>(static provider => new VolumeInfoProvider(logger: provider.PluginLogger<VolumeInfoProvider>()));
         serviceCollection.AddSingleton(static provider => new DestinationResolver(
             null,
-            () => provider.GetRequiredService<ILibraryManager>().GetVirtualFolders().SelectMany(static f => f.Locations ?? [])));
+            () => provider.GetRequiredService<ILibraryManager>().GetVirtualFolders().SelectMany(static f => f.Locations ?? []),
+            provider.PluginLogger<DestinationResolver>()));
 
         // The unit planner: what moves, where to, how, its predicted ids and its guards. Jellyfin's own
         // NamingOptions when the host registers them, and IFileSystem.GetValidFilename for wrap names.
@@ -114,10 +118,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider.GetRequiredService<ILibraryManager>(),
             provider.GetRequiredService<IVolumeInfoProvider>(),
             provider.GetRequiredService<IFileSystem>().GetValidFilename,
-            provider.GetService<NamingOptions>()));
+            provider.GetService<NamingOptions>(),
+            provider.PluginLogger<UnitPlanner>()));
 
-        // Planning (MovePlanService): an item's source, its destinations and their folders, and a plan kept 15
-        // minutes under an id and a hash; the "Kept" summary reads the users' data as a preview (the job snapshots it).
+        // Planning (MovePlanService): an item's source, its destinations and their folders, and a plan with an id, a
+        // hash and an expiry; the "Kept" summary reads the users' data as a preview.
         serviceCollection.AddSingleton<MoveDestinations>();
         serviceCollection.AddSingleton<MovePreservedSummary>();
         serviceCollection.AddSingleton<MovePlanService>();

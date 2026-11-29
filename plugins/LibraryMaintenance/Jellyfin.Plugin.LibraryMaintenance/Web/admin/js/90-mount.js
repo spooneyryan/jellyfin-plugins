@@ -16,7 +16,10 @@ function mount(view, params) {
         index: null,
         indexError: null,
         refresh: refresh,
-        onSettings: applySettings
+        onSettings: applySettings,
+        openTab: function (name) {
+            select(name, true);
+        }
     };
     const tabs = {
         Duplicates: lmDuplicatesTab(ctx),
@@ -117,7 +120,7 @@ function mount(view, params) {
         }
 
         // The Diagnostics and the Duplicates index, together; GET …/Index never starts a build.
-        loading = Promise.all([lmSettle(lmGet('Admin/Diagnostics')), lmSettle(lmGet('Duplicates/Index'))]).then(function (results) {
+        loading = Promise.all([kit.settle(lmGet('Admin/Diagnostics')), kit.settle(lmGet('Duplicates/Index'))]).then(function (results) {
             loading = null;
             ctx.diagnostics = results[0].ok ? results[0].value : null;
             ctx.diagnosticsError = results[0].ok ? null : results[0].error;

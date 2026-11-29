@@ -60,7 +60,7 @@ public interface ISmartSearchSavedQueries
     /// <param name="user">The signed-in user.</param>
     /// <param name="isAdmin">Whether the caller passes <c>RequiresElevation</c>.</param>
     /// <param name="id">The query's id.</param>
-    /// <param name="detachAutoCollections">Whether auto-collections that use it keep a copy instead of refusing the delete.</param>
+    /// <param name="detachAutoCollections">Whether dynamic collections that use it keep a copy instead of refusing the delete.</param>
     /// <param name="cancellationToken">Cancels waiting for the store.</param>
     /// <returns>A task.</returns>
     Task DeleteAsync(User user, bool isAdmin, Guid id, bool detachAutoCollections, CancellationToken cancellationToken);

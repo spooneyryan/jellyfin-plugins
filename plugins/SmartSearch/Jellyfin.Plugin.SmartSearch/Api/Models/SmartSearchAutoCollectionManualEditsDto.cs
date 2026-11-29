@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Jellyfin.Plugin.SmartSearch.Api.Models;
 
-/// <summary>An auto-collection's manual changes: items kept in (pinned) and kept out (excluded).</summary>
+/// <summary>A dynamic collection's manual changes: items kept in (pinned) and kept out (excluded).</summary>
 public sealed class SmartSearchAutoCollectionManualEditsDto
 {
     /// <summary>Gets or sets the mode: <c>Respect</c> (manual changes are kept) or <c>Overwrite</c>.</summary>

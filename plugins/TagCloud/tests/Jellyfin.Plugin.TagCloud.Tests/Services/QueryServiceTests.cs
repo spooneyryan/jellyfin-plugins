@@ -6,6 +6,7 @@ using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Kit.Api;
 using Jellyfin.Plugin.TagCloud.Api.Models;
+using Jellyfin.Plugin.TagCloud.Index;
 using Jellyfin.Plugin.TagCloud.Services;
 using Jellyfin.Plugin.TagCloud.Tests.TestSupport;
 using Moq;
@@ -44,7 +45,7 @@ public sealed class QueryServiceTests
             fixture.Movie("Filler " + i, 2000 + i, ["filler " + (i % 27)], [], []);
         }
 
-        await fixture.Index.BuildAsync(CancellationToken.None);
+        await fixture.Index.BuildAsync(IndexBuildReason.Startup, CancellationToken.None);
         var words = fixture.Query.GetWords(fixture.Admin, TagCloudSource.Tags, TagCloudScope.Movies, null, null, 25);
 
         Assert.Equal(25, words.Words.Count);
@@ -122,7 +123,7 @@ public sealed class QueryServiceTests
         var unavailable = Assert.Throws<PluginException>(() => fixture.Query.GetWords(fixture.Admin, TagCloudSource.Tags, TagCloudScope.Movies, null, null, null));
         Assert.Equal(PluginErrorKind.Unavailable, unavailable.Kind);
 
-        await fixture.Index.BuildAsync(CancellationToken.None);
+        await fixture.Index.BuildAsync(IndexBuildReason.Startup, CancellationToken.None);
         fixture.ConfigurationProvider.Configuration.EnableStudios = false;
         var off = Assert.Throws<PluginException>(() => fixture.Query.GetWords(fixture.Admin, TagCloudSource.Studios, TagCloudScope.Movies, null, null, null));
         Assert.Equal(PluginErrorKind.FeatureDisabled, off.Kind);
@@ -147,7 +148,7 @@ public sealed class QueryServiceTests
     [Fact]
     public async Task APolicyChange_AppliesAtTheNextRequest_WithTheSameIndexGeneration()
     {
-        // Jellyfin 10.11.5 raises no event when an admin changes a user's policy, so the cached titles of the user must
+        // No server event says an admin changed a user's policy, so the cached titles of the user must
         // not outlive it: the kid's blocked tags change (and the server hides Heat from the kid accordingly), the index
         // stays as it was, and the next count no longer has Heat.
         var fixture = await BuiltAsync();
@@ -202,26 +203,26 @@ public sealed class QueryServiceTests
     public void AccessKey_ChangesWithWhatDecidesVisibility_AndNotWithTheOrderOfTags()
     {
         var user = TagCloudFixture.NewUser("u");
-        var start = TagCloudQueryService.AccessKey(user);
+        var start = VisibilityMasks.AccessKey(user);
         user.SetPreference(PreferenceKind.BlockedTags, ["b", "a"]);
-        var blocked = TagCloudQueryService.AccessKey(user);
+        var blocked = VisibilityMasks.AccessKey(user);
         Assert.NotEqual(start, blocked);
         user.SetPreference(PreferenceKind.BlockedTags, ["a", "b"]);
-        Assert.Equal(blocked, TagCloudQueryService.AccessKey(user));
+        Assert.Equal(blocked, VisibilityMasks.AccessKey(user));
         user.MaxParentalRatingScore = 13;
-        var rated = TagCloudQueryService.AccessKey(user);
+        var rated = VisibilityMasks.AccessKey(user);
         Assert.NotEqual(blocked, rated);
         user.SetPermission(PermissionKind.EnableAllFolders, !user.HasPermission(PermissionKind.EnableAllFolders));
-        var folders = TagCloudQueryService.AccessKey(user);
+        var folders = VisibilityMasks.AccessKey(user);
         Assert.NotEqual(rated, folders);
 
         // Tags as stored, the way core compares them: a padded or a blank one is a different policy.
         user.SetPreference(PreferenceKind.BlockedTags, ["a ", "b"]);
-        var padded = TagCloudQueryService.AccessKey(user);
+        var padded = VisibilityMasks.AccessKey(user);
         Assert.NotEqual(folders, padded);
         user.SetPreference(PreferenceKind.BlockedTags, ["a", "b", " "]);
-        Assert.NotEqual(folders, TagCloudQueryService.AccessKey(user));
-        Assert.NotEqual(padded, TagCloudQueryService.AccessKey(user));
+        Assert.NotEqual(folders, VisibilityMasks.AccessKey(user));
+        Assert.NotEqual(padded, VisibilityMasks.AccessKey(user));
     }
 
     [Fact]
@@ -240,7 +241,7 @@ public sealed class QueryServiceTests
     private static async Task<TagCloudFixture> BuiltAsync()
     {
         var fixture = new TagCloudFixture();
-        await fixture.Index.BuildAsync(CancellationToken.None);
+        await fixture.Index.BuildAsync(IndexBuildReason.Startup, CancellationToken.None);
         return fixture;
     }
 }

@@ -5,12 +5,12 @@ using System.IO;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// The names of a playlist export's files (since 1.5.0 / 2.3.0).
+/// The names of a playlist export's files.
 /// </summary>
 /// <remarks>
 /// <para><b>The export</b> is <c>&lt;playlist name&gt;.mp4</c>, the name cleaned by the clip names' rules
-/// (<see cref="ClipFileNaming.Sanitize"/>: Windows' invalid characters replaced, <c>:</c> as <c> -</c>, at most 80
-/// characters, never a reserved device name, no trailing dot or space; "Playlist" when nothing is left), with square
+/// (<see cref="ClipFileNaming.Sanitize(string?, int, int)"/>: Windows' invalid characters replaced, <c>:</c> as
+/// <c> -</c>, at most 80 characters and 88 UTF-8 bytes, never a reserved device name, no trailing dot or space; "Playlist" when nothing is left), with square
 /// brackets as round ones, so that it is never a name Bookmarks gives a clip (<see cref="ClipNamePattern"/>, which ends with
 /// <c>[hh.mm.ss-hh.mm.ss]</c>): the clip maintenance (the <c>.partial</c> janitor, the clip artwork's clean-up, the
 /// renames) acts only on such names and records, so it never touches an export or its poster. Made unique with

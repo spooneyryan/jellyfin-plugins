@@ -15,6 +15,7 @@ using Jellyfin.Plugin.AccessRoles.Storage;
 using Jellyfin.Plugin.AccessRoles.Sync;
 using Jellyfin.Plugin.AccessRoles.Tasks;
 using Jellyfin.Plugin.Kit.Api;
+using Jellyfin.Plugin.Kit.Hosting;
 using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.Users;
 using Microsoft.AspNetCore.Http;
@@ -67,8 +68,11 @@ internal sealed partial class AccessRolesAdminService
             archive: null,
             support.ServerId,
             _timeProvider.GetUtcNow().UtcDateTime);
+        var exporter = Actor(context.User);
         _logger.LogInformation(
-            "An admin exported the Access Roles data: {Roles} roles, {Assignments} assignments, {Ledger} ledger entries, {Mirror} mirror records",
+            "{ActorKind} {ActorUserId} exported the Access Roles data: {Roles} roles, {Assignments} assignments, {Ledger} ledger entries, {Mirror} mirror records",
+            exporter.Kind,
+            exporter.UserId,
             document.Roles.Count,
             document.Assignments.Count,
             document.Ledger.Count,
@@ -123,9 +127,9 @@ internal sealed partial class AccessRolesAdminService
         var support = Support();
         return new Dictionary<string, object?>(StringComparer.Ordinal)
         {
-            ["Snapshots"] = _store.Documents.ListSnapshots(SnapshotDirectory()).Select(s => s.ToDictionary()).ToList(),
+            ["Snapshots"] = _store.Documents.ListSnapshots().Select(s => s.ToDictionary()).ToList(),
             ["KeepSnapshotsBeforeUtc"] = _store.Documents.KeepSnapshotsBeforeUtc,
-            ["SnapshotsToKeep"] = Math.Max(0, support.Configuration().SnapshotsToKeep),
+            ["SnapshotsToKeep"] = SnapshotRotation.DailySnapshotsToKeep(support.Configuration().SnapshotsToKeep, AccessRolesSettingsService.MaxSnapshotsToKeep),
             ["StoreReadOnly"] = _store.IsReadOnly,
             ["SyncHeld"] = RestoreHold.IsHeld(support.Paths, _store)
         };
@@ -141,7 +145,7 @@ internal sealed partial class AccessRolesAdminService
             throw PluginException.Invalid("name is required: one of the names GET /AccessRoles/Admin/Snapshots lists.");
         }
 
-        var directory = SnapshotDirectory();
+        var directory = _store.Documents.SnapshotDirectory;
         var snapshot = SnapshotRotation.List(directory, _store.Documents.StoreName, ".json")
             .Concat(SnapshotRotation.ListPreOp(directory, _store.Documents.StoreName, ".json"))
             .FirstOrDefault(s => string.Equals(s.Name, name.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -186,23 +190,13 @@ internal sealed partial class AccessRolesAdminService
     /// <inheritdoc />
     public IDictionary<string, object?> RunMaintenance()
     {
-        var tasks = Support().Tasks() ?? throw new PluginException(PluginErrorKind.Unavailable, "The server's scheduled tasks aren't available right now.");
-        tasks.QueueScheduledTask<AccessRolesMaintenanceTask>();
-        _logger.LogInformation("An admin queued the Access Roles maintenance to run now");
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["Queued"] = true,
-            ["Task"] = AccessRolesKit.Options.PluginName + ": Maintenance"
-        };
+        return KitMaintenance.QueueNow<AccessRolesMaintenanceTask>(Support().Tasks(), _logger);
     }
 
     /// <inheritdoc />
     public async Task<IDictionary<string, object?>> RemapUsersAsync(string? by, bool? dryRun, string? ifPlan, ClaimsPrincipal caller, CancellationToken cancellationToken)
     {
-        if (!string.IsNullOrWhiteSpace(by) && !string.Equals(by.Trim(), "Name", StringComparison.OrdinalIgnoreCase))
-        {
-            throw PluginException.Invalid("by must be Name.");
-        }
+        UserReconciler.RequireByName(by);
 
         // The kit's reconciler calls the store's user-data owner, whose UsersRemapped line names this caller. A remap that
         // writes is the one its dry run showed (the kit's PlanToken as ifPlan).
@@ -228,31 +222,8 @@ internal sealed partial class AccessRolesAdminService
     // has its own code, so the page can say which file it is.
     private static async Task<ExportEnvelope> ReadEnvelopeAsync(HttpRequest request, CancellationToken cancellationToken)
     {
-        if (request.ContentLength > ExportEnvelope.MaxImportBytes)
-        {
-            throw PluginException.PayloadTooLarge(ExportEnvelope.TooLargeMessage);
-        }
-
         using var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        try
-        {
-            int read;
-            while ((read = await request.Body.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
-            {
-                if (buffer.Length + read > ExportEnvelope.MaxImportBytes)
-                {
-                    throw PluginException.PayloadTooLarge(ExportEnvelope.TooLargeMessage);
-                }
-
-                await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-            }
-        }
-        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
-        {
-            throw new PluginException(PluginErrorKind.PayloadTooLarge, ExportEnvelope.TooLargeMessage, ex);
-        }
-
+        await RequestBody.CopyToAsync(request.Body, request.ContentLength, buffer, ExportEnvelope.MaxImportBytes, cancellationToken, ExportEnvelope.TooLargeMessage).ConfigureAwait(false);
         var bytes = buffer.GetBuffer().AsMemory(0, (int)buffer.Length);
         string? format = null;
         try
@@ -407,8 +378,6 @@ internal sealed partial class AccessRolesAdminService
     private AccessRolesDataSupport Support()
         => _data ?? throw new PluginException(PluginErrorKind.Unavailable, "Access Roles' Data tab isn't available in this process.");
 
-    private string SnapshotDirectory() => Support().Paths.SnapshotsDirectory;
-
     private Dictionary<Guid, string> ServerUserNames()
     {
         var names = new Dictionary<Guid, string>();
@@ -420,7 +389,7 @@ internal sealed partial class AccessRolesAdminService
         return names;
     }
 
-    // One import or restore. Restores run one at a time (since 1.0.1): a second one while a restore
+    // One import or restore. Restores run one at a time: a second one while a restore
     // is between its start and the end of its save answers 409 RestoreInProgress, before anything is checked or written. The
     // mark is taken without waiting, before the store's writer, so it takes part in no lock order (a dry run takes none).
     private async Task<AccessRolesDataImportDto> CombineAsync(
@@ -547,7 +516,7 @@ internal sealed partial class AccessRolesAdminService
         // a sign-in that checks it under the writer, or after reading the document, never writes the restored access.
         // A failure takes the hold back only when this restore certainly saved nothing:
         // a cancelled request, or a write that failed once the store had the document, keeps it. It takes back only its own
-        // hold (since 1.0.1: the file's owner is this restore's), putting back an earlier restore's hold it replaced.
+        // hold (the file's owner is this restore's), putting back an earlier restore's hold it replaced.
         var hold = restore is null ? null : RestoreHold.Begin(support.Paths, _store, _timeProvider.GetUtcNow().UtcDateTime, restore);
         var progress = new SaveProgress();
         WriteResult saved;
@@ -555,7 +524,7 @@ internal sealed partial class AccessRolesAdminService
         {
             try
             {
-                safety = await _store.Documents.PreOpSnapshotAsync(SnapshotDirectory(), restore is null ? SnapshotOperations.Import : SnapshotOperations.Restore, cancellationToken).ConfigureAwait(false);
+                safety = await _store.Documents.PreOpSnapshotAsync(restore is null ? SnapshotOperations.Import : SnapshotOperations.Restore, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -575,8 +544,10 @@ internal sealed partial class AccessRolesAdminService
             throw;
         }
 
-        _logger.LogWarning(
-            "An admin {Action} the Access Roles data ({Mode}): {Affected} users' access changes, {Lines} audit lines; the state before was saved as {Safety}",
+        _logger.LogInformation(
+            "{ActorKind} {ActorUserId} {Action} the Access Roles data ({Mode}): {Affected} users' access changes, {Lines} audit lines; the state before was saved as {Safety}",
+            actor.Kind,
+            actor.UserId,
             restore is null ? "imported" : "restored a snapshot of",
             mode,
             saved.Report.Affected.Count,

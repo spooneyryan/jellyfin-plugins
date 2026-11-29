@@ -160,7 +160,7 @@ public interface IBookmarkManager
     string GetClipFilePath(User user, Guid bookmarkId);
 
     /// <summary>
-    /// Gets what the user can do with bookmarks, and since 1.1 the limits, the server's shortcuts and page settings and the
+    /// Gets what the user can do with bookmarks, and the limits, the server's shortcuts and page settings and the
     /// user's own naming preferences with the server's defaults.
     /// </summary>
     /// <param name="user">The user.</param>

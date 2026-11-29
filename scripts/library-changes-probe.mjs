@@ -28,8 +28,9 @@
 //   4. the timer path outside a scan: marking the movie a favourite reaches the consumer within seconds as an ordinary
 //      batch (not a full pass, no scan running) with the user data change;
 //   5. a scan after both folders were deleted: the same, the full pass lists the movie and the series as removed, with
-//      their identities captured in the handler, the series in RemovedFolders, and neither its season nor its episodes
-//      anywhere (one event for the folder); the dead genre and studio, deleted by those post-scan tasks, are
+//      their identities captured in the handler, the series in RemovedFolders; on Jellyfin 10.11 neither its season nor
+//      its episodes anywhere (one event for the folder), on Jellyfin 12 (an event for each) the season (in RemovedFolders
+//      too) and each episode once, with their series and season (the version from /System/Info/Public); the dead genre and studio, deleted by those post-scan tasks, are
 //      removed in the batch with AfterFullPass right after the scan, not in the full pass;
 //   6. the server log since the start has no post-scan task error and no error from the monitor; clean-up.
 // It prints one JSON result (pass, checks, evidence) and exits with 0 when every check passed.
@@ -326,7 +327,15 @@ function checkOneFullPass(label, r) {
 
 // ------------------------------------------------------------------------------------------ the run
 
+// The server's version (GET /System/Info/Public), for the one check whose events differ between 10.11 and 12.
+let serverVersion = null;
+let serverMajor = 0;
+
 async function run(context) {
+    const info = await call('anonymous', 'GET', '/System/Info/Public');
+    serverVersion = info.json && info.json.Version;
+    serverMajor = Number(String(serverVersion || '').split('.')[0]) || 0;
+    if (info.status !== 200 || !serverMajor) throw new Error(`GET /System/Info/Public: ${info.status}, version ${serverVersion}`);
     const off = await call('admin', 'GET', DEMO);
     const wasOn = off.status === 200;
     context.demoWasOn = wasOn ? true : await setDemo(true);
@@ -449,12 +458,26 @@ async function run(context) {
     const fullRemoved = removed.full ? removed.full.Removed : [];
     const removedMovie = fullRemoved.find((c) => guid(c.ItemId) === guid(movie.Id));
     const removedSeries = fullRemoved.find((c) => guid(c.ItemId) === guid(series.Id));
-    check('the full pass lists the movie and the series as removed, with identities captured in the handler, the series in RemovedFolders, its season and episodes nowhere',
+    // Jellyfin 10.11 raises ItemRemoved for a deleted series folder alone; Jellyfin 12 also for its season and each
+    // episode, and the monitor passes every event on once per item (changes queue per item).
+    const childrenReported = serverMajor >= 12;
+    const children = [season, ...episodes];
+    const childrenAsExpected = childrenReported
+        ? children.every((i) => {
+            const entries = fullRemoved.filter((c) => guid(c.ItemId) === guid(i.Id));
+            const one = entries[0];
+            return entries.length === 1 && one.Identity && one.Identity.Kind === i.Type && guid(one.Identity.SeriesId) === guid(series.Id)
+                && (i.Type === 'Season' ? one.IsFolder === true && ids(removed.full.RemovedFolders).includes(guid(i.Id)) : one.IsFolder === false && guid(one.Identity.SeasonId) === guid(season.Id));
+        }) && fullRemoved.length === 2 + children.length
+        : !children.some((i) => ids(fullRemoved).includes(guid(i.Id)) || ids(removed.full.RemovedFolders).includes(guid(i.Id)));
+    check(childrenReported
+        ? 'the full pass lists the movie and the series as removed, with identities captured in the handler, the series in RemovedFolders; its season (in RemovedFolders too) and each episode once, with their series and season (Jellyfin 12)'
+        : 'the full pass lists the movie and the series as removed, with identities captured in the handler, the series in RemovedFolders, its season and episodes nowhere (Jellyfin 10.11)',
         removedMovie && removedSeries && removedMovie.Identity && removedMovie.Identity.Kind === 'Movie' && removedMovie.Identity.HasName && removedMovie.Identity.HasPath
             && removedSeries.IsFolder === true && removedSeries.Identity && removedSeries.Identity.Kind === 'Series'
             && ids(removed.full.RemovedFolders).includes(guid(series.Id)) && !ids(removed.full.RemovedFolders).includes(guid(movie.Id))
-            && ![season, ...episodes].some((i) => ids(fullRemoved).includes(guid(i.Id)) || ids(removed.full.RemovedFolders).includes(guid(i.Id))),
-        { removed: fullRemoved.map((c) => ({ Kind: c.Kind, IsFolder: c.IsFolder, Identity: c.Identity })), removedFolders: (removed.full ? removed.full.RemovedFolders : []).map((c) => c.Kind) });
+            && childrenAsExpected,
+        { serverVersion, removed: fullRemoved.map((c) => ({ Kind: c.Kind, IsFolder: c.IsFolder, Identity: c.Identity })), removedFolders: (removed.full ? removed.full.RemovedFolders : []).map((c) => c.Kind) });
     checkAfterFullPass(`the dead genre and studio, deleted by Jellyfin's own post-scan tasks after the full pass, are removed in one batch with AfterFullPass within ${AFTER_FULL_PASS_SECONDS} s of the scan's end, not in the full pass`,
         removed, 'Removed', [genre, studio]);
     const gone = !(await findByName('/Genres', GENRE)) && !(await findByName('/Studios', STUDIO));

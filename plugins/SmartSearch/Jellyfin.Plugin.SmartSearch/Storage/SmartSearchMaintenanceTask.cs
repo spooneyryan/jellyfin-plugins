@@ -4,9 +4,9 @@ using Jellyfin.Plugin.Kit.Hosting;
 namespace Jellyfin.Plugin.SmartSearch.Storage;
 
 /// <summary>
-/// Smart Search's daily maintenance task, "Smart Search: Maintenance" at 03:30: the snapshot of
-/// <c>saved-queries.json</c> (<c>SnapshotsToKeep</c>), then the kit's user reconciliation (unknown owners listed as
-/// orphans, never a deletion). Every step leaves read-only data alone.
+/// Smart Search's daily maintenance task, "Smart Search: Maintenance" at 03:30: the snapshots of
+/// <c>saved-queries.json</c> and <c>auto-collections.json</c> (<c>SnapshotsToKeep</c> of each), then the kit's user
+/// reconciliation (unknown owners listed as orphans, never a deletion). Every step leaves read-only data alone.
 /// </summary>
 /// <remarks>
 /// Jellyfin creates it once through <c>GetExports</c>, so it takes only the service provider and resolves the kit's

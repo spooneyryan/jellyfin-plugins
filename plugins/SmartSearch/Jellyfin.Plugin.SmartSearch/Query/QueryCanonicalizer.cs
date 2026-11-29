@@ -15,7 +15,7 @@ namespace Jellyfin.Plugin.SmartSearch.Query;
 
 /// <summary>
 /// The canonical JSON of a query and its hash, <c>QueryHash</c>: equivalent queries give the
-/// same text, any change of meaning a different one. The result cache keys on the hash, and the auto-collections compare it to
+/// same text, any change of meaning a different one. The result cache keys on the hash, and the dynamic collections compare it to
 /// see a query change.
 /// </summary>
 /// <remarks>

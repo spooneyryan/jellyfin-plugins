@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.Kit.Interop;
 internal sealed class ShortcutPolicy
 {
     /// <summary>
-    /// jellyfin-web 10.11.5's video OSD keys (the <c>playback-video</c> chunk's keydown switch): <c>K L J F M G H</c>,
+    /// jellyfin-web 10.11.5's video OSD keys (the <c>playback-video</c> chunk's keydown switch; not checked against 12.4's): <c>K L J F M G H</c>,
     /// the arrows, Home, End, PageUp and PageDown act only without Shift; <c>P</c> and <c>N</c> only with Shift (previous
     /// and next track); <c>0-9 &lt; &gt;</c>, Enter, Escape and Space with any Shift state; Ctrl, Alt and Meta combinations
     /// never.

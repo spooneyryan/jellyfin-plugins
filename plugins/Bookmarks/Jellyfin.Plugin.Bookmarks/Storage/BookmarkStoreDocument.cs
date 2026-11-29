@@ -11,19 +11,19 @@ using Jellyfin.Plugin.Kit.Users;
 namespace Jellyfin.Plugin.Bookmarks.Storage;
 
 /// <summary>
-/// The on-disk shape of the bookmark database, <c>bookmarks.json</c>: schema version 2 (since 1.1.0).
+/// The on-disk shape of the bookmark database, <c>bookmarks.json</c>: schema version 2.
 /// The kit's <see cref="JsonDocumentStore{TDoc}"/> keeps it, so instances are immutable snapshots; change them
 /// through <see cref="BookmarkStore"/>, which keeps the invariants below.
 /// </summary>
 /// <remarks>
-/// <para>Version 1 (Bookmarks 1.0) held only <c>Version</c> and <c>Bookmarks</c>; <c>BookmarkStoreMigration1To2</c>
+/// <para>Version 1 held only <c>Version</c> and <c>Bookmarks</c>; <c>BookmarkStoreMigration1To2</c>
 /// upgrades it. Properties are written in the order declared here, nulls omitted.</para>
 /// <para>Every collection reads as empty when the file has none or <c>null</c>, so code never meets a null list.</para>
 /// </remarks>
 internal sealed record BookmarkStoreDocument : IVersionedDocument
 {
     /// <summary>
-    /// The current schema version: 2 since named bookmarks (1.1.0).
+    /// The current schema version: 2 since named bookmarks.
     /// </summary>
     public const int CurrentVersion = 2;
 
@@ -63,7 +63,7 @@ internal sealed record BookmarkStoreDocument : IVersionedDocument
     }
 
     /// <summary>
-    /// Gets the token of each clip folder's marker file (<c>Clips/ClipRootMarker</c>; since 1.2.0), by the
+    /// Gets the token of each clip folder's marker file (<c>Clips/ClipRootMarker</c>), by the
     /// folder as <see cref="ClipRoots"/> records it, compared as clip folder paths are: a folder whose marker names another
     /// token (or none, once one is recorded) isn't the folder its clips were made in, but an older drive or a backup copy back
     /// under the same path. Written by the clip worker, the missing-clip sweep and an admin's confirmation, with the marker.

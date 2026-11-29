@@ -7,14 +7,15 @@ using Jellyfin.Plugin.TagCloud.Api.Models;
 using MediaBrowser.Controller.Dto;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 
 namespace Jellyfin.Plugin.TagCloud.Index;
 
 /// <summary>
 /// Reads the titles the index holds and their tags, genres and studios: one <c>GetItemList</c> of
-/// every movie and series, without a user (server-wide work), whose items carry those three as columns of their row
-/// (<c>v10.11.5:Jellyfin.Server.Implementations/Item/BaseItemRepository.cs:837-871</c>).
+/// every movie and series, without a user (server-wide work). The items it returns carry their tags, genres and studios
+/// already (core's item repository fills them in with the item), so nothing is read per title.
 /// </summary>
 internal sealed class TitleReader
 {
@@ -57,7 +58,7 @@ internal sealed class TitleReader
     /// <param name="item">The item.</param>
     /// <returns>Whether it is a title.</returns>
     public static bool IsTitle(BaseItem? item)
-        => item is Movie or MediaBrowser.Controller.Entities.TV.Series && !item.IsVirtualItem && !LibraryAccess.IsOwned(item);
+        => item is Movie or Series && !item.IsVirtualItem && !LibraryAccess.IsOwned(item);
 
     /// <summary>
     /// Gets a title's record.
@@ -104,9 +105,10 @@ internal sealed class TitleReader
     /// Reads every title of every library.
     /// </summary>
     /// <remarks>
-    /// Jellyfin 12 hides merged alternate versions from queries unless asked; they are read here as on 10.11, so a rebuild
-    /// counts the same titles a patch (<see cref="Read"/>, by id, never filtered) admits. Local alternates stay out
-    /// through <see cref="IsTitle"/>.
+    /// On Jellyfin 12 a query leaves out the alternate versions merged into a movie unless asked for them; they are read
+    /// here, as on Jellyfin 10.11, so a rebuild counts the same titles a patch (<see cref="Read"/>, by id, never filtered)
+    /// admits. Each merged version is a title of its own in every count. Local alternates (owned items) stay out through
+    /// <see cref="IsTitle"/>.
     /// </remarks>
     /// <returns>The titles.</returns>
     public IReadOnlyList<BaseItem> ReadAll()

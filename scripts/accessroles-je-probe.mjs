@@ -32,6 +32,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -71,9 +72,11 @@ const baseUrl = (state.BaseUrl || '').replace(/\/+$/, '');
 const credentials = readJson(path.join(sandboxRoot, 'credentials.json')).users || {};
 if (!credentials.admin || !credentials.admin.token) throw new Error('no admin in credentials.json; run Initialize-Sandbox.ps1');
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid'), version: scalar('version') };
+// Bookmarks And Clips, found by its GUID (its display name is not its folder's name).
+const BOOKMARKS_GUID = (/^guid:\s*"?([0-9a-fA-F-]{36})"?/m.exec(fs.readFileSync(path.join(repoRoot, 'plugins', 'Bookmarks', buildFileFor(sandboxRoot)), 'utf8')) || [])[1];
 
 // The sandbox's log: inside .sandbox, never under ProgramData\Jellyfin. The probe only reads it.
 function assertInSandbox(p) {
@@ -127,7 +130,7 @@ function request(method, p, user = 'admin', body = null) {
 
 async function step(label, method, p, body = null, user = 'admin') {
     const r = await request(method, p, user, body);
-    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<${user === 'admin' ? 'admin' : 'user'}>"${body !== null ? ` -d '${(typeof body === 'string' ? body : JSON.stringify(body)).slice(0, 300)}'` : ''}`, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<${user === 'admin' ? 'admin' : 'user'}>"${body !== null ? ` -d '${(typeof body === 'string' ? body : JSON.stringify(body)).slice(0, 300)}'` : ''}`, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 
@@ -283,7 +286,7 @@ const itemsAs = async (user, query) => {
 async function main() {
     const installed = (await request('GET', '/Plugins', 'admin')).json || [];
     je = installed.find((p) => p.Name === JE_NAME);
-    const bookmarks = installed.find((p) => p.Name === 'Bookmarks' && p.Status === 'Active');
+    const bookmarks = installed.find((p) => idN(p.Id) === idN(BOOKMARKS_GUID) && p.Status === 'Active');
     const d0 = await diagnostics();
     const table = (d0.RuleTable || {}).JellyfinEnhanced || {};
     evidence.start = { PluginVersion: d0.PluginVersion, je: je && { version: je.Version, status: je.Status }, bookmarks: bookmarks && bookmarks.Version, ruleTable: table };

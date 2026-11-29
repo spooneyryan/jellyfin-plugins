@@ -38,6 +38,25 @@ public sealed class MovePlanServiceTests : IDisposable
     }
 
     [Fact]
+    public void AFolderThatCantBeRead_IsA503_ButAnAssemblyThatDidntLoadIsNot()
+    {
+        // What reading the media folders throws: the answer is "couldn't read the folders".
+        Assert.True(MovePlanService.IsFolderReadFailure(new DirectoryNotFoundException()));
+        Assert.True(MovePlanService.IsFolderReadFailure(new PathTooLongException()));
+        Assert.True(MovePlanService.IsFolderReadFailure(new DriveNotFoundException()));
+        Assert.True(MovePlanService.IsFolderReadFailure(new UnauthorizedAccessException()));
+        Assert.True(MovePlanService.IsFolderReadFailure(new IOException("The device is not ready.")));
+        Assert.True(MovePlanService.IsFolderReadFailure(new FileNotFoundException("Gone.", @"D:\Movies\Heat (1995)\Heat (1995).mkv")));
+
+        // A part of the plugin or of .NET that couldn't be loaded, and ordinary failures: Jellyfin's 500.
+        Assert.False(MovePlanService.IsFolderReadFailure(new FileNotFoundException("Could not load file or assembly.", "Jellyfin.Plugin.Kit, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null")));
+        Assert.False(MovePlanService.IsFolderReadFailure(new FileNotFoundException("Could not load file or assembly.", "Jellyfin.Plugin.Kit.dll")));
+        Assert.False(MovePlanService.IsFolderReadFailure(new FileLoadException("Could not load file or assembly.")));
+        Assert.False(MovePlanService.IsFolderReadFailure(new BadImageFormatException()));
+        Assert.False(MovePlanService.IsFolderReadFailure(new InvalidOperationException()));
+    }
+
+    [Fact]
     public async Task ALooseFile_ToAnotherLooseRoot_IsARename_WithItsSidecars_PredictedIds_AndAHash()
     {
         var movie = _w.Movie(Path.Join(_w.Movies, "Heat.1995.mkv"), "Heat", 1995, true, "Heat.1995.srt", "Heat.1995.nfo");

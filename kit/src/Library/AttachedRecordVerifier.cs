@@ -17,14 +17,15 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// <see cref="IAttachedRecordOwner"/> it asks the cache-backed <c>GetItemById(Guid)</c>, in batches of
 /// <see cref="BatchSize"/> with a yield between them, and detaches the records of the ids the library no longer has, keeping
 /// their snapshots for the reattach. An item whose parent chain (up to the library's folders) has an item the library no
-/// longer has counts as gone too: 10.11.5 keeps a deleted music artist folder's albums and tracks in its item cache. It skips ids that are a pending relink: the <c>NewId</c> of a Committed move-journal
-/// line that no scan has picked up yet, for at most 7 days.
+/// longer has counts as gone too: 10.11.5 keeps a deleted music artist folder's albums and tracks in its item cache (not
+/// measured on 12; the check runs on both lines). It skips ids that are a pending relink: the <c>NewId</c> of a Committed
+/// move-journal line that no scan has picked up yet, for at most 7 days.
 /// </summary>
 /// <remarks>
 /// <para><b>When it runs.</b> Once at startup after the startup gate (a full pass; events raised while the plugin
-/// wasn't listening are lost), after any library-change batch with removed folders (whose descendants were deleted
-/// without events, and a library folder whose directory is gone raises no event at all, <c>LibraryManager.cs:409-466,
-/// 1187-1189</c>), and in the daily maintenance task. It is the plugin's hosted service for the startup pass.</para>
+/// wasn't listening are lost), after any library-change batch with removed folders (on 10.11 their descendants were
+/// deleted without events of their own, which 12 raises, and on 10.11.5 a library folder whose directory is gone raises
+/// no event at all), and in the daily maintenance task. It is the plugin's hosted service for the startup pass.</para>
 /// <para><b>Queued.</b> Sweeps never run side by side, and requests join: one made while no sweep waits starts the next
 /// sweep, which runs as soon as the current one (if any) has finished; requests made before that sweep has started join
 /// it, and each caller gets its result. So a folder removal costs at most one sweep per batch window, and a
@@ -242,6 +243,7 @@ internal sealed class AttachedRecordVerifier : KitBackgroundService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // Only a name for logs and results; "?" stands in when the owner can't give one.
             return "?";
         }
     }

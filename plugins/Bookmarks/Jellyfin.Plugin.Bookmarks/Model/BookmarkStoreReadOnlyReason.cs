@@ -9,7 +9,7 @@ namespace Jellyfin.Plugin.Bookmarks.Model;
 /// Public because <c>BookmarkCapabilitiesDto.StoreReadOnlyReason</c> exposes it; prefixed, so its schema id can't collide.
 /// Values are only ever added. The store's status is decided when it first loads and stays until the
 /// server restarts, except that an admin can recover <see cref="DataMissing"/> and <see cref="DataUnreadable"/> data from
-/// the settings page (restore a snapshot, or start empty), which makes it writable at once (Bookmarks 1.2).
+/// the settings page (restore a snapshot, or start empty), which makes it writable at once.
 /// </remarks>
 public enum BookmarkStoreReadOnlyReason
 {
@@ -36,7 +36,7 @@ public enum BookmarkStoreReadOnlyReason
 
     /// <summary>
     /// <c>bookmarks.json</c> (or its <c>.bak</c>) couldn't be read, and no readable <c>.bak</c> or snapshot holding bookmarks
-    /// could take its place (Bookmarks 1.2; until then it started empty): nothing is written, and what couldn't be read is
+    /// could take its place: nothing is written, and what couldn't be read is
     /// left as it is, until an admin restores a snapshot or starts empty on the settings page (it is kept as
     /// <c>bookmarks.json.corrupt-&lt;time&gt;</c> then), or a readable file is put back and the server restarted (kit store
     /// status <c>ReadOnlyDataUnreadable</c>).

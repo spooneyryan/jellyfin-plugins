@@ -1,101 +1,156 @@
-# Jellyfin plugins
+# Developing the plugins
 
-A suite of Jellyfin **10.11.5** server plugins that share a source-only kit. Each plugin's `README.md` is its user
-guide and its `DEVELOPMENT.md` the developer documentation (design, data, API and tests).
+Six Jellyfin server plugins that share a source-only kit. Each plugin's `README.md` is its user guide and its
+`DEVELOPMENT.md` the developer documentation (design, data, API and tests). The root [README.md](README.md) is the
+page for people who install the plugins.
 
-| Plugin | Folder | Version | What it does |
-| --- | --- | --- | --- |
-| Access Roles | `plugins/AccessRoles` | **1.0.4** | Roles that keep non-admin users out of settings, the Dashboard's data and libraries they may not open ([README](plugins/AccessRoles/README.md), [DEVELOPMENT](plugins/AccessRoles/DEVELOPMENT.md)) |
-| Bookmarks | `plugins/Bookmarks` | **1.7.1** | Named per-user bookmarks, Bookmarks and Clips rows on a video's page, the My Bookmarks and My Clips pages, and ffmpeg clip extraction ([README](plugins/Bookmarks/README.md), [DEVELOPMENT](plugins/Bookmarks/DEVELOPMENT.md)) |
-| Library Maintenance | `plugins/LibraryMaintenance` | **1.0.5** | Find duplicate movies across your libraries, compare their copies, and preview moving media ([README](plugins/LibraryMaintenance/README.md), [DEVELOPMENT](plugins/LibraryMaintenance/DEVELOPMENT.md)) |
-| Smart Search | `plugins/SmartSearch` | **1.1.2** | An Advanced Search page with rules over title, year, library and more, saved queries, and auto-collections ([README](plugins/SmartSearch/README.md), [DEVELOPMENT](plugins/SmartSearch/DEVELOPMENT.md)) |
-| Tag Cloud | `plugins/TagCloud` | **1.0.1** | A word cloud of the library's tags, genres, people and studios, counted for each viewer, with saved clouds and a full-screen view ([README](plugins/TagCloud/README.md), [DEVELOPMENT](plugins/TagCloud/DEVELOPMENT.md)) |
-| User Ratings | `plugins/UserRatings` | **1.0.2** | Five-star ratings with half stars and reviews, shared by every member of the server ([README](plugins/UserRatings/README.md), [DEVELOPMENT](plugins/UserRatings/DEVELOPMENT.md)) |
+| Plugin | Folder | What it does |
+| --- | --- | --- |
+| Access Roles | `plugins/AccessRoles` | Roles that keep non-admin users out of settings, the Dashboard's data and libraries they may not open ([README](plugins/AccessRoles/README.md), [DEVELOPMENT](plugins/AccessRoles/DEVELOPMENT.md)) |
+| Bookmarks And Clips | `plugins/Bookmarks` | Named per-user bookmarks, Bookmarks and Clips rows on a video's page, the My Bookmarks and My Clips pages, and ffmpeg clip extraction ([README](plugins/Bookmarks/README.md), [DEVELOPMENT](plugins/Bookmarks/DEVELOPMENT.md)) |
+| Library Maintenance | `plugins/LibraryMaintenance` | Find duplicate movies across your libraries, compare their copies and, on a Windows server, preview moving media ([README](plugins/LibraryMaintenance/README.md), [DEVELOPMENT](plugins/LibraryMaintenance/DEVELOPMENT.md)) |
+| Smart Search And Dynamic Collections | `plugins/SmartSearch` | An Advanced Search page with rules over title, year, library and more, saved searches, and dynamic collections (called auto-collections in the code) ([README](plugins/SmartSearch/README.md), [DEVELOPMENT](plugins/SmartSearch/DEVELOPMENT.md)) |
+| Tag Cloud | `plugins/TagCloud` | A word cloud of the library's tags, genres, people and studios, counted for each viewer, with saved clouds and a full-screen view ([README](plugins/TagCloud/README.md), [DEVELOPMENT](plugins/TagCloud/DEVELOPMENT.md)) |
+| User Ratings And Reviews | `plugins/UserRatings` | Five-star ratings with half stars and reviews, shared by every member of the server ([README](plugins/UserRatings/README.md), [DEVELOPMENT](plugins/UserRatings/DEVELOPMENT.md)) |
+
+The folder name is also the plugin's route prefix and assembly name (`Jellyfin.Plugin.<Folder>`); three plugins have a
+longer display name.
+
+## Two Jellyfin lines
+
+Every plugin builds for two Jellyfin lines from the same sources:
+
+| Line | Build file | Framework | Versions | Built with | Released |
+| --- | --- | --- | --- | --- | --- |
+| Jellyfin 12.4 | `plugins/<Folder>/build.12.yaml` | `net10.0` | 2.x | `-p:JellyfinTarget=12` | yes |
+| Jellyfin 10.11.5 | `plugins/<Folder>/build.yaml` | `net9.0` | 1.x | the default (`JellyfinTarget=10.11`) | no longer |
+
+A plugin's current version is the `version` in its build file. The released versions, with their notes, are in
+[manifest.json](manifest.json) and on the repository's
+[Releases page](https://github.com/spooneyryan/jellyfin-plugins/releases). The 10.11 line still builds and is tested
+in CI, and the catalog keeps the last 1.x version of each plugin for Jellyfin 10.11 servers, but it gets no new
+releases. Code that differs between the lines is under `#if JELLYFIN_12`.
+
+A plain `dotnet build` builds the 10.11 line: pass `-p:JellyfinTarget=12` for the released one.
+
+## What you need
+
+- The .NET 10 SDK. Release zips are built with the exact version in `RELEASE_SDK` in
+  [.github/workflows/ci.yml](.github/workflows/ci.yml); another 10.0 SDK builds and tests the same, but its zips are
+  not byte for byte the published ones. The test projects roll forward to newer runtimes, so the 10.11 line's tests run
+  without the .NET 9 runtime.
+- Node.js 22, optional: with it, the tests also run the plugins' and the kit's web script tests.
+- Windows, for the sandbox tooling in `scripts/` and the tests that run those scripts. The sandbox writes its
+  generated media only on drive C: (`New-SandboxMedia.ps1` refuses any other drive, which may hold a real library),
+  and that media lives in the checkout's `.sandbox` folder, so the checkout must be on drive C: for the sandbox.
+- The unit tests are run on Windows. Building works on Linux too, and a Linux run of the tests is being brought up in
+  CI; until it passes, some tests still assume Windows.
+
+## Building and testing
+
+The released line, Jellyfin 12.4:
+
+```powershell
+dotnet build jellyfin-plugins.slnx -c Release -p:JellyfinTarget=12
+dotnet test jellyfin-plugins.slnx -c Release -p:JellyfinTarget=12
+```
+
+The 10.11 line:
+
+```powershell
+dotnet build jellyfin-plugins.slnx -c Release
+dotnet test jellyfin-plugins.slnx -c Release
+```
+
+Both lines build in one checkout: a 12 build restores and builds into `obj\j12` and `bin\j12`. One project at a time
+works the same way, for example
+`dotnet test plugins/TagCloud/tests/Jellyfin.Plugin.TagCloud.Tests/Jellyfin.Plugin.TagCloud.Tests.csproj -c Release -p:JellyfinTarget=12`.
+The kit's own script tests also run alone: `node --test kit/web/tests/*.test.mjs`.
+
+The build treats warnings as errors, with the .NET analyzers and StyleCop on, so a clean build is the style check.
+
+Access Roles' action-manifest test compares its list of Jellyfin's API actions with a built `Jellyfin.Api.dll`, which
+it finds through the `JELLYFIN_API_DLL` variable (CI builds the DLL from Jellyfin's sources at the line's tag). Without
+one it skips on your machine and fails in CI. See [plugins/AccessRoles/DEVELOPMENT.md](plugins/AccessRoles/DEVELOPMENT.md).
 
 ## Layout
 
-- `Directory.Build.props`: `net9.0`, nullable, warnings as errors, `AnalysisMode=AllEnabledByDefault` and the StyleCop,
-  Serilog and multithreading analyzers for every non-test project. `Directory.Packages.props`: central package
-  versions; project files carry none.
+- `Directory.Build.props`: the Jellyfin line (`JellyfinTarget`: `net9.0` or `net10.0`, `JELLYFIN_12`, the `j12` output
+  folders), nullable, warnings as errors, `AnalysisMode=AllEnabledByDefault` and the StyleCop, Serilog and
+  multithreading analyzers for every non-test project. `Directory.Build.targets` refuses any other `JellyfinTarget`.
+  `Directory.Packages.props`: central package versions, one set per line, with the server packages pinned to what
+  that line's Jellyfin ships; project files carry none. `nuget.config`: nuget.org only.
 - `kit/`: the shared kit, compiled into each plugin rather than shipped as a DLL ([kit/README.md](kit/README.md) shows
   how a plugin uses it and documents every part):
   - `build/`: `Kit.props` for plugin projects, `TestSupport.props` for test projects.
-  - `src/`: the server side. `Api` (ProblemDetails errors, `CurrentUser`, the strict query binders), `Hosting` (options,
-    the ABI guard, the startup gate, background services, the daily maintenance), `Web` (the `index.html` injection, the
-    built client scripts, page hosting), `Diagnostics` (web anchors, ClientHealth, the admin Diagnostics), `Storage` (the
-    JSON store, snapshots, export and import), `Sqlite` (only with `KitUseSqlite`), `Library` (item identity, the move
-    journal, library changes, the record lifecycle, scoped library reads), `Users` (deleted users and the reconciler)
-    and `Interop` (Jellyfin Enhanced, Custom Tabs and Plugin Pages, read-only).
-  - `web/`: `kit.js`, `kit.css`, the kit's `anchors.json` and the Node tests (`node --test kit/web/tests/*.test.mjs`).
+  - `src/`: the server side: `Api`, `Hosting`, `Web`, `Diagnostics`, `Storage`, `Sqlite` (only with `KitUseSqlite`),
+    `Library`, `Users` and `Interop`.
+  - `web/`: `kit.js`, `kit.css`, the kit's `anchors.json` and the Node tests.
   - `testsupport/`: compiled into every test project: the plugin identity and API checks, the JSON store conformance
-    suite, `WebHostHarness`, the web script checks, `FakeLibrary` and small helpers.
-  - `testdata/`: the pinned schema-id and controller-name lists and synthetic fixtures (Jellyfin Enhanced data, the `je`
-    sandbox settings, the move journal, `index.html`).
+    suite, the web host harness, the web script checks, a fake library and small helpers.
+  - `testdata/`: pinned lists and synthetic fixtures.
   - `tests/Kit.Tests`: tests `src/` and `testsupport/`. `VERSION`: the kit's own version.
-- `plugins/<Name>/`: one folder per plugin with its `build.yaml`, project, tests, `README.md`, `DEVELOPMENT.md` and
-  `image.png` (its card on the Dashboard's Plugins page, which `Deploy-Plugin.ps1` installs with it).
+- `plugins/<Folder>/`: one folder per plugin with its two build files (`build.12.yaml`, `build.yaml`), project, tests,
+  `README.md`, `DEVELOPMENT.md` and `image.png` (its card on the Dashboard's Plugins page).
 - `branding/`: the sources of the plugins' images and the script that renders them ([branding/README.md](branding/README.md)).
-- `scripts/`: build, deploy and sandbox tooling for every plugin ([scripts/README.md](scripts/README.md) documents every
-  script, probe and webcheck, and the safety rules):
-  - `Deploy-Plugin.ps1` (with a reference-version check: no assembly newer than the target Jellyfin ships),
-    `dev-server.ps1`, `Stop-Sandbox.ps1`, `Initialize-Sandbox.ps1`, `New-SandboxMedia.ps1`, `Set-SandboxPluginConfig.ps1`;
-  - the headless browser checker `webcheck.mjs` with `webchecks/*.json`, `index-probe.mjs`, `compare-snapshots.mjs`,
-    `Test-WebAnchors.ps1`, `api-docs-probe.mjs`, and the plugins' and the kit's sandbox probes (`*-probe.mjs`);
-  - `Package-Release.ps1`: the release zips (DLL, PDB, `image.png`, `meta.json`), their MD5 and the catalog
-    `manifest.json`; `Test-ReleaseCatalog.ps1` installs every plugin from a local copy of the catalog
-    (`serve-release.mjs`) into a fresh sandbox ([the release procedure](scripts/README.md#releasing-a-plugin));
-  - `Install-RealServer.ps1`, run by hand: it installs only a plugin's release tag `<plugin>/v<x.y.z>`, built in a
-    temporary worktree and checked by SHA-256, after a cold backup with `backup.json` and `RESTORE.txt`, and refuses
-    while the server runs;
-  - sandboxes never download: Jellyfin's "Update Plugins" and Jellyfin Enhanced's download tasks have no triggers there,
-    the `je` fixture keeps JE's outbound features off, and the sandbox server runs behind a dead proxy.
-- `tests/Repo.Tests`: repository-wide checks: `PluginIdentityTests` (each `build.yaml` against source, project and
-  assembly), `KitAdoptionTests` (the ABI guard, `[KitAbiGate]` and `[PluginExceptionFilter]`, the kit's base classes for
-  background services, post-scan and maintenance tasks, owners and consumers added through the kit),
-  `ApiConventionCoverageTests` and `WebConventionCoverageTests` (every plugin runs the kit's API, store, script, anchor
-  and dashboard checks), `KitUsersCoverageTests`, `JeSandboxFixtureTests`, `ScriptsTests`, `SandboxToolingTests`,
-  `ServerPackagePinTests` (the server packages pinned to what Jellyfin 10.11.5 ships), `ReleaseInstallTests` and
-  `PublicContentGuardTests`.
+- `scripts/`: deploy, sandbox, check and release tooling ([scripts/README.md](scripts/README.md) documents every script,
+  probe and webcheck, and the safety rules): `JellyfinSandbox.psm1` (the module the PowerShell scripts share),
+  `dev-server.ps1` and the other sandbox scripts, the headless browser checker `webcheck.mjs` with `webchecks/*.json`,
+  the plugins' and the kit's sandbox probes (`*-probe.mjs`), `Package-Release.ps1` and `Test-ReleaseCatalog.ps1` for
+  releases ([the release procedure](scripts/README.md#releasing-a-plugin)), `docker-smoke.mjs` (the six plugins loaded
+  in Jellyfin's Docker image), and the optional `Install-RealServer.ps1`, which installs a release tag's build on your
+  own server after a cold backup.
+- `tests/Repo.Tests`: repository-wide checks: each plugin's build file of the line being built against its source,
+  project and assembly (`PluginIdentityTests`), its image (`PluginImageTests`), the kit's adoption and conventions
+  (`KitAdoptionTests`, `ApiConventionCoverageTests`, `WebConventionCoverageTests`, `KitUsersCoverageTests`,
+  `LoggerCategoryTests`), the server package pins (`ServerPackagePinTests`), the scripts and their safety guards
+  (`ScriptsTests`, `SandboxToolingTests`, `SandboxClipPathTests`, `WebAnchorsScriptTests`, `ReleaseInstallTests`,
+  `ReleaseInstallReviewTests`, `AccessRolesRecoveryLineTests`), the `je` sandbox fixture (`JeSandboxFixtureTests`),
+  and that no file holds an e-mail address or a personal path (`PublicContentGuardTests`).
 - `manifest.json`: the plugin repository's catalog, which Jellyfin reads from
   `https://raw.githubusercontent.com/spooneyryan/jellyfin-plugins/main/manifest.json`; each version's zip is the asset of
-  the GitHub release of its tag `<plugin>/v<x.y.z>`.
-- `.github/workflows/ci.yml`: build and every test on Windows for pushes and pull requests; a pushed release tag also
-  packages that plugin, checks its zip against `manifest.json` and publishes it as the tag's GitHub release. Run by
-  hand (workflow_dispatch), it only packages a chosen plugin and checks it, keeping the zip as the run's artifact.
+  the GitHub release of its tag `<folder in lower case>/v<x.y.z>`.
+- `.github/`: the workflow, the issue forms, the pull request template, [CONTRIBUTING.md](.github/CONTRIBUTING.md) and
+  [SECURITY.md](.github/SECURITY.md).
 - `.sandbox/`: local sandbox servers, their media and credentials (gitignored).
 
-## Building
+## Continuous integration
 
-```powershell
-dotnet build jellyfin-plugins.slnx
-dotnet test jellyfin-plugins.slnx
-```
+`.github/workflows/ci.yml` runs for pushes to `main`, pull requests and release tags:
 
-The test projects roll forward to newer runtimes, so they run without the ASP.NET Core 9 runtime.
+- **test**: on Windows, builds and tests both lines, the PowerShell script tests included.
+- **test-linux**: on Linux, builds and tests both lines. It is being brought up: some tests still assume Windows, so
+  it can't fail the run yet (`continue-on-error`).
+- **docker-smoke**: builds the six plugins for Jellyfin 12.4, starts the `jellyfin/jellyfin:12.4` image with them
+  installed and checks that each one loads (`scripts/docker-smoke.mjs`).
+- **release**: for a pushed tag `<plugin>/v<x.y.z>`, after the tests: packages that plugin, checks the zip against
+  `manifest.json`, publishes it as the tag's GitHub release and downloads it back as Jellyfin would. Run by hand
+  (Actions, CI, "Run workflow"), the **package** job only packages a chosen plugin and checks it, keeping the zip as
+  the run's artifact.
+
+When a test job fails, its test result files are kept as the run's artifact.
 
 ## Trying the plugins in a sandbox
 
-They need Windows and a local Jellyfin 10.11.5 install, the .NET SDK, Node.js 22 and Chrome or Edge: see the
-prerequisites in [scripts/README.md, "Quick start"](scripts/README.md#quick-start).
-
-Sandboxes run the installed `jellyfin.exe` against folders under `.sandbox/<name>`, on loopback ports 8097–8100,
-and never touch the real server in `C:\ProgramData\Jellyfin`:
+A sandbox is a throwaway Jellyfin server on a loopback port, with its data under `.sandbox/<name>`. The sandbox
+tooling is Windows-only: it runs `jellyfin.exe` from a Jellyfin program folder you point it at, and refuses an
+installed server's data folder and its port 8096. For the released line, unpack Jellyfin 12.4 for Windows anywhere
+and pass that folder with `-JellyfinDir`; the sandbox remembers it for its next start.
 
 ```powershell
-./scripts/Initialize-Sandbox.ps1 -Name default     # builds, deploys, starts, seeds media, users and libraries; download and /api-docs checks
-node scripts/index-probe.mjs --sandbox default
-node scripts/webcheck.mjs --sandbox default --steps bookmarks-ui.json
-node scripts/webcheck.mjs --sandbox default --steps bookmarks-phone.json
-node scripts/webcheck.mjs --sandbox default --steps kit-boot.json
-./scripts/Set-SandboxPluginConfig.ps1 -Name default -Plugin Bookmarks -Set @{ EnablePageDemo = $true }
-node scripts/webcheck.mjs --sandbox default --steps pages-fallback.json  # page hosting, see scripts/README.md
-node scripts/webcheck.mjs --sandbox default --steps health-quiet.json    # no web anchor missing
-./scripts/Test-WebAnchors.ps1                                            # our and Plugin Pages' anchors in the installed web client
-./scripts/Stop-Sandbox.ps1 -Name default
+./scripts/dev-server.ps1 -Name bare -JellyfinDir <Jellyfin 12.4 folder> -Background   # our plugins only, on port 8099
+./scripts/Initialize-Sandbox.ps1 -Name bare        # wizard, users, media and libraries
+node scripts/index-probe.mjs --sandbox bare
+node scripts/webcheck.mjs --sandbox bare --steps kit-boot.json
+./scripts/Stop-Sandbox.ps1 -Name bare
 ```
 
-`scripts/README.md` covers the four standard sandboxes, every script and the safety rules.
+The `bare` sandbox needs nothing but Jellyfin itself. The others (`default`, `je`, `baseurl`, `move`) also copy
+community plugins such as File Transformation and Plugin Pages, from the Jellyfin folder's `plugins` or from
+`-CommunityFrom <plugins folder>`. [scripts/README.md](scripts/README.md) covers what each sandbox needs, every script
+and the safety rules.
 
-## Licence
+## License
 
-GPL-3.0-only (the GNU General Public License, version 3), the licence of the Jellyfin packages the plugins build against. See `LICENSE`.
+GPL-3.0-only (the GNU General Public License, version 3), the license of the Jellyfin packages the plugins build
+against. See [LICENSE](LICENSE).

@@ -23,7 +23,7 @@ namespace Jellyfin.Plugin.UserRatings.Domain;
 /// U+202C to end it would otherwise reorder what follows it on the page (the next reviewer's name, the stars). The page renders
 /// every review text, and every user name, in its own element with <c>dir="auto"</c> and <c>unicode-bidi: isolate</c> (a
 /// <c>&lt;bdi&gt;</c> or its CSS), which ends every embedding, override and isolate at the element's end.</para>
-/// <para><b>Names are another rule</b> (since 0.3.19): a name an import file brings (a former member's,
+/// <para><b>Names are another rule</b>: a name an import file brings (a former member's,
 /// a reason's value) drops the bidi controls and U+FEFF (<see cref="IsBidiControlOrBom"/>), keeping the joiners, since a
 /// name is a label shown in lists, logs and reasons, where an override has no use; a review keeps them as written.</para>
 /// </remarks>

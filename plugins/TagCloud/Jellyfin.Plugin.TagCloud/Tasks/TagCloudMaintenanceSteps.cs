@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Kit.Hosting;
+using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.TagCloud.Clouds;
 using Jellyfin.Plugin.TagCloud.Configuration;
 using Jellyfin.Plugin.TagCloud.Index;
@@ -17,7 +18,7 @@ namespace Jellyfin.Plugin.TagCloud.Tasks;
 internal static class TagCloudMaintenanceSteps
 {
     /// <summary>The snapshot step's name.</summary>
-    public const string SnapshotsStep = "Snapshots";
+    public const string SnapshotsStep = KitStorageServiceCollectionExtensions.SnapshotsStep;
 
     /// <summary>The index step's name.</summary>
     public const string IndexStep = "Index";
@@ -30,29 +31,15 @@ internal static class TagCloudMaintenanceSteps
     public static IServiceCollection AddTagCloudMaintenanceSteps(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddKitMaintenanceStep(SnapshotsStep, KitMaintenanceOrder.Snapshots, SnapshotAsync);
+
+        // The kit's daily snapshot of clouds.json: SnapshotsToKeep of them, none while the store is read-only or with
+        // the setting at 0.
+        services.AddKitJsonStoreSnapshots(
+            static provider => provider.GetRequiredService<SavedCloudOwner>().Store,
+            static provider => provider.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration().SnapshotsToKeep,
+            SnapshotsStep);
         services.AddKitMaintenanceStep(IndexStep, KitMaintenanceOrder.Plugin, RebuildIndexAsync);
         return services;
-    }
-
-    /// <summary>
-    /// Writes today's snapshot of <c>clouds.json</c>, keeping <c>SnapshotsToKeep</c>.
-    /// </summary>
-    /// <param name="services">The services.</param>
-    /// <param name="cancellationToken">Stops the step.</param>
-    /// <returns>What it did.</returns>
-    public static async Task<IDictionary<string, object?>?> SnapshotAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        var keep = Math.Max(0, services.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration().SnapshotsToKeep);
-        var owner = services.GetRequiredService<SavedCloudOwner>();
-        var path = await owner.Store.SnapshotAsync(owner.SnapshotDirectory, keep, cancellationToken).ConfigureAwait(false);
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["Keep"] = keep,
-            ["Snapshot"] = path is null ? null : System.IO.Path.GetFileName(path),
-            ["Skipped"] = path is not null ? null : owner.IsReadOnly ? "ReadOnly" : keep == 0 ? "SnapshotsToKeep is 0" : "NotWritten"
-        };
     }
 
     /// <summary>
@@ -65,7 +52,7 @@ internal static class TagCloudMaintenanceSteps
     {
         ArgumentNullException.ThrowIfNull(services);
         var index = services.GetRequiredService<TagCloudIndex>();
-        await index.BuildAsync(cancellationToken).ConfigureAwait(false);
+        await index.BuildAsync(IndexBuildReason.Maintenance, cancellationToken).ConfigureAwait(false);
         var status = index.Describe();
         return new Dictionary<string, object?>(StringComparer.Ordinal)
         {

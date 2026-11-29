@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.LibraryMaintenance.Move.Paths;
 
@@ -12,9 +13,8 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Move.Paths;
 /// at the first link: nothing below one is read.
 /// </summary>
 /// <remarks>
-/// <para>A location that is itself a link counts (v1 fails closed; a later version may follow one, with evidence). Every
-/// reparse point counts as a link, a server dedup file or a cloud-file placeholder too (v1; the MOUNT_POINT and SYMLINK
-/// tags alone when there is a real case).</para>
+/// <para>A location that is itself a link counts (Move fails closed). Every reparse point counts as a link, a server
+/// dedup file or a cloud-file placeholder too (telling the MOUNT_POINT and SYMLINK tags apart isn't done).</para>
 /// <para>A folder that isn't there ends the walk with no link (the callers say it isn't there); one whose attributes
 /// can't be read counts as a link. The folders above the location aren't read: the administrator chose the location.</para>
 /// </remarks>
@@ -27,7 +27,17 @@ internal static class LinkGuard
     /// walks from the folder's drive root.</param>
     /// <param name="folder">The folder: a unit's root, a file set's directory, or the location itself.</param>
     /// <returns>The link, or null.</returns>
-    public static FoundLink? Find(string location, string folder)
+    public static FoundLink? Find(string location, string folder) => Find(location, folder, null);
+
+    /// <summary>
+    /// Finds the first link on the way from a location to a folder, as <see cref="Find(string, string)"/>, logging at Debug
+    /// why a segment couldn't be read.
+    /// </summary>
+    /// <param name="location">The library location (or empty for the drive root).</param>
+    /// <param name="folder">The folder.</param>
+    /// <param name="logger">Where an unreadable segment's exception goes, or null.</param>
+    /// <returns>The link, or null.</returns>
+    public static FoundLink? Find(string location, string folder, ILogger? logger)
     {
         ArgumentNullException.ThrowIfNull(location);
         ArgumentNullException.ThrowIfNull(folder);
@@ -44,6 +54,8 @@ internal static class LinkGuard
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
+                // Fails closed: a segment that can't be read is treated as a link, so nothing below it is touched.
+                logger?.LogDebug(e, "Move couldn't read the attributes of a folder on the way to a move's source or destination");
                 return new FoundLink(path, isLocation, true);
             }
 

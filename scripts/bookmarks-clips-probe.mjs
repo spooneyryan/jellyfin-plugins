@@ -366,9 +366,9 @@ async function run(context) {
         bookmarkSchemas: Object.keys(schemas).filter((s) => s.startsWith('Bookmark')).length
     };
     evidence.openApi = openApi;
-    check('1. OpenAPI (200): the clip routes, the renames\' Name and RenameFile too; GET /Bookmarks/Clips with every filter as a query parameter (state an array of BookmarkClipState, mode a BookmarkClipMode, sortBy a BookmarkClipSortBy) answering BookmarkClipItemDtoQueryResult; Summary, Status (ids an array of GUIDs, an array of BookmarkClipStatusDto) and BulkDelete (BookmarkClipBulkDeleteRequest → BookmarkClipBulkDeleteResultDto; 200, 400, 413, 503)',
-        openApi.status === 200 && same(openApi.paths, ['/Bookmarks/Clips', '/Bookmarks/Clips/BulkDelete', '/Bookmarks/Clips/Status', '/Bookmarks/Clips/Summary',
-            '/Bookmarks/Clips/{bookmarkId}/Name', '/Bookmarks/Clips/{bookmarkId}/RenameFile'])
+    check('1. OpenAPI (200): the clip routes, the renames\' Name and RenameFile, the cards\' Media and Artwork too; GET /Bookmarks/Clips with every filter as a query parameter (state an array of BookmarkClipState, mode a BookmarkClipMode, sortBy a BookmarkClipSortBy) answering BookmarkClipItemDtoQueryResult; Summary, Status (ids an array of GUIDs, an array of BookmarkClipStatusDto) and BulkDelete (BookmarkClipBulkDeleteRequest → BookmarkClipBulkDeleteResultDto; 200, 400, 413, 503)',
+        openApi.status === 200 && same(openApi.paths, ['/Bookmarks/Clips', '/Bookmarks/Clips/BulkDelete', '/Bookmarks/Clips/Media', '/Bookmarks/Clips/Status', '/Bookmarks/Clips/Summary',
+            '/Bookmarks/Clips/{bookmarkId}/Artwork/{kind}', '/Bookmarks/Clips/{bookmarkId}/Name', '/Bookmarks/Clips/{bookmarkId}/RenameFile'])
         && ['searchterm', 'state', 'mode', 'itemtypes', 'includedeleted', 'itemid', 'startindex', 'limit', 'sortby'].every((p) => list[p] && list[p].in === 'query')
         && openApi.state.type === 'array' && openApi.state.items === 'BookmarkClipState' && openApi.mode === 'BookmarkClipMode' && openApi.sortBy === 'BookmarkClipSortBy'
         && openApi.ids && openApi.ids.in === 'query' && openApi.ids.type === 'array' && openApi.ids.format === 'uuid'
@@ -526,7 +526,7 @@ async function run(context) {
         && rows.d.Clip.State === 'Missing' && rows.d.Clip.FileExists === false && rows.d.Clip.RootAvailable === true
         && rows.f.Clip.State === 'Ready' && rows.f.Clip.FileExists === true
         && ['c', 'g'].every((k) => rows[k].Clip.State === 'FolderUnavailable' && rows[k].Clip.FileExists === false && rows[k].Clip.RootAvailable === false)
-        && Object.values(rows).every((r) => r.Clip.Container === 'mkv' && r.Clip.FileName && r.Clip.FileName.startsWith('Long Test Movie')), evidence.list);
+        && Object.values(rows).every((r) => r.Clip.Container === 'mkv' && r.Clip.FileName && r.Clip.FileName.includes(' - Long Test Movie (2021) [')), evidence.list);
     check('4. no server path in the list\'s JSON: the clip file\'s name only', !/\.sandbox|bookmarks-clips-probe|[A-Za-z]:\\\\/i.test(listed ? JSON.stringify(listed) : ''), {});
 
     const filtered = {

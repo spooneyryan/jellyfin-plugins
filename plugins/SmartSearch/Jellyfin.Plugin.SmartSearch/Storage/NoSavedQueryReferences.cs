@@ -8,7 +8,7 @@ namespace Jellyfin.Plugin.SmartSearch.Storage;
 
 /// <summary>
 /// The reference guard while nothing references saved queries: no references, nothing a bulk change breaks, and every
-/// edit, delete and bulk change is written as asked. The auto-collections replace it with one that checks their definitions.
+/// edit, delete and bulk change is written as asked. The dynamic collections replace it with one that checks their definitions.
 /// </summary>
 internal sealed class NoSavedQueryReferences : ISavedQueryReferenceGuard
 {

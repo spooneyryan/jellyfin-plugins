@@ -17,7 +17,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Jellyfin.Plugin.Bookmarks.Storage.Migrations;
 
 /// <summary>
-/// Upgrades <c>bookmarks.json</c> from schema 1 (Bookmarks 1.0) to schema 2, inside the kit store's load: the
+/// Upgrades <c>bookmarks.json</c> from schema 1 to schema 2, inside the kit store's load: the
 /// store has already copied the file to <c>bookmarks.json.v1-&lt;yyyyMMddHHmmss&gt;</c>, and it saves the result at once.
 /// </summary>
 /// <remarks>

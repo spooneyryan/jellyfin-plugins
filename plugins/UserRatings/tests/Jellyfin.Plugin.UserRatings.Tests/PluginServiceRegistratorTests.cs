@@ -191,7 +191,7 @@ public sealed class PluginServiceRegistratorTests : IDisposable
         Assert.Equal(Path.Combine(_data.Path, "userratings", "snapshots"), database.SnapshotDirectory);
         Assert.False(File.Exists(database.FilePath), "Resolving the store opened the database.");
 
-        // Since 0.3.14: secure_delete, and the pre-operation snapshots and the archive's copies kept 7 days, none older.
+        // secure_delete, and the pre-operation snapshots and the archive's copies kept 7 days, none older.
         Assert.Equal((true, TimeSpan.FromDays(7), "userratings-archived.jsonl"), (database.SecureDelete, database.PreOpKeepWithin, Assert.Single(database.PreOpCopies)));
 
         var service = provider.GetServices<IHostedService>().Single(s => s is SqliteDatabaseService);
@@ -231,7 +231,7 @@ public sealed class PluginServiceRegistratorTests : IDisposable
     [Fact]
     public async Task TheMaintenance_WaitsForTheDataJobsRunner_ThenHoldsItThroughItsSteps()
     {
-        // Since 0.3.20: a restore or an import writes the database, then the archive; the maintenance's
+        // a restore or an import writes the database, then the archive; the maintenance's
         // Archive step mustn't run between the two. A probe step, last, sees the runner held.
         string? seen = null;
         await using var provider = Build(configure: services => services.AddKitMaintenanceStep("Probe", int.MaxValue, (p, _) =>

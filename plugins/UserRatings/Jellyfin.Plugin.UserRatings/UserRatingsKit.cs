@@ -43,8 +43,6 @@ internal static class UserRatingsKit
             Overlap = JeFeature.Reviews,
             ShowBanner = services => Configuration(services).ShowJellyfinEnhancedBanner
         }
-
-        // The Top Rated page (KitPage "toprated"), its head fragment and page settings come with 1.1.
     };
 
     private static PluginConfiguration Configuration(IServiceProvider services)

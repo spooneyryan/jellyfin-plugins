@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.AccessRoles.Storage;
 /// </summary>
 /// <remarks>
 /// The data's security rule (enforcement keeps the last good snapshot in memory; Degraded mode when the store starts
-/// read-only or recovered empty) is built on this store's <see cref="Status"/>: <see cref="Degraded"/> since 0.9.13.
+/// read-only or recovered empty) is built on this store's <see cref="Status"/>: <see cref="Degraded"/>.
 /// </remarks>
 internal sealed class AccessRolesStore : IDisposable
 {
@@ -39,7 +39,7 @@ internal sealed class AccessRolesStore : IDisposable
     /// Raised after a change through <see cref="UpdateAsync"/> that changed the document and asked to tell (the roles API,
     /// the user-data owner): the library sync's first trigger. The sync's own bookkeeping writes don't
     /// raise it, so a sync never triggers itself. Handlers must be quick and never throw; one that does is logged, never
-    /// passed on: the change is saved by then, and its caller must not be told it failed (since 0.9.16).
+    /// passed on: the change is saved by then, and its caller must not be told it failed.
     /// </summary>
     public event EventHandler? Changed;
 
@@ -89,8 +89,8 @@ internal sealed class AccessRolesStore : IDisposable
     }
 
     /// <summary>
-    /// Gets a value indicating whether an admin's <i>Restore snapshot</i> is between its start and the end of its save
-    /// (since 1.0.1): restores run one at a time, and no confirmation lifts a hold meanwhile.
+    /// Gets a value indicating whether an admin's <i>Restore snapshot</i> is between its start and the end of its save:
+    /// restores run one at a time, and no confirmation lifts a hold meanwhile.
     /// </summary>
     public bool RestoreInProgress => Volatile.Read(ref _restoreInProgress) != 0;
 

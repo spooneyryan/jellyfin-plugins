@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// The default poster of an auto-collection's collection (<c>AutoCollection.png</c>, embedded): the server makes no
+/// The default poster of a dynamic collection's collection (<c>AutoCollection.png</c>, embedded): the server makes no
 /// image for a locked collection and only remote ones for an unlocked one, so a new collection would otherwise show a
 /// blank card. Given once per collection, when a run or a create reaches it and it has no poster, and recorded in the
 /// definition's state (<see cref="AutoCollectionDefaultImageRecord"/>), so a poster removed or replaced later is left as
@@ -68,7 +68,7 @@ internal sealed class AutoCollectionDefaultImage
             var source = _open();
             if (source is null)
             {
-                _logger.LogWarning("The default auto-collection poster isn't in the plugin's assembly; collections get none.");
+                _logger.LogWarning("The default dynamic collection poster isn't in the plugin's assembly; collections get none");
                 return recorded;
             }
 
@@ -78,14 +78,14 @@ internal sealed class AutoCollectionDefaultImage
                 await _images.SavePrimaryAsync(box, source, "image/png", CancellationToken.None).ConfigureAwait(false);
             }
 
-            _logger.LogInformation("The collection {Id} of an auto-collection got the default poster.", box.Id);
+            _logger.LogInformation("The collection {CollectionId} of a dynamic collection got the default poster", box.Id);
             return new AutoCollectionDefaultImageRecord { CollectionId = box.Id, Outcome = AutoCollectionDefaultImageRecord.Applied, Utc = now };
         }
 #pragma warning disable CA1031 // The poster is a nicety: its failure never fails the run, and the next run tries again.
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            _logger.LogWarning(ex, "The collection {Id} of an auto-collection couldn't get the default poster; the next run tries again.", box.Id);
+            _logger.LogWarning(ex, "The collection {CollectionId} of a dynamic collection couldn't get the default poster; the next run tries again", box.Id);
             return recorded;
         }
     }

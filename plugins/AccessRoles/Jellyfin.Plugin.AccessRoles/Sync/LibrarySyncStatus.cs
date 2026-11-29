@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Jellyfin.Plugin.AccessRoles.Policy;
 
@@ -52,6 +53,7 @@ internal sealed class LibrarySyncStatus
     private int _revertedAgain;
     private int _errors;
     private int _userRuns;
+    private int _writtenNotRecorded;
 
     /// <summary>
     /// Records a finished run. A run for one user (the per-user <i>Revert</i>) counts in the totals and decides
@@ -110,6 +112,17 @@ internal sealed class LibrarySyncStatus
                 {
                     _errors++;
                 }
+
+                if (user.Wrote && user.DataFileError is not null)
+                {
+                    _writtenNotRecorded++;
+                }
+            }
+
+            if (report.FailedUsers > 0)
+            {
+                // A run that finished with users it couldn't finish is an error of the sync, shown as the last error.
+                FailedLocked(Unfinished(report.FailedUsers, report.LastFailure), report.StartedUtc + report.Duration);
             }
         }
     }
@@ -140,6 +153,31 @@ internal sealed class LibrarySyncStatus
             {
                 _errors++;
             }
+
+            if (result.DataFileError is { } error)
+            {
+                if (result.Wrote)
+                {
+                    _writtenNotRecorded++;
+                }
+
+                FailedLocked(Unfinished(1, error), utc);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Records users whose data-file bookkeeping couldn't be saved outside a run's report (a sign-in's or a policy save's):
+    /// an error of the sync, shown as the last error.
+    /// </summary>
+    /// <param name="users">How many users.</param>
+    /// <param name="error">The last error.</param>
+    /// <param name="utc">When, UTC.</param>
+    public void NotSaved(int users, string error, DateTime utc)
+    {
+        lock (_lock)
+        {
+            FailedLocked(Unfinished(users, error), utc);
         }
     }
 
@@ -190,9 +228,7 @@ internal sealed class LibrarySyncStatus
     {
         lock (_lock)
         {
-            _errors++;
-            _lastError = message;
-            _lastErrorUtc = utc;
+            FailedLocked(message, utc);
         }
     }
 
@@ -244,6 +280,8 @@ internal sealed class LibrarySyncStatus
                         ["LibraryChanges"] = _lastRun.Libraries.Count,
                         ["WaitingLibraries"] = _lastRun.WaitingLibraries.Count,
                         ["WithheldLibraries"] = _lastRun.WithheldLibraries.Count,
+                        ["FailedUsers"] = _lastRun.FailedUsers,
+                        ["WrittenNotRecorded"] = _lastRun.WrittenNotRecorded,
                         ["SkippedBecause"] = _lastRun.Users.Where(u => u.Kind == SyncActionKind.Skip).GroupBy(u => u.Reason, StringComparer.Ordinal)
                             .OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal)
                     },
@@ -260,6 +298,7 @@ internal sealed class LibrarySyncStatus
                     ["UserRuns"] = _userRuns,
                     ["Writes"] = _writes,
                     ["Releases"] = _releases,
+                    ["WrittenNotRecorded"] = _writtenNotRecorded,
                     ["Aborted"] = _aborted,
                     ["RevertedAfterWrite"] = _reverted,
                     ["RevertedAgain"] = _revertedAgain,
@@ -270,5 +309,16 @@ internal sealed class LibrarySyncStatus
                 ["LastErrorUtc"] = _lastErrorUtc
             };
         }
+    }
+
+    private static string Unfinished(int users, string? error)
+        => "The library sync couldn't finish for " + users.ToString(CultureInfo.InvariantCulture) + (users == 1 ? " user" : " users")
+            + " (the next run tries again)" + (string.IsNullOrEmpty(error) ? "." : ": " + error);
+
+    private void FailedLocked(string message, DateTime utc)
+    {
+        _errors++;
+        _lastError = message;
+        _lastErrorUtc = utc;
     }
 }

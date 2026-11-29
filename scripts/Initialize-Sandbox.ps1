@@ -110,7 +110,7 @@ function Assert-JeFixture {
 
     $plugins = @(Invoke-SandboxApi -BaseUrl $BaseUrl -Path 'Plugins' -Token $Token)
     $required = @($expected.jellyfinEnhanced.pluginId, $expected.customTabs.pluginId)
-    # JavaScript Injector: production runs it (another index.html middleware), so the standard je sandbox has it too.
+    # JavaScript Injector: another index.html middleware that servers commonly run, so the standard je sandbox has it too.
     if ($Community -contains 'JavaScriptInjector') { $required += $expected.javaScriptInjector.pluginId }
     foreach ($id in $required) {
         $plugin = $plugins | Where-Object { ([guid]$_.Id) -eq ([guid]$id) } | Select-Object -First 1
@@ -199,7 +199,15 @@ function Assert-SandboxTasksOff {
 $mediaRoot = Join-Path (Get-SandboxRoot) 'media'
 # A media folder from before the Music set gets it added; the existing files are kept.
 if (-not (Test-Path -LiteralPath (Join-Path $mediaRoot 'media-set.json')) -or -not (Test-Path -LiteralPath (Join-Path $mediaRoot 'Music\Test Artist A'))) {
-    & (Join-Path $PSScriptRoot 'New-SandboxMedia.ps1')
+    # With the ffmpeg of the Jellyfin this sandbox runs (sandbox.json's JellyfinDir), so a sandbox on a copy of Jellyfin
+    # doesn't run the real install's; New-SandboxMedia.ps1's default otherwise.
+    $mediaArguments = @{}
+    if ($sandbox.State -and $sandbox.State.PSObject.Properties['JellyfinDir'] -and $sandbox.State.JellyfinDir) {
+        $sandboxFfmpeg = Join-Path ([string]$sandbox.State.JellyfinDir) 'ffmpeg.exe'
+        if (Test-Path -LiteralPath $sandboxFfmpeg -PathType Leaf) { $mediaArguments['FfmpegPath'] = $sandboxFfmpeg }
+    }
+
+    & (Join-Path $PSScriptRoot 'New-SandboxMedia.ps1') @mediaArguments
 }
 
 if ($Name -eq 'scale' -and -not (Test-Path -LiteralPath (Join-Path $mediaRoot 'Synthetic\seed.json'))) {

@@ -1,6 +1,6 @@
 // The player's name dialog: the compact dialog a quick bookmark gets its name in, the
 // chapter-name suggestion with its rule for Jellyfin's generic names, the "Always ask for a name" preference
-// and the optional pause while the dialog is open. Every Bookmarks dialog has the kit's scopedKeys on since 1.1.0:
+// and the optional pause while the dialog is open. Every Bookmarks dialog has the kit's scopedKeys on:
 // a key pressed with the focus anywhere inside one of our dialogs never reaches Jellyfin Enhanced's or
 // jellyfin-web's player shortcuts, whatever has the focus (a button or a <select> included).
 
@@ -244,7 +244,7 @@ function openNameDialog(options) {
             toast(e.message);
         });
     });
-    const error = h('div', { class: kit.cls('error'), role: 'alert' });
+    const error = kit.errorLine();
     const where = h('p', { class: 'jfbm-name-where' });
     const describe = function () {
         where.textContent = 'Bookmarked at ' + formatTime(bookmark.StartTicks) + (bookmark.ItemName ? ' in ' + bookmark.ItemName : '') + '.';
@@ -322,7 +322,7 @@ function openNameDialog(options) {
         }
     };
 
-    const moreLink = linkButton('More…', function () {
+    const moreLink = kit.linkButton('More…', function () {
         handedToEditor = true;
         dialog.close();
         openEditor({ bookmark: bookmark, onClose: resume });
@@ -340,9 +340,9 @@ function openNameDialog(options) {
     }, [
         where,
         kit.field('Name', input),
-        h('label', { class: kit.cls('checkbox') + ' jfbm-always-ask' }, [askBox, h('span', { text: 'Always ask for a name' })]),
+        kit.checkLabel(askBox, 'Always ask for a name', 'jfbm-always-ask'),
         error,
-        h('div', { class: kit.cls('actions') }, [moreLink, skipButton, saveButton])
+        kit.actions([moreLink, skipButton, saveButton])
     ]);
     dialog.body.append(form);
     dialog.onClose(function () {

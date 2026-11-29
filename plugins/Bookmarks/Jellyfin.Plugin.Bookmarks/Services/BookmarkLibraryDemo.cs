@@ -181,7 +181,7 @@ internal sealed class BookmarkLibraryDemo : IBookmarkLibraryDemo
     {
         EnsureEnabled();
         var data = _records.Store.ExportData();
-        var users = KitUsers.GetAll(_userManager).GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Username);
+        var users = KitUsers.NamesById(_userManager);
         var envelope = ExportEnvelope.Create(
             BookmarksKit.Options,
             data,

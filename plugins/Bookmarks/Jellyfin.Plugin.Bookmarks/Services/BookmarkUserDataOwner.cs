@@ -28,13 +28,13 @@ namespace Jellyfin.Plugin.Bookmarks.Services;
 /// after a <c>user-deleted</c> or <c>apply-policy</c> pre-operation snapshot). Bookmarks' default policy,
 /// <see cref="DeletedUserPolicy.KeepAsOrphan"/> (and <see cref="DeletedUserPolicy.Anonymize"/>, which behaves the same):
 /// the user's bookmarks without a clip file are deleted; those with one become clip-only tombstones owned by the deleted
-/// id, which only the admins' clip view (since 1.2.0) shows, as "Deleted user (id)".
+/// id, which only the admins' clip view shows, as "Deleted user (id)".
 /// <see cref="DeletedUserPolicy.Delete"/> removes every record of the user and deletes their clip files through
 /// <see cref="ClipFileOps"/> after the write, an automatic deletion, so a file in use is listed in
 /// <c>PendingFileDeletes</c> and retried. Either way a running clip job of the user is stopped (its worker records
 /// nothing on a removed record or a tombstone and discards its output), and the user's naming preferences go; the
 /// user's name stays in <c>KnownUsers</c> while records of the id remain.</para>
-/// <para><b>No name or note is left</b> (since Bookmarks 1.2.1): every policy strips the name and the note (and the fields
+/// <para><b>No name or note is left</b>: every policy strips the name and the note (and the fields
 /// of a later version) from the user's tombstones, those it makes and those there already; removes every record of the
 /// user from the kit's archive (<c>archive/bookmarks-archived.jsonl</c>, whatever the policy: an archived bookmark has no
 /// clip file to keep) with the archive's earlier lines (the file is rewritten, after a <c>user-deleted</c> copy in the
@@ -57,7 +57,6 @@ internal sealed class BookmarkUserDataOwner : IUserDataOwner
     private readonly BackgroundWriteGate _gate;
     private readonly ClipFileOps _files;
     private readonly Func<IClipExtractionService> _clips;
-    private readonly string _snapshotDirectory;
     private readonly Func<DetachedRecords>? _detached;
     private readonly Func<IDetachedRecordOwner>? _archiveOwner;
     private readonly TimeProvider _timeProvider;
@@ -70,7 +69,6 @@ internal sealed class BookmarkUserDataOwner : IUserDataOwner
     /// <param name="gate">The read-only gate of automatic writers.</param>
     /// <param name="files">The clip file operations, for the <c>Delete</c> policy.</param>
     /// <param name="clips">The clip worker, to stop a deleted user's running job; resolved when a user is deleted.</param>
-    /// <param name="snapshotDirectory">The snapshot folder (<c>BookmarkPaths.SnapshotsDirectory</c>).</param>
     /// <param name="logger">The logger.</param>
     /// <param name="timeProvider">The clock; the system clock by default.</param>
     /// <param name="detached">The kit's detached records, whose archive holds the archived bookmarks; no archive without
@@ -81,7 +79,6 @@ internal sealed class BookmarkUserDataOwner : IUserDataOwner
         BackgroundWriteGate gate,
         ClipFileOps files,
         Func<IClipExtractionService> clips,
-        string snapshotDirectory,
         ILogger logger,
         TimeProvider? timeProvider = null,
         Func<DetachedRecords>? detached = null,
@@ -91,13 +88,11 @@ internal sealed class BookmarkUserDataOwner : IUserDataOwner
         ArgumentNullException.ThrowIfNull(gate);
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(clips);
-        ArgumentException.ThrowIfNullOrEmpty(snapshotDirectory);
         ArgumentNullException.ThrowIfNull(logger);
         _store = store;
         _gate = gate;
         _files = files;
         _clips = clips;
-        _snapshotDirectory = snapshotDirectory;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _detached = detached;
@@ -191,10 +186,8 @@ internal sealed class BookmarkUserDataOwner : IUserDataOwner
     }
 
     /// <inheritdoc />
-    public async Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
-        => await _store.Documents.PreOpSnapshotAsync(_snapshotDirectory, operation, cancellationToken).ConfigureAwait(false) is { } path
-            ? System.IO.Path.GetFileName(path)
-            : null;
+    public Task<string?> SnapshotBeforeAsync(string operation, CancellationToken cancellationToken)
+        => _store.Documents.PreOpSnapshotNameAsync(operation, cancellationToken);
 
     /// <inheritdoc />
     public async Task<int> HandleUserDeletedAsync(Guid userId, DeletedUserPolicy policy, CancellationToken cancellationToken)
@@ -232,7 +225,7 @@ internal sealed class BookmarkUserDataOwner : IUserDataOwner
                     }
                     else if (BookmarkRecordRules.IsTombstone(bookmark))
                     {
-                        // A tombstone there already keeps its clip file, and loses its name and note (since 1.2.1).
+                        // A tombstone there already keeps its clip file, and loses its name and note.
                         var kept = WithoutText(bookmark);
                         records.Add(kept);
                         if (!ReferenceEquals(kept, bookmark))
@@ -277,7 +270,7 @@ internal sealed class BookmarkUserDataOwner : IUserDataOwner
         }
 
         // Delete: the clip files, now that no record holds them; one in use is listed in PendingFileDeletes and retried. One
-        // another record still names is kept for it (Bookmarks 1.1.3; ClipFileOps' Warning), and isn't counted.
+        // another record still names is kept for it (ClipFileOps' Warning), and isn't counted.
         var files = 0;
         var queued = 0;
         foreach (var bookmark in removed.Where(b => !string.IsNullOrEmpty(b.Clip?.FilePath)))
@@ -314,9 +307,9 @@ internal sealed class BookmarkUserDataOwner : IUserDataOwner
         _files.ForgetRenames(removed.Select(b => b.Id).Concat(tombstoned).Concat(stripped).Concat(archivedIds.Select(ParseKey).OfType<Guid>()));
 
         // The deletion's write left the earlier document in the .bak: write once more, so no earlier version is left.
-        if (removed.Count + tombstoned.Count + stripped.Count > 0 && !await _store.Documents.RefreshBackupAsync(cancellationToken).ConfigureAwait(false))
+        if (removed.Count + tombstoned.Count + stripped.Count > 0)
         {
-            _logger.LogWarning("The backup of the bookmark store couldn't be refreshed after deleted user {UserId}; it may hold their bookmarks until the next write", userId);
+            await _store.Documents.ForgetInBackupAsync(userId, _logger, cancellationToken).ConfigureAwait(false);
         }
 
         _logger.LogInformation(
@@ -378,7 +371,7 @@ internal sealed class BookmarkUserDataOwner : IUserDataOwner
             },
             cancellationToken).ConfigureAwait(false);
 
-        // The archived ones are re-appended under the new id; the later line supersedes the earlier (since 1.2.1).
+        // The archived ones are re-appended under the new id; the later line supersedes the earlier.
         if (archive is not null)
         {
             var rekeyed = new List<ArchivedRecord>();

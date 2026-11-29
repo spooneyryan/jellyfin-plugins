@@ -33,7 +33,7 @@ internal static class NativeMethods
 
     /// <summary>
     /// <c>SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX</c>: a drive without a disk answers an error instead of a dialog on
-    /// the server's desktop (Bookmarks' precedent).
+    /// the server's desktop.
     /// </summary>
     public const uint QuietErrorMode = 0x0001 | 0x8000;
 

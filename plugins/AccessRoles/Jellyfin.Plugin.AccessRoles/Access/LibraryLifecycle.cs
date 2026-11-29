@@ -442,7 +442,7 @@ internal static class LibraryLifecycle
     }
 
     /// <summary>
-    /// Gets whether a library is left out by an exclusion, which a purge keeps (1.0.1): an <i>All except…</i> role (or a
+    /// Gets whether a library is left out by an exclusion, which a purge keeps: an <i>All except…</i> role (or a
     /// mode a newer build wrote) naming it, or a user's <c>Remove</c> list.
     /// </summary>
     /// <param name="document">The store document.</param>
@@ -463,8 +463,7 @@ internal static class LibraryLifecycle
     private static List<Guid> Repoint(IReadOnlyList<Guid> ids, IReadOnlyDictionary<Guid, CatalogLibrary> repoint)
         => repoint.Count == 0 ? [.. ids] : [.. ids.Select(id => repoint.TryGetValue(id, out var target) ? target.Id : id).Distinct()];
 
-    private static bool SameLocations(IReadOnlyList<string> a, IReadOnlyList<string> b)
-        => a.Count > 0 && a.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(b);
+    private static bool SameLocations(IReadOnlyList<string> a, IReadOnlyList<string> b) => LibraryPaths.Same(a, b);
 
     private static bool SameKnown(KnownLibrary a, KnownLibrary b)
         => string.Equals(a.Name, b.Name, StringComparison.Ordinal)

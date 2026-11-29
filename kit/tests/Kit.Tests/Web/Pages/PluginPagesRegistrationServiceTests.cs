@@ -32,7 +32,8 @@ public sealed class PluginPagesRegistrationServiceTests
 
         Assert.Empty(FakePluginPages.Registered(run.Manager));
         Assert.All(run.Hosts.Entries, e => Assert.Equal(KitPageHost.Fallback, e.Host));
-        var line = Assert.Single(run.Logger.At(LogLevel.Information));
+        Assert.Empty(run.Logger.At(LogLevel.Information));
+        var line = Assert.Single(run.Logger.At(LogLevel.Debug));
         Assert.Contains("2 page(s) not registered with Plugin Pages (PageHostMode=FallbackOnly, RegisterPluginPages=True)", line.Message, StringComparison.Ordinal);
     }
 

@@ -39,12 +39,7 @@ internal sealed class BookmarkPaths
     /// </summary>
     public string DefaultClipsDirectory => Path.Combine(Root, "clips");
 
-    /// <summary>
-    /// Gets the snapshot folder of the plugin's stores: daily snapshots, and pre-operation ones in its
-    /// <c>pre-op</c> sub-folder.
-    /// </summary>
-    public string SnapshotsDirectory => Path.Combine(Root, "snapshots");
-
+#if KIT_DEMOS
     /// <summary>
     /// Gets the store file of the developer user data demo (behind <c>EnableUserDataDemo</c>).
     /// </summary>
@@ -54,6 +49,7 @@ internal sealed class BookmarkPaths
     /// Gets the store file of the developer library demo (behind <c>EnableLibraryDemo</c>).
     /// </summary>
     public string LibraryDemoFile => Path.Combine(Root, "library-demo.json");
+#endif
 
     /// <summary>
     /// Creates the paths of a data folder given directly, for a store opened outside the plugin's services (tests, tools).

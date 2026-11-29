@@ -17,8 +17,8 @@ internal static class RatingsSchema
     /// <summary>
     /// Gets the schema steps: version 1 is <c>M001_Initial</c>, version 2 <c>M002_AttachedUtc</c> (when a
     /// row was relinked, for the move journal), version 3 <c>M003_Vacuum</c> (no schema change, the file
-    /// rebuilt once so deletions from before <c>secure_delete</c> leave nothing), version 4 <c>M004_DeletionOrigin</c> (0.3.20:
-    /// where a tombstone or a former member was made, for the restore's rule). No 1.1 step is planned.
+    /// rebuilt once so deletions from before <c>secure_delete</c> leave nothing), version 4 <c>M004_DeletionOrigin</c>
+    /// (where a tombstone or a former member was made, for the restore's rule).
     /// </summary>
     public static IReadOnlyList<SqliteMigration> Migrations { get; } = [M001Initial.Migration, M002AttachedUtc.Migration, M003Vacuum.Migration, M004DeletionOrigin.Migration];
 

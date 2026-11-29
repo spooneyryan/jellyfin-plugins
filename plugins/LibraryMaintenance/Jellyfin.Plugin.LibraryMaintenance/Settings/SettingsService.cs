@@ -17,6 +17,7 @@ using Jellyfin.Plugin.LibraryMaintenance.Configuration;
 using Jellyfin.Plugin.LibraryMaintenance.Duplicates.Groups;
 using Jellyfin.Plugin.LibraryMaintenance.Duplicates.Index;
 using Jellyfin.Plugin.LibraryMaintenance.Duplicates.Normalization;
+using Jellyfin.Plugin.LibraryMaintenance.Move;
 using MediaBrowser.Controller;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -32,7 +33,7 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Settings;
 /// <remarks>
 /// <para>Every change is a dry run unless it says otherwise (<c>dryRun=false</c>), and answers what it changes. A change to
 /// the index's scope (the included libraries, the excluded folders) is previewed: a build with the new settings, which only
-/// reads the library (about as long as the index's own build: 0.4 to 0.9 s at 10, 000 movies), gives the movies the
+/// reads the library (about as long as the index's own build: 0.4 to 0.9 s at 10,000 movies), gives the movies the
 /// index would hold, beside the ones it holds now. The Settings tab shows that preview and saves only when the
 /// administrator confirms it; a change that leaves the scope alone is saved at once.</para>
 /// <para>A save carries the version of the settings it was made from, and is refused (409) when they were saved since, by
@@ -43,11 +44,10 @@ namespace Jellyfin.Plugin.LibraryMaintenance.Settings;
 /// </remarks>
 internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
 {
-    /// <summary>The schema version of the export's <c>Data</c>: 1.0 has no data of its own (an empty object).</summary>
+    /// <summary>The schema version of the export's <c>Data</c>: the plugin has no data of its own (an empty object).</summary>
     public const int SchemaVersion = 1;
 
-    /// <summary>The <c>code</c> of the 409 of a save or import over settings saved since its version (the third review:
-    /// the page tells the two 409s apart by it, never by their words).</summary>
+    /// <summary>The <c>code</c> of the 409 of a save or import over settings saved since its version (the page tells the two 409s apart by it, never by their words).</summary>
     public const string SettingsChangedCode = "SettingsChanged";
 
     /// <summary>The <c>code</c> of the 409 of an import of a file a newer version wrote (its schema).</summary>
@@ -65,33 +65,34 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
     /// <summary>
     /// The <c>NotChecked</c> of a device path (<c>\\?\</c>, <c>\\.\</c>, <c>\??\</c>) in the saved settings: never
     /// opened, since <c>\\?\UNC\host\share</c> or <c>\??\UNC\host\share</c> would connect to the host and <c>\\.\</c>
-    /// names a device or a pipe (the 1.0 verifier).
+    /// names a device or a pipe.
     /// </summary>
     internal const string NotCheckedDevice = "Device";
 
     private const string HiddenCounts = "The movies aren't counted: these numbers cover every movie library, and your access is limited to some of them or by a parental rating or tags.";
 
-    // The preview's build failed: its exception goes to the log, never to the page (the third review).
+    // The preview's build failed: its exception goes to the log, never to the page.
     private const string NotCounted = "The movies couldn't be counted: the preview's read of the library failed. The server's log has the details.";
 
     // An import's report names at most this many of the file's settings this version doesn't have, each cut at
-    // MaxEchoedKeyLength characters (the third review: a 1 MB file can hold thousands).
+    // MaxEchoedKeyLength characters (a 1 MB file can hold thousands).
     private const int MaxEchoedKeys = 50;
     private const int MaxEchoedKeyLength = 80;
 
     // An export's Settings: names in any case, ids in any of Guid's formats (the export writes "D"; Jellyfin's own JSON "N").
-    private static readonly JsonSerializerOptions ImportJson = new() { PropertyNameCaseInsensitive = true, Converters = { new AnyGuidConverter() } };
+    private static readonly JsonSerializerOptions ImportJson = new() { PropertyNameCaseInsensitive = true, Converters = { new AnyFormatGuidConverter(AnyFormatGuidConverter.Hyphenated) } };
 
     private readonly IPluginConfigurationProvider _configuration;
     private readonly MovieIndexBuilder _builder;
     private readonly MovieIndexService _index;
     private readonly LibraryAccess _access;
     private readonly IServerApplicationHost _host;
+    private readonly MoveFeature _move;
     private readonly ILogger<SettingsService> _logger;
     private readonly SemaphoreSlim _previews = new(1, 1);
 
     // One save or import at a time, from its version check to its save: a scope change's preview runs between the two
-    // (0.4 to 0.8 s at 10, 000 movies), and a second save checked meanwhile would pass the check and be overwritten.
+    // (0.4 to 0.8 s at 10,000 movies), and a second save checked meanwhile would pass the check and be overwritten.
     private readonly SemaphoreSlim _saves = new(1, 1);
 
     /// <summary>
@@ -102,19 +103,21 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
     /// <param name="index">The movie index: the counts before a change.</param>
     /// <param name="access">The caller's libraries.</param>
     /// <param name="host">The server, for its id in an export.</param>
+    /// <param name="move">Move's gate: whether this server can move media at all.</param>
     /// <param name="logger">The logger.</param>
-    public SettingsService(IPluginConfigurationProvider configuration, MovieIndexBuilder builder, MovieIndexService index, LibraryAccess access, IServerApplicationHost host, ILogger<SettingsService> logger)
+    public SettingsService(IPluginConfigurationProvider configuration, MovieIndexBuilder builder, MovieIndexService index, LibraryAccess access, IServerApplicationHost host, MoveFeature move, ILogger<SettingsService> logger)
     {
         _configuration = configuration;
         _builder = builder;
         _index = index;
         _access = access;
         _host = host;
+        _move = move;
         _logger = logger;
     }
 
     /// <summary>
-    /// Gets or sets how long a preview waits for its local folders' checks, all run at once (the third review: an
+    /// Gets or sets how long a preview waits for its local folders' checks, all run at once (an
     /// unreachable disk can take much longer); a folder not answered by then is "not checked".
     /// </summary>
     internal TimeSpan FolderCheckTimeout { get; set; } = TimeSpan.FromSeconds(5);
@@ -145,7 +148,8 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
             Version = SettingsRules.Version(configuration),
             Libraries = offered,
             ArticlesByLanguage = NormalizationOptions.ArticlesByLanguage.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
-            DefaultEditionPhrases = [.. NormalizationOptions.DefaultEditionPhrases]
+            DefaultEditionPhrases = [.. NormalizationOptions.DefaultEditionPhrases],
+            MoveSupported = _move.IsSupportedOs
         };
     }
 
@@ -160,8 +164,7 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
     /// <summary>
     /// Exports the settings (<c>GET /Admin/Export</c>): the kit's envelope, its <c>Settings</c> the Settings tab's saved
     /// fields (<see cref="SettingsRules.Fields"/>: the ten duplicate-finding fields and the web client's and Move's
-    /// switches; not the other Move fields, which the tab doesn't show yet) and its <c>Data</c> empty (the plugin
-    /// keeps no data; the ignore marks join it later).
+    /// switches; not the Move fields the tab doesn't show) and its <c>Data</c> empty (the plugin keeps no data).
     /// </summary>
     /// <returns>The envelope.</returns>
     public ExportEnvelope CreateExport()
@@ -233,7 +236,7 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
             warnings.Add("The file doesn't have these settings, which keep their saved values: " + string.Join(", ", missing) + ".");
         }
 
-        // A setting the file has with no value (null) is left out too, which the report says (the third review).
+        // A setting the file has with no value (null) is left out too, which the report says.
         var empty = SettingsRules.Fields.Where(f => settings.Any(p => p.Value is null && string.Equals(p.Key, f.Field, StringComparison.OrdinalIgnoreCase))).Select(f => f.Label).ToList();
         if (empty.Count > 0)
         {
@@ -256,6 +259,13 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
 
     /// <inheritdoc />
     public IActionResult Export(HttpContext context) => CreateExport().ToFileResult(context, LibraryMaintenanceKit.Options.DataFolder);
+
+    /// <summary>
+    /// Gets how a log line names a caller: the user's id, or "an API key".
+    /// </summary>
+    /// <param name="caller">The caller, or null for an API key.</param>
+    /// <returns>The text.</returns>
+    internal static string CallerText(User? caller) => caller?.Id.ToString("N", CultureInfo.InvariantCulture) ?? "an API key";
 
     /// <inheritdoc />
     public async Task<LibraryMaintenanceSettingsReportDto> ImportAsync(HttpRequest request, string? basedOn, bool dryRun, User? caller, CancellationToken cancellationToken)
@@ -301,8 +311,8 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
         }
     }
 
-    // Whether each folder exists (the third review). A network folder, a UNC path or a drive mapped to a share, is never
-    // opened: a dry run (or a save) connects to no server. Nor is a device path (the 1.0 verifier): the settings refuse a
+    // Whether each folder exists. A network folder, a UNC path or a drive mapped to a share, is never
+    // opened: a dry run (or a save) connects to no server. Nor is a device path: the settings refuse a
     // new one, but one saved before that rule or through Jellyfin's own configuration route reaches this check when a
     // preview removes it, and \\?\UNC\host\share or \??\UNC\host\share would make an SMB connection. A
     // saved folder isn't trimmed, so its form is read trimmed, as the settings' rule reads it. The local ones are checked
@@ -335,16 +345,32 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
             await Task.WhenAny(Task.WhenAll(checks.Values), Task.Delay(FolderCheckTimeout, cancellationToken)).ConfigureAwait(false);
         }
 
+        var noAnswer = 0;
         foreach (var (path, check) in checks)
         {
             if (!check.IsCompletedSuccessfully)
             {
                 results[path] = (null, NotCheckedNoAnswer);
+                noAnswer++;
                 continue;
             }
 
             var found = await check.ConfigureAwait(false);
             results[path] = found is { } isThere ? (isThere, null) : (null, NotCheckedNetwork);
+        }
+
+        _logger.LogDebug(
+            "Checked {Total} folders for the settings: {Found} found, {Missing} not found, {NotChecked} not checked ({NoAnswer} gave no answer within {Seconds} s)",
+            results.Count,
+            results.Values.Count(r => r.Exists == true),
+            results.Values.Count(r => r.Exists == false),
+            results.Values.Count(r => r.Exists is null),
+            noAnswer,
+            (int)FolderCheckTimeout.TotalSeconds);
+        if (noAnswer > 0)
+        {
+            // No paths at Warning: they are the administrator's folders.
+            _logger.LogWarning("{Count} of {Total} folder checks didn't answer within {Seconds} s; those folders show as not checked", noAnswer, checks.Count, (int)FolderCheckTimeout.TotalSeconds);
         }
 
         return results;
@@ -354,7 +380,7 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
     {
         if (!dryRun && string.IsNullOrWhiteSpace(basedOn))
         {
-            // A save is checked against the settings it was made from (the third review): one without its version could
+            // A save is checked against the settings it was made from: one without its version could
             // overwrite another administrator's save unseen.
             throw PluginException.Invalid("A save needs the version of the settings it was made from: read them (GET /LibraryMaintenance/Admin/Settings) and send their Version as version.");
         }
@@ -411,10 +437,27 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
             _configuration.Save(proposed);
             report.Applied = true;
             report.Version = SettingsRules.Version(_configuration.GetConfiguration());
-            _logger.LogInformation(
-                "Library Maintenance's settings were {How}: {Fields}",
-                source is null ? "saved" : "imported",
-                string.Join(", ", changes.Select(c => c.Field)));
+            // Field names only, no values (folder paths stay out of the log).
+            if (source is null)
+            {
+                _logger.LogInformation(
+                    "Library Maintenance's settings were saved: {Fields}, by {UserId} (version {Version}, index rebuild: {RebuildsIndex})",
+                    string.Join(", ", changes.Select(c => c.Field)),
+                    CallerText(caller),
+                    report.Version,
+                    report.RebuildsIndex);
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "Library Maintenance's settings were imported: {Fields}, by {UserId} (version {Version}, index rebuild: {RebuildsIndex}); from Library Maintenance {SourceVersion}, {Warnings} values left out",
+                    string.Join(", ", changes.Select(c => c.Field)),
+                    CallerText(caller),
+                    report.Version,
+                    report.RebuildsIndex,
+                    source.PluginVersion,
+                    warnings.Count);
+            }
         }
 
         return report;
@@ -437,13 +480,14 @@ internal sealed class SettingsService : ILibraryMaintenanceSettings, IDisposable
         if (counted)
         {
             await _previews.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var previewStarted = Environment.TickCount64;
             try
             {
                 after = await Task.Run(() => _builder.Build(proposed, cancellationToken), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogWarning(ex, "Library Maintenance couldn't preview the settings' libraries and folders");
+                _logger.LogWarning(ex, "Library Maintenance couldn't preview the settings' libraries and folders (after {Milliseconds} ms)", (long)(Environment.TickCount64 - previewStarted));
                 preview.Note = NotCounted;
             }
             finally

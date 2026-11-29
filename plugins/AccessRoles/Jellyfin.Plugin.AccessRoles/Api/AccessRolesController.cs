@@ -10,8 +10,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Jellyfin.Plugin.AccessRoles.Api;
 
 /// <summary>
-/// Access Roles' user endpoints: the web client's script, since 0.9.5 <c>GET /AccessRoles/Me</c>, the
-/// caller's own locks, and since 0.9.8 the admin page's module.
+/// Access Roles' user endpoints: the web client's script, <c>GET /AccessRoles/Me</c>, the
+/// caller's own locks, and the admin page's module.
 /// </summary>
 [ApiController]
 [Authorize]
@@ -52,7 +52,7 @@ public class AccessRolesController : ControllerBase
     public IActionResult GetAccessRolesClientScript() => _scripts.ClientScript();
 
     /// <summary>
-    /// Gets the admin page's ES module (since 0.9.8): the kit and the plugin's
+    /// Gets the admin page's ES module: the kit and the plugin's
     /// <c>Web/admin/js</c>, which the dashboard page's <c>AccessRolesJs</c> stub imports and mounts. Anonymous and static like
     /// the ClientScript: it holds no data; every value the page shows comes from the <c>RequiresElevation</c> admin API.
     /// </summary>

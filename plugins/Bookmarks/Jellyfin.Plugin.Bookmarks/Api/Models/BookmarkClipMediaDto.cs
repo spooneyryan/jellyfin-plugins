@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace Jellyfin.Plugin.Bookmarks.Api.Models;
 
 /// <summary>
-/// What a video's page needs to show and play one of the caller's clips as a card (<c>GET /Bookmarks/Clips/Media</c>, since
-/// 1.6.0 / 2.4.0): the Jellyfin library item its file is, when the caller can open it, and its artwork files.
+/// What a video's page needs to show and play one of the caller's clips as a card (<c>GET /Bookmarks/Clips/Media</c>):
+/// the Jellyfin library item its file is, when the caller can open it, and its artwork files.
 /// </summary>
 public sealed class BookmarkClipMediaDto
 {

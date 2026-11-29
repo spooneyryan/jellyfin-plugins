@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -11,6 +12,8 @@ using Jellyfin.Plugin.Kit.Web.Pages;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.Kit.Diagnostics;
 
@@ -26,11 +29,16 @@ internal sealed class KitDiagnostics : IKitDiagnostics
     /// <summary>The most kept copies of a store file <see cref="DescribeStore{TDoc}"/> lists, the newest.</summary>
     public const int MaxKeptFiles = 20;
 
+    /// <summary>The logger component name (<see cref="KitOptions.GetLoggerCategory"/>).</summary>
+    public const string LoggerComponent = "Diagnostics";
+
     private readonly KitOptions _options;
     private readonly KitAbiStatus _abi;
     private readonly ClientHealthRegistry _registry;
     private readonly IServiceProvider _services;
     private readonly IReadOnlyList<IKitDiagnosticsSource> _sources;
+    private readonly ILogger _logger;
+    private readonly ConcurrentDictionary<string, byte> _failedSources = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="KitDiagnostics"/> class.
@@ -53,6 +61,7 @@ internal sealed class KitDiagnostics : IKitDiagnostics
         _registry = registry;
         _services = services;
         _sources = sources.ToList();
+        _logger = services.GetService<ILoggerFactory>() is { } loggerFactory ? options.CreateLogger(loggerFactory, LoggerComponent) : NullLogger.Instance;
     }
 
     /// <inheritdoc />
@@ -104,10 +113,21 @@ internal sealed class KitDiagnostics : IKitDiagnostics
             try
             {
                 result[source.Key] = source.Describe();
+                _failedSources.TryRemove(source.Key, out _);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or PluginException)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                result[source.Key] = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Error"] = ex.Message };
+                // One entry that can't be described must not cost the admin the rest of the page. The entry holds only
+                // FailedEntry and Error, so a page that reads its usual fields gets none of them, and FailedEntry says why.
+                result[source.Key] = FailedEntry(ex);
+                if (_failedSources.TryAdd(source.Key, 0))
+                {
+                    _logger.LogWarning(ex, "The Diagnostics entry {Source} couldn't be described; the rest of the Diagnostics were shown", source.Key);
+                }
+                else
+                {
+                    _logger.LogDebug(ex, "The Diagnostics entry {Source} still can't be described", source.Key);
+                }
             }
         }
 
@@ -168,6 +188,18 @@ internal sealed class KitDiagnostics : IKitDiagnostics
         };
     }
 
+    /// <summary>
+    /// The entry shown in place of one whose describe threw: <c>{FailedEntry: true, Error: message}</c>. A page that
+    /// reads an entry checks <c>FailedEntry</c> first; no described entry has that field.
+    /// </summary>
+    /// <param name="ex">The exception.</param>
+    /// <returns>The entry.</returns>
+    internal static IDictionary<string, object?> FailedEntry(Exception ex) => new Dictionary<string, object?>(StringComparer.Ordinal)
+    {
+        ["FailedEntry"] = true,
+        ["Error"] = ex.Message
+    };
+
     private static IDictionary<string, object?> Describe(ClientHealthEntry entry) => new Dictionary<string, object?>(StringComparer.Ordinal)
     {
         ["Anchor"] = entry.Anchor,
@@ -186,37 +218,19 @@ internal sealed class KitDiagnostics : IKitDiagnostics
         ["LastUtc"] = entry.LastUtc.UtcDateTime
     };
 
-    // Reads at most MaxBodyBytes; null when the body is larger (Kestrel's own limit, set by [RequestSizeLimit], may also
-    // stop the read with a 413 BadHttpRequestException).
+    // Reads at most MaxBodyBytes; null when the body is larger (also when Kestrel's own limit, set by
+    // [RequestSizeLimit], stops the read).
     private static async Task<ReadOnlyMemory<byte>?> ReadBodyAsync(HttpRequest request)
     {
-        var buffer = new byte[ClientHealthReport.MaxBodyBytes + 1];
-        var length = 0;
-        try
-        {
-            while (length < buffer.Length)
-            {
-                var read = await request.Body.ReadAsync(buffer.AsMemory(length), request.HttpContext.RequestAborted).ConfigureAwait(false);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                length += read;
-            }
-        }
-        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
-        {
-            return null;
-        }
+        var body = await RequestBody.TryReadAsync(request, ClientHealthReport.MaxBodyBytes, request.HttpContext.RequestAborted).ConfigureAwait(false);
 
         // Not a conditional expression: null would convert to Memory<byte> (through byte[]) as an empty, non-null body.
-        if (length > ClientHealthReport.MaxBodyBytes)
+        if (body is null)
         {
             return null;
         }
 
-        return new ReadOnlyMemory<byte>(buffer, 0, length);
+        return new ReadOnlyMemory<byte>(body);
     }
 
     private static string KitVersion()
@@ -239,6 +253,8 @@ internal sealed class KitDiagnostics : IKitDiagnostics
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
+            // The setting is on by default, so a setting that can't be read right now counts as on.
+            _logger.LogDebug(ex, "Reading the ReportWebAnchorProblems setting failed; reports are taken as on");
             return true;
         }
     }

@@ -24,7 +24,7 @@ internal sealed class PluginExceptionFilterAttribute : ExceptionFilterAttribute
     public const string LoggerComponent = "Api";
 
     /// <summary>The 413 message of a request body over the action's <c>[RequestSizeLimit]</c>.</summary>
-    public const string TooLargeMessage = "The request is too large.";
+    public const string TooLargeMessage = RequestBody.TooLargeMessage;
 
     /// <inheritdoc />
     public override void OnException(ExceptionContext context)

@@ -31,8 +31,8 @@ public sealed class LibraryMaintenanceCapabilitiesDto
     public bool CanPlanMove { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether a planned move can run. False in the plan-only build and
-    /// in the 1.1 development builds before the job side exists; the dialog hides its Move button then.
+    /// Gets or sets a value indicating whether a planned move can run. Always false: the move job isn't built. While it is
+    /// false the dialog says "Preview only".
     /// </summary>
     public bool CanMove { get; set; }
 
@@ -42,12 +42,14 @@ public sealed class LibraryMaintenanceCapabilitiesDto
     public bool ShowMoveInItemMenu { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the details page shows the Move button (<c>ShowDetailPageButton</c>).
+    /// Gets or sets a value indicating whether the details page shows the Move button (<c>ShowDetailPageButton</c>). The
+    /// web client has no such button, so nothing reads it.
     /// </summary>
     public bool ShowMoveDetailPageButton { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the Move entry shows in the TV layout (<c>ShowInTvLayout</c>).
+    /// Gets or sets a value indicating whether the Move entry shows in the TV layout (<c>ShowInTvLayout</c>). The web
+    /// client never shows the entry on the TV layout, so nothing reads it.
     /// </summary>
     public bool ShowMoveInTvLayout { get; set; }
 }

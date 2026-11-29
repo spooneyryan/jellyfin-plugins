@@ -43,7 +43,7 @@ function ssBuildResults(page) {
     sortField.append(ssErrorNode('sort'));
     const orderField = kit.field(SS_TEXT.orderLabel, page.orderSelect);
     orderField.classList.add('jfss-order-field');
-    const viewId = ssNextId('view');
+    const viewId = kit.nextId('view');
     page.resultsBar = h('div', { class: 'jfss-results-bar' }, [
         page.countLine,
         h('div', { class: 'jfss-results-tools' }, [
@@ -98,8 +98,8 @@ function ssClearResults(page) {
     }
 
     page.results = { generation: page.results.generation, items: [], token: null, total: null, abort: null };
-    page.resultList.replaceChildren();
-    page.notices.replaceChildren();
+    kit.clear(page.resultList);
+    kit.clear(page.notices);
     page.countLine.textContent = '';
     kit.setHidden(page.resultsBar, true);
     page.pager.update({ hasMore: false, busy: false });
@@ -141,8 +141,8 @@ function ssRunSearch(page) {
         r.total = typeof result.TotalRecordCount === 'number' ? result.TotalRecordCount : null;
         const seconds = ((result.ElapsedMs || 0) / 1000).toFixed(2);
         page.countLine.textContent = r.total === 1
-            ? ssText('resultCountOne', { seconds: seconds })
-            : ssText('resultCount', { count: (r.total === null ? (result.Items || []).length : r.total).toLocaleString(), seconds: seconds });
+            ? kit.t('resultCountOne', { seconds: seconds })
+            : kit.t('resultCount', { count: (r.total === null ? (result.Items || []).length : r.total).toLocaleString(), seconds: seconds });
         if (result.ScanInProgress) {
             ssNotice(page, 'info', SS_TEXT.scanRunning);
         }
@@ -198,7 +198,7 @@ function ssLoadMore(page) {
         }
 
         page.pager.update({ hasMore: true, busy: false });
-        kit.toast(ssText('searchFailed', { message: error && error.message ? error.message : String(error) }));
+        kit.toast(kit.t('searchFailed', { message: error && error.message ? error.message : String(error) }));
     });
 }
 
@@ -216,7 +216,7 @@ function ssShowSearchError(page, error) {
     if (code === 'QueryTooBroad') {
         const kinds = Array.isArray(problem.kinds) ? problem.kinds : [];
         const count = typeof problem.candidateCount === 'number' ? problem.candidateCount.toLocaleString() : '?';
-        ssNotice(page, 'error', ssText(kinds.length === 1 && kinds[0] === 'Episode' ? 'tooBroadEpisodes' : 'tooBroad', { count: count }));
+        ssNotice(page, 'error', kit.t(kinds.length === 1 && kinds[0] === 'Episode' ? 'tooBroadEpisodes' : 'tooBroad', { count: count }));
     } else if (code === 'Timeout') {
         ssNotice(page, 'error', SS_TEXT.timeout, ssRetryAction(page));
     } else if (code === 'Busy') {
@@ -224,7 +224,7 @@ function ssShowSearchError(page, error) {
     } else if (error && error.isFeatureDisabled) {
         ssNotice(page, 'error', error.message);
     } else {
-        ssNotice(page, 'error', ssText('searchFailed', { message: error && error.message ? error.message : String(error) }), ssRetryAction(page));
+        ssNotice(page, 'error', kit.t('searchFailed', { message: error && error.message ? error.message : String(error) }), ssRetryAction(page));
     }
 }
 
@@ -260,8 +260,8 @@ function ssShowQueryErrors(page, list, quiet) {
 }
 
 function ssPlay(item) {
-    kit.playback.playItem(ssId(item.Id)).catch(function (error) {
-        kit.toast(ssText('playFailed', { message: error && error.message ? error.message : String(error) }));
+    kit.playback.playItem(kit.id(item.Id)).catch(function (error) {
+        kit.toast(kit.t('playFailed', { message: error && error.message ? error.message : String(error) }));
     });
 }
 
@@ -270,10 +270,10 @@ function ssActions(item) {
     const open = kit.h('a', {
         class: kit.cls('icon-button') + ' jfss-open',
         href: kit.itemHref(item.Id),
-        title: ssText('openName', { name: name }),
-        'aria-label': ssText('openName', { name: name })
+        title: kit.t('openName', { name: name }),
+        'aria-label': kit.t('openName', { name: name })
     }, kit.icon('info'));
-    const play = kit.iconButton('play_arrow', ssText('playName', { name: name }), function () {
+    const play = kit.iconButton('play_arrow', kit.t('playName', { name: name }), function () {
         ssPlay(item);
     });
     play.classList.add('jfss-play');
@@ -287,7 +287,7 @@ function ssRenderItems(page, items, append) {
     if (!append || !container || container.getAttribute('data-jfss-view') !== wanted) {
         container = wanted === 'list' ? kit.list([], { className: 'jfss-list' }) : kit.grid([], { className: 'jfss-grid' });
         container.setAttribute('data-jfss-view', wanted);
-        page.resultList.replaceChildren(container);
+        kit.clear(page.resultList).append(container);
         items = append ? page.results.items : items;
     }
 

@@ -1,7 +1,7 @@
 ---
 name: "Bookmarks And Clips"
 guid: "d0ee1b2a-7f71-4654-8ff2-163a81441b03"
-version: "2.5.2.0"
+version: "2.6.0.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Bookmark moments in movies and episodes, name them, and turn them into clips"
@@ -19,6 +19,25 @@ owner: "NoRepine"
 artifacts:
 - "Jellyfin.Plugin.Bookmarks.dll"
 changelog: |
+  2.6.0
+  - The settings page no longer saves a blank form when your settings
+    could not be loaded, and a failed load or save says why.
+  - A dropped connection no longer stops the page from following a
+    clip or export being made, so the "Clip ready" message still
+    comes.
+  - If the server's ffmpeg can't make Accurate clips or playlist
+    exports, you get a plain message before anything is queued. The
+    Diagnostics tab shows what the ffmpeg check found.
+  - A clip folder must now be a full path, such as D:\Clips or
+    /media/clips. The folder check on the settings page says so.
+  - Clip artwork is no longer written into a clip folder the plugin
+    doesn't recognise as its own.
+  - In the TV layout, the player's buttons stay on one row: the
+    fullscreen button no longer drops to a second line.
+  - Each person can keep up to 10,000 bookmarks.
+  - On Jellyfin 12, Diagnostics records web client problems again.
+  - Clearer server log: admin actions name the admin, and every ffmpeg
+    run and clip file change is logged.
   2.5.2
   - After updating from a version installed under the old name,
     Bookmarks, Jellyfin could fail to start. This is fixed.

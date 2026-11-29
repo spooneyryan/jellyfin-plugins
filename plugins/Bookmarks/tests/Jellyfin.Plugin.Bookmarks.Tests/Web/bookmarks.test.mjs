@@ -2,7 +2,7 @@
 //   KIT_CLIENT_SCRIPT=<file> KIT_PREFIX=jfbm node --test plugins/Bookmarks/tests/Jellyfin.Plugin.Bookmarks.Tests/Web/bookmarks.test.mjs
 // The markup expectations began as Bookmarks 1.0's (bm:Web/bookmarks.js, the UI unchanged on the kit), apart from the
 // kit's theming classes (the native dialog, emby-input and button-submit classes) and the delete confirmation's stray
-// "null" text, which 1.0 showed. Since 1.1.0 the editor has a Name field first and a Note textarea, rows show the
+// "null" text, which 1.0 showed. The editor has a Name field first and a Note textarea, rows show the
 // display title with "Name it" and their badges, the section is "My bookmarks (n)" with the page links the server
 // offers, the delete confirmation's "Also delete its clip" follows Capabilities.Pages.Clips, and the player's quick
 // bookmark ends in the name dialog (at once with AskForName, else through the toast's "Name it"), with the chapter's
@@ -32,7 +32,7 @@ const CAPABILITIES = {
     MaxNoteLength: 500,
     Pages: { Bookmarks: false, Clips: false }
 };
-const CLIP_KEPT_UNTIL_CLIPS_PAGE = 'The clip file stays on the server. You\'ll be able to see, download and delete it on the My Clips page, which arrives in the next update.';
+const CLIP_KEPT_WITHOUT_CLIPS_PAGE = 'The clip file stays on the server, but the My Clips page is turned off on this server, so you won\'t be able to see or delete it yourself.';
 
 function bookmarks() {
     return [
@@ -394,7 +394,7 @@ test('the delete confirmation (1.1.0): no stray "null" text without a clip; "Als
     const box = confirm.querySelector('.jfbm-checkbox input[type="checkbox"]');
     const hint = confirm.querySelector('.jfbm-delete-hint');
     assert.equal(box.checked, true, 'ticked in 1.1.0');
-    assert.equal(hint.textContent, CLIP_KEPT_UNTIL_CLIPS_PAGE);
+    assert.equal(hint.textContent, CLIP_KEPT_WITHOUT_CLIPS_PAGE);
     assert.equal(hint.getAttribute('role'), 'status');
     assert.ok(hint.classList.contains('hide'), 'no hint while ticked');
     untick(page, box, false);
@@ -756,6 +756,7 @@ test('the player: six buttons before the subtitles button (the four bookmark but
     assert.equal(inserted[4].firstChild.className, 'xlargePaperIconButton material-icons navigate_before');
     assert.equal(inserted[5].firstChild.className, 'xlargePaperIconButton material-icons navigate_next');
     assert.equal(buttons.children[6].className, 'btnSubtitles');
+    assert.ok(buttons.classList.contains('jfbm-osd-row'), 'the row is marked for the TV layout\'s one-line styles');
 
     // Plain B is Jellyfin Enhanced's (the kit's policy): the configured combination, Shift+B by default, is matched whole.
     video.currentTime = 44.5;
@@ -969,6 +970,38 @@ test('Set end time lists the video\'s bookmarks, the nearest start before the po
     page.document.querySelector('.jfbm-toast-action').click();
     await page.advance(50);
     assert.deepEqual(page.fetchLog.find((f) => f.path === '/Bookmarks/b1/Clip').body, { Mode: 'Accurate' });
+});
+
+// Set end time on b1, then Make a clip from the toast: the clip is queued and watched (GET /Bookmarks/b1).
+async function watchedClip(answer, status) {
+    const page = await endChooser();
+    page.respond('POST', '/Bookmarks/b1', (entry) => Object.assign({ Id: 'b1', ItemId: 'item1', UpdatedAt: '2026-10-29T07:00:01.0000000Z', Clip: null }, entry.body));
+    page.respond('POST', '/Bookmarks/b1/Clip', { Id: 'b1', ItemId: 'item1', StartTicks: 150000000, EndTicks: 350000000, Name: 'Bank job', Clip: { Status: 'Queued' } });
+    page.respond('GET', '/Bookmarks/b1', answer, status);
+    panel(page, 'Set end time to 0:35').querySelectorAll('.jfbm-end-item')[1].click();
+    await page.advance(50);
+    page.document.querySelector('.jfbm-toast-action').click();
+    await page.advance(50);
+    return page;
+}
+
+const clipPolls = (page) => page.fetchLog.filter((f) => f.method === 'GET' && f.path === '/Bookmarks/b1').length;
+
+test('the clip watch stops on an answer that won\'t change (401, 403, 404, another 4xx), and after 60 failures in a row', { skip }, async () => {
+    for (const status of [401, 403, 404, 400]) {
+        const page = await watchedClip({ title: 'No', status, detail: 'No.' }, status);
+        await page.advance(10 * 60 * 1000);
+        assert.equal(clipPolls(page), 1, 'one read for ' + status);
+    }
+
+    // A server error or a timeout is tried again: at the poll's interval a few times, then every 30 s, 60 times in all.
+    for (const status of [503, 408]) {
+        const page = await watchedClip({ title: 'Down', status, detail: 'Down.' }, status);
+        await page.advance(60 * 1000);
+        assert.ok(clipPolls(page) > 3, 'tried again for ' + status);
+        await page.advance(2 * 60 * 60 * 1000);
+        assert.equal(clipPolls(page), 60, 'given up for ' + status);
+    }
 });
 
 test('Set end time: a range past the clip limit is said and gets no Make a clip; without clips no Make a clip either', { skip }, async () => {
@@ -1629,6 +1662,7 @@ test('ShowPlayerButtons off: no buttons in the player while Shift+B still bookma
     const { page, buttons } = await playing({ capabilities: { ShowPlayerButtons: false } });
     assert.equal(buttons.querySelector('.btnBookmarkAdd'), null, 'no bookmark button');
     assert.deepEqual(buttons.children.map((b) => b.className), ['btnSubtitles', 'btnVideoOsdSettings'], 'jellyfin-web\'s own untouched');
+    assert.equal(buttons.classList.contains('jfbm-osd-row'), false, 'the row is not marked');
     assert.equal(shiftB(page), false);
     await page.advance(50);
     assert.equal(page.fetchLog.filter((f) => f.method === 'POST' && f.path === '/Bookmarks').length, 1, 'the shortcut works');
@@ -1646,6 +1680,7 @@ test('ShowPlayerButtons off: no buttons in the player while Shift+B still bookma
     assert.equal(on.buttons.querySelector('.btnBookmarkRange'), null);
     assert.equal(on.buttons.querySelector('.btnBookmarkList'), null);
     assert.equal(on.buttons.children.length, 2);
+    assert.equal(on.buttons.classList.contains('jfbm-osd-row'), false, 'and the row\'s mark with them');
     assert.equal(page.errors.length + on.page.errors.length, 0);
 });
 
@@ -1738,8 +1773,8 @@ test('a missing button row (detailButtons): no Add bookmark button, the rows sti
 
     await page.advance(4000);
     assert.deepEqual(page.warnings, [
-        '[jfbm] web anchor "detailButtons" missing on details (web 10.11.5)',
-        '[jfbm] web anchor "detailButtonsBefore" missing on details (web 10.11.5)'
+        '[Bookmarks And Clips] web anchor "detailButtons" missing on details (web 10.11.5)',
+        '[Bookmarks And Clips] web anchor "detailButtonsBefore" missing on details (web 10.11.5)'
     ]);
     await page.advance(2500);
     const sent = healthPosts(page);
@@ -1781,8 +1816,8 @@ test('a missing OSD button row (osdButtons): no player buttons, but B still book
 
     await page.advance(7000);
     assert.deepEqual(page.warnings, [
-        '[jfbm] web anchor "osdButtons" missing on player (web 10.11.5)',
-        '[jfbm] web anchor "osdPositionSlider" missing on player (web 10.11.5)'
+        '[Bookmarks And Clips] web anchor "osdButtons" missing on player (web 10.11.5)',
+        '[Bookmarks And Clips] web anchor "osdPositionSlider" missing on player (web 10.11.5)'
     ], 'the renamed OSD has no slider either: no timeline marks');
     assert.deepEqual(plain(healthPosts(page)[0].body.Missing), [{ Anchor: 'osdButtons', View: 'player', Count: 1 }, { Anchor: 'osdPositionSlider', View: 'player', Count: 1 }]);
 });

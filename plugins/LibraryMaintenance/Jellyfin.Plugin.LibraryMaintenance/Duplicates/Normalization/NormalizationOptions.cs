@@ -37,7 +37,7 @@ internal sealed class NormalizationOptions
     private HashSet<string>? _editionForms;
     private HashSet<string>? _articles;
 
-    /// <summary>Gets the defaults: the 1.0 settings'.</summary>
+    /// <summary>Gets the defaults: those of a new settings file.</summary>
     public static NormalizationOptions Default { get; } = new();
 
     /// <summary>Gets a value indicating whether rule N4 cuts edition suffixes. Default on.</summary>

@@ -614,14 +614,19 @@ internal static class EffectiveRulesResolver
 
         if (user.IsAdministrator && libraries.Managed)
         {
-            warnings.Add("Library roles apply to administrators too. To undo this for an admin, remove the role in Access Roles, set the user to Excluded, or disable the plugin.");
+            warnings.Add("Library roles apply to administrators too. To undo this for an admin, remove the role, or set the user to Excluded and choose to restore their original access.");
         }
 
         if (!user.IsAdministrator && user.Native.EnableLiveTvManagement && state != AccessRolesUserState.Excluded)
         {
+#if JELLYFIN_12
+            // Jellyfin 12 asks for an administrator for every Live TV settings write itself.
+            warnings.Add("EnableLiveTvManagement is on: this user can schedule and delete recordings.");
+#else
             warnings.Add(locks[AccessRolesLock.AdminSurfaces].Locked
                 ? "EnableLiveTvManagement is on: this user can schedule and delete recordings."
                 : "EnableLiveTvManagement is on: this user can schedule and delete recordings, and without the AdminSurfaces lock can change Live TV server settings.");
+#endif
         }
 
         switch (state)

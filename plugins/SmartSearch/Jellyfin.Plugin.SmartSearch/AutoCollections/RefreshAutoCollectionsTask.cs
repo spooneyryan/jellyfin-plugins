@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// "Smart Search: Refresh auto-collections": a pass over every enabled auto-collection, daily at 04:00 by default and on
+/// "Smart Search: Refresh dynamic collections": a pass over every enabled dynamic collection, daily at 04:00 by default and on
 /// demand. It needs the daily run for rules over relative dates, and it is the safety net for changes nothing else
 /// caught. The scheduled pass waits for a running library scan to end, at most <c>DailyPassScanWait</c>; the dashboard's
 /// Run is a pass by hand, which starts at once (a run that starts during a scan holds large removals).
@@ -37,13 +37,13 @@ public sealed class RefreshAutoCollectionsTask : IScheduledTask
     }
 
     /// <inheritdoc />
-    public string Name => "Smart Search: Refresh auto-collections";
+    public string Name => "Smart Search: Refresh dynamic collections";
 
     /// <inheritdoc />
     public string Key => "SmartSearchRefreshAutoCollections";
 
     /// <inheritdoc />
-    public string Description => "Brings every auto-collection in line with its search. On schedule it waits for a running library scan first; Run starts at once.";
+    public string Description => "Brings every dynamic collection in line with its search. On schedule it waits for a running library scan first; Run starts at once.";
 
     /// <inheritdoc />
     public string Category => "Smart Search";

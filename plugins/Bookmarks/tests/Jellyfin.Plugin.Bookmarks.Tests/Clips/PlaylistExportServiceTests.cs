@@ -27,7 +27,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Bookmarks.Tests.Clips;
 
 /// <summary>
-/// Playlist exports (since 1.5.0 / 2.3.0) end to end, on real files in a temporary clip folder: the clips' permission (clips
+/// Playlist exports end to end, on real files in a temporary clip folder: the clips' permission (clips
 /// on, the user allowed to download), only the caller's playlists and exports; the export made in the background into
 /// <c>&lt;playlist&gt;.mp4</c> beside the user's clips through a <c>.partial</c>, never over a file, with the playlist's poster;
 /// a cancel that leaves nothing behind; and the clip maintenance (artwork clean-up, the <c>.partial</c> janitor) leaving the
@@ -168,6 +168,25 @@ public sealed class PlaylistExportServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnFfmpegWhoseVersionJellyfinCouldntRead_IsNotRefused_AndAnOldOneFailsWithThePlainSentence()
+    {
+        // A git or nightly build: Jellyfin reports its fallback version, which says nothing about the real one.
+        _mediaEncoder.SetupGet(m => m.EncoderVersion).Returns(FfmpegRequirements.JellyfinFallbackVersion);
+        var playlist = _library.AddPlaylist("Road trip", Movie("Heat", 60));
+
+        var estimate = await Service.EstimateAsync(_alice, playlist, false, Ct);
+        Assert.True(estimate.CanExport, estimate.Problem);
+        var made = await WaitAsync((await Service.StartAsync(_alice, playlist, false, Ct)).Id);
+        Assert.Equal(BookmarkPlaylistExportState.Completed, made.State);
+
+        // Really older than 7: the run fails on -/filter_complex, and the user reads why.
+        _fakeRunner.Failure = new ClipExtractionException("ffmpeg failed with exit code 8: Unrecognized option '/filter_complex'.\nError splitting the argument list: Option not found") { ExitCode = 8 };
+        var failed = await WaitAsync((await Service.StartAsync(_alice, playlist, false, Ct)).Id);
+        Assert.Equal(BookmarkPlaylistExportState.Failed, failed.State);
+        Assert.Equal(FfmpegRequirements.ExportNeedsNewerFfmpegMessage, failed.Error);
+    }
+
+    [Fact]
     public async Task ACancel_StopsTheExport_AndLeavesNothingBehind()
     {
         var playlist = _library.AddPlaylist("Road trip", Movie("Heat", 60));
@@ -198,7 +217,7 @@ public sealed class PlaylistExportServiceTests : IAsyncLifetime
         var first = await Service.StartAsync(_alice, _library.AddPlaylist("One", Movie("A", 10)), false, Ct);
         await _fakeRunner.Started.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
         var second = await Service.StartAsync(_alice, _library.AddPlaylist("Two", Movie("B", 10)), false, Ct);
-        await Service.StartAsync(_alice, _library.AddPlaylist("Three", Movie("C", 10)), false, Ct);
+        var third = await Service.StartAsync(_alice, _library.AddPlaylist("Three", Movie("C", 10)), false, Ct);
 
         Assert.Equal(PluginErrorKind.Conflict, (await Assert.ThrowsAsync<BookmarkException>(() => Service.StartAsync(_alice, _library.AddPlaylist("Four", Movie("D", 10)), false, Ct))).Kind);
         Assert.Equal(BookmarkPlaylistExportState.Cancelled, Service.Cancel(_alice, second.Id).State);
@@ -206,6 +225,9 @@ public sealed class PlaylistExportServiceTests : IAsyncLifetime
         _fakeRunner.Release();
         Assert.Equal(BookmarkPlaylistExportState.Completed, (await WaitAsync(first.Id)).State);
         Assert.Equal(BookmarkPlaylistExportState.Cancelled, (await WaitAsync(second.Id)).State);
+
+        // The third runs once the first is done: its end is waited for, so the count below never meets it not started yet.
+        Assert.Equal(BookmarkPlaylistExportState.Completed, (await WaitAsync(third.Id)).State);
         Assert.False(File.Exists(Path.Combine(_root, "Two.mp4")));
         Assert.Equal(2, _fakeRunner.Runs);
     }

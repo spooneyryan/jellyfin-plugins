@@ -41,7 +41,9 @@ Options:
   --sandbox <name>        sandbox under .sandbox/<name> (default: default); URL from its sandbox.json
   --url <url>             base URL instead (loopback only, never port 8096)
   --steps <file.json>     run the steps in this file (relative paths: cwd, then scripts/webchecks/)
-  --browser chrome|edge   default chrome, falling back to edge
+  --browser chrome|edge   default chrome, falling back to edge (in their standard folders)
+  --browser-path <exe>    a Chrome, Edge or Chromium executable to use instead; the WEBCHECK_BROWSER
+                          environment variable does the same
   --headed                show the browser window
   --timeout <ms>          default step timeout (default 20000)
   --fail-on-exception     fail when the page throws an uncaught exception (jellyfin-web's known noise,
@@ -86,6 +88,7 @@ function parseArgs(argv) {
         else if (arg === '--url') { options.url = next(); }
         else if (arg === '--steps') { options.stepsFile = next(); }
         else if (arg === '--browser') { options.browser = next(); }
+        else if (arg === '--browser-path') { options.browserPath = next(); }
         else if (arg === '--headed') { options.headed = true; }
         else if (arg === '--timeout') { options.timeout = Number(next()); }
         else if (arg === '--fail-on-exception') { options.failOnException = true; }
@@ -208,7 +211,12 @@ class Cdp {
 
 // ------------------------------------------------------------------------------------------------ browser
 
-function findBrowser(preference) {
+// --browser-path, else WEBCHECK_BROWSER, else the first of the standard Chrome and Edge folders that has one.
+function findBrowser(preference, explicitPath = process.env.WEBCHECK_BROWSER) {
+    if (explicitPath) {
+        if (!fs.existsSync(explicitPath)) throw new Error(`No browser at ${explicitPath} (--browser-path or WEBCHECK_BROWSER)`);
+        return { name: path.basename(explicitPath).replace(/\.exe$/i, '').toLowerCase(), exe: explicitPath };
+    }
     const order = preference ? [preference] : ['chrome', 'edge'];
     for (const name of order) {
         const exe = BROWSERS[name];
@@ -398,7 +406,7 @@ async function main() {
     if (steps.length === 0) throw new Error('No steps (use --steps or step flags; see --help)');
 
     const credentials = fs.existsSync(sandbox.credentials) ? readJson(sandbox.credentials) : null;
-    const browser = findBrowser(options.browser);
+    const browser = findBrowser(options.browser, options.browserPath || process.env.WEBCHECK_BROWSER);
     const profileDir = path.join(sandbox.browser, `profile-${Date.now()}-${process.pid}`);
     const screenshotDir = path.join(sandbox.browser, 'screenshots');
 

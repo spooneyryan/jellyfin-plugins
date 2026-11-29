@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Enums;
+using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.SmartSearch.Api.Models;
 using Jellyfin.Plugin.SmartSearch.Query.Migration;
 using Jellyfin.Plugin.SmartSearch.Query.Validation;
@@ -139,7 +140,7 @@ internal static class QueryJson
             PropertyNameCaseInsensitive = true,
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            Converters = { new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false), new QueryGuidConverter() }
+            Converters = { new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false), new AnyFormatGuidConverter(AnyFormatGuidConverter.Digits) }
         };
         options.MakeReadOnly(populateMissingResolver: true);
         return options;

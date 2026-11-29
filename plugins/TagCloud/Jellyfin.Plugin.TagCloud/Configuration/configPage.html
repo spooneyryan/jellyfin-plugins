@@ -29,11 +29,17 @@
             #TagCloudConfigPage {
                 overflow-wrap: break-word;
             }
+
+            #TagCloudConfigPage .tagCloudProblem {
+                color: #ff9800;
+            }
         </style>
         <div data-role="content">
             <div class="content-primary">
                 <h2>Tag Cloud</h2>
                 <p>A Tag Cloud page under <b>Library tools</b> in the menu: the tags, genres, people and studios of your movies and shows as a word cloud, counted for each viewer over the titles they can see.</p>
+
+                <div class="tagCloudStatus tagCloudProblem" id="tagCloudStoreStatus" role="alert" hidden></div>
 
                 <h3>Index</h3>
                 <div class="tagCloudStatus" id="tagCloudStatus" role="status">Reading the index's status…</div>
@@ -132,6 +138,9 @@
         </div>
 
         <script type="text/javascript">
+            // The settings page: the saved clouds' store when it can't be used, the index's status with Count the library
+            // again, the settings form, and the admin Diagnostics. jellyfin-web runs it on the page element, without the
+            // kit's client script, so it uses jellyfin-web's ApiClient and Dashboard; whatever fails is said on the page.
             (function () {
                 var pluginId = 'e36415cf-46f1-4de6-bd61-d1fe7175c7a9';
                 var page = document.querySelector('#TagCloudConfigPage');
@@ -140,6 +149,19 @@
                 var numbers = ['MaxWordsLimit', 'TvMaxWordsDefault', 'FullRebuildAfterChanges', 'SnapshotsToKeep'];
                 var selects = ['PageHostMode'];
                 var statusTimer = null;
+                // The index's states (Index/IndexStates.cs).
+                var BUILDING = 'Building';
+                var FAILED = 'Failed';
+                var NOT_BUILT = 'NotBuilt';
+                var READY = 'Ready';
+                var POLL_MS = 2000;
+                // After Count the library again, the status is read until the build asked for is over, for at most this.
+                var RECOUNT_MAX_MS = 10 * 60 * 1000;
+                // The count asked for: the BuildsStarted the request answered with (the status read just before it; the
+                // build asked for is the first whose number passes it), and since when.
+                var recount = null;
+                // Which load of the settings is the latest: only its outcome is shown.
+                var loads = 0;
 
                 function field(id) {
                     return form.querySelector('#' + id);
@@ -158,18 +180,181 @@
                     return config;
                 }
 
+                // ---------------------------------------------------------------- loading and saving the settings
+
+                // Save works only once the settings have been read into the form. A form that was never filled holds
+                // blanks, and saving it would switch every setting off.
+                var saveButton = form.querySelector('button[type="submit"]');
+                var settingsLoaded = false;
+                var settingsProblem = null;
+
+                function setSettingsLoaded(loaded) {
+                    settingsLoaded = loaded;
+                    saveButton.disabled = !loaded;
+                    if (loaded) {
+                        saveButton.removeAttribute('disabled');
+                    } else {
+                        saveButton.setAttribute('disabled', 'disabled');
+                    }
+                }
+
+                // A request's promise whose failure says it came from the request, so that it is told apart from an
+                // error in this page's own script.
+                function asked(promise) {
+                    return promise.then(null, function (error) {
+                        throw { requestFailed: true, error: error };
+                    });
+                }
+
+                function isRequestFailure(failure) {
+                    return !!(failure && failure.requestFailed);
+                }
+
+                // An error in this page's own script, as a sentence.
+                function scriptFailureText(error) {
+                    return 'The page\'s script failed: ' + ((error && error.message) || String(error)) + '.';
+                }
+
+                // Why a request failed, as a sentence: the server's own (the ProblemDetails' detail or title), else its
+                // status, else that it could not be reached. Takes what asked() rejects with, or the request's own error.
+                function failureText(error) {
+                    if (isRequestFailure(error)) {
+                        error = error.error;
+                    }
+
+                    var fallback = error && error.status ? 'The server returned an error (' + error.status + ').' : 'The server could not be reached.';
+                    if (error && typeof error.json === 'function') {
+                        return error.json().then(function (problem) {
+                            return (problem && (problem.detail || problem.title)) || fallback;
+                        }, function () {
+                            return fallback;
+                        });
+                    }
+
+                    return Promise.resolve(fallback);
+                }
+
+                // Says in the form why the settings could not be loaded (at its top, with "Try again") or saved (above
+                // Save). null takes the line away. The text is written with textContent.
+                function showSettingsProblem(text, retry) {
+                    if (settingsProblem && settingsProblem.parentNode) {
+                        settingsProblem.parentNode.removeChild(settingsProblem);
+                    }
+
+                    settingsProblem = null;
+                    if (text === null) {
+                        return;
+                    }
+
+                    settingsProblem = document.createElement('p');
+                    settingsProblem.textContent = text;
+                    settingsProblem.className = 'tagCloudProblem';
+                    settingsProblem.id = 'tagCloudSettingsProblem';
+                    settingsProblem.setAttribute('role', 'alert');
+                    if (retry) {
+                        var again = document.createElement('button');
+                        again.textContent = 'Try again';
+                        again.className = 'raised emby-button';
+                        again.setAttribute('type', 'button');
+                        again.addEventListener('click', retry);
+                        settingsProblem.appendChild(document.createTextNode(' '));
+                        settingsProblem.appendChild(again);
+                        form.insertBefore(settingsProblem, form.firstChild);
+                    } else {
+                        saveButton.parentNode.insertBefore(settingsProblem, saveButton);
+                    }
+                }
+
+                setSettingsLoaded(false);
+
+                // A load that a newer one has replaced (the page shown again before it answered) changes nothing.
+                function loadConfig() {
+                    var load = ++loads;
+                    Dashboard.showLoadingMsg();
+                    setSettingsLoaded(false);
+                    showSettingsProblem(null);
+                    return asked(ApiClient.getPluginConfiguration(pluginId)).then(function (config) {
+                        if (load !== loads) {
+                            return;
+                        }
+
+                        fill(config);
+                        setSettingsLoaded(true);
+                        Dashboard.hideLoadingMsg();
+                    }).then(null, function (failure) {
+                        if (load !== loads) {
+                            return;
+                        }
+
+                        Dashboard.hideLoadingMsg();
+                        if (!isRequestFailure(failure)) {
+                            showSettingsProblem('The settings were read, but this page couldn\'t show them, so they can\'t be saved yet. ' + scriptFailureText(failure), loadConfig);
+                            return;
+                        }
+
+                        return failureText(failure).then(function (why) {
+                            if (load === loads) {
+                                showSettingsProblem('The settings couldn\'t be loaded, so they can\'t be saved yet. ' + why, loadConfig);
+                            }
+                        });
+                    });
+                }
+
                 function time(ms) {
                     return ms >= 1000 ? (Math.round(ms / 100) / 10) + ' s' : ms + ' ms';
+                }
+
+                function progressText(status) {
+                    if (!status.Total) {
+                        return 'Counting: reading the titles.';
+                    }
+
+                    return status.Done < status.Total
+                        ? 'Counting: ' + status.Done.toLocaleString() + ' of ' + status.Total.toLocaleString() + ' titles read.'
+                        : 'Counting: ' + status.Total.toLocaleString() + ' titles read, now their credits.';
+                }
+
+                // Whether the count asked for is still to come: the build asked for hasn't ended, in success or failure (a
+                // patch of the index in between doesn't count).
+                function recountPending(status) {
+                    if (!recount) {
+                        return false;
+                    }
+
+                    if (status.BuildsFinished > recount.after) {
+                        recount = null;
+                        loadDiagnostics();
+                        return false;
+                    }
+
+                    // Past the time this page waits, the count goes on in the server: the page says so (until a status
+                    // shows it over) and stops reading the status unless it shows the count's progress.
+                    if (Date.now() - recount.started > RECOUNT_MAX_MS) {
+                        recount.stillRunning = true;
+                        return false;
+                    }
+
+                    return true;
+                }
+
+                // Whether the page stopped waiting for the count asked for while it was still to come.
+                function recountStillRunning() {
+                    return !!(recount && recount.stillRunning);
                 }
 
                 function showStatus(status) {
                     var box = page.querySelector('#tagCloudStatus');
                     var lines = [];
-                    if (status.State === 'Building') {
-                        lines.push('Counting: ' + status.Done.toLocaleString() + ' of ' + status.Total.toLocaleString() + ' titles read.');
-                    } else if (status.State === 'Failed') {
+                    var pending = recountPending(status);
+                    if (status.State === BUILDING) {
+                        lines.push(progressText(status));
+                    } else if (recountStillRunning()) {
+                        lines.push('The count asked for hasn\'t started or finished yet; it goes on in the background. Open this page again later to see its result.');
+                    } else if (pending) {
+                        lines.push('Counting the library again: waiting for the count to start.');
+                    } else if (status.State === FAILED) {
                         lines.push('The last count failed: ' + (status.LastError || 'no detail') + '.');
-                    } else if (status.State === 'NotBuilt') {
+                    } else if (status.State === NOT_BUILT) {
                         lines.push('Not counted yet; it is counted once the server has started.');
                     }
 
@@ -188,54 +373,91 @@
 
                     box.textContent = lines.join(' ');
                     clearTimeout(statusTimer);
-                    if (status.State === 'Building' && page.isConnected) {
-                        statusTimer = setTimeout(loadStatus, 2000);
+                    if ((status.State === BUILDING || pending) && page.isConnected) {
+                        statusTimer = setTimeout(loadStatus, POLL_MS);
                     }
                 }
 
                 function loadStatus() {
-                    return ApiClient.getJSON(ApiClient.getUrl('TagCloud/Admin/Status')).then(showStatus, function () {
-                        page.querySelector('#tagCloudStatus').textContent = 'The index\'s status could not be read.';
+                    return ApiClient.getJSON(ApiClient.getUrl('TagCloud/Admin/Status')).then(showStatus, function (error) {
+                        return failureText(error).then(function (why) {
+                            page.querySelector('#tagCloudStatus').textContent = 'The index\'s status could not be read. ' + why;
+                        });
                     });
+                }
+
+                // The saved clouds' store, when it isn't as it should be: its own message says what happened and what to do.
+                // When Diagnostics couldn't describe it (the kit's { FailedEntry, Error } entry) it says so, with the reason.
+                function showStore(store) {
+                    var box = page.querySelector('#tagCloudStoreStatus');
+                    var fine = !store || (!store.FailedEntry && (store.Status === 'Ok' || store.Status === 'Migrated'));
+                    var text = !store || fine ? ''
+                        : store.FailedEntry ? 'Saved clouds: their state couldn\'t be read' + (store.Error ? ' (' + store.Error + ')' : '') + '. Reload the page; if it stays like this, the server log has the details.'
+                        : 'Saved clouds: ' + (store.Message || store.Status) + (store.ReadOnly ? ' Until then the saved clouds can\'t be opened or changed.' : '');
+                    box.textContent = text;
+                    box.hidden = fine;
                 }
 
                 function loadDiagnostics() {
                     return ApiClient.getJSON(ApiClient.getUrl('TagCloud/Admin/Diagnostics')).then(function (diagnostics) {
+                        showStore(diagnostics && diagnostics.Store);
                         page.querySelector('#tagCloudDiagnostics').textContent = JSON.stringify(diagnostics, null, 2);
-                    }, function () {
-                        page.querySelector('#tagCloudDiagnostics').textContent = 'The diagnostics could not be read.';
+                    }, function (error) {
+                        return failureText(error).then(function (why) {
+                            page.querySelector('#tagCloudDiagnostics').textContent = 'The diagnostics could not be read. ' + why;
+                        });
                     });
                 }
 
                 page.addEventListener('pageshow', function () {
-                    Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        fill(config);
-                        Dashboard.hideLoadingMsg();
-                    }, function () {
-                        Dashboard.hideLoadingMsg();
-                    });
+                    loadConfig();
                     loadStatus();
                     loadDiagnostics();
                 });
 
                 page.querySelector('#tagCloudRebuild').addEventListener('click', function () {
-                    ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('TagCloud/Admin/Rebuild'), dataType: 'json' }).then(function (status) {
+                    asked(ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('TagCloud/Admin/Rebuild'), dataType: 'json' })).then(function (status) {
+                        recount = { after: status.BuildsStarted || 0, started: Date.now() };
                         showStatus(status);
-                        setTimeout(loadStatus, 1000);
+                    }).then(null, function (failure) {
+                        var box = page.querySelector('#tagCloudStatus');
+                        if (!isRequestFailure(failure)) {
+                            box.textContent = 'The count was asked for, but this page couldn\'t show its progress. ' + scriptFailureText(failure);
+                            return;
+                        }
+
+                        return failureText(failure).then(function (why) {
+                            box.textContent = 'The count couldn\'t be started. ' + why;
+                        });
                     });
                 });
 
                 form.addEventListener('submit', function (e) {
                     e.preventDefault();
+                    if (!settingsLoaded) {
+                        // The form holds no settings yet (they are being read, or could not be): nothing to save.
+                        return false;
+                    }
+
+                    showSettingsProblem(null);
                     Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        return ApiClient.updatePluginConfiguration(pluginId, read(config)).then(function (result) {
+                    var saved = false;
+                    asked(ApiClient.getPluginConfiguration(pluginId)).then(function (config) {
+                        return asked(ApiClient.updatePluginConfiguration(pluginId, read(config))).then(function (result) {
+                            saved = true;
                             Dashboard.processPluginConfigurationUpdateResult(result);
                             loadStatus();
                         });
-                    }).catch(function () {
+                    }).then(null, function (failure) {
                         Dashboard.hideLoadingMsg();
+                        if (!isRequestFailure(failure)) {
+                            showSettingsProblem((saved ? 'The settings were saved, but this page couldn\'t finish. ' : 'Nothing was saved. ') + scriptFailureText(failure));
+                            return;
+                        }
+
+                        return failureText(failure).then(function (why) {
+                            showSettingsProblem('Nothing was saved. ' + why);
+                        });
                     });
                     return false;
                 });

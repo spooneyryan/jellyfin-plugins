@@ -11,4 +11,7 @@ namespace Jellyfin.Plugin.UserRatings.Configuration;
 /// <param name="Min">A number's least value.</param>
 /// <param name="Max">A number's greatest value.</param>
 /// <param name="Names">A name setting's values, as a save writes them.</param>
-internal sealed record SettingField(string Name, string Label, bool RestartNeeded = false, int Min = 0, int Max = 0, IReadOnlyList<string>? Names = null);
+/// <param name="Reserved">Whether the setting is reserved for a feature that isn't built: the API keeps reading, checking
+/// and saving it, so settings files and callers that carry it keep working, but nothing uses its value and the Settings tab
+/// doesn't show it.</param>
+internal sealed record SettingField(string Name, string Label, bool RestartNeeded = false, int Min = 0, int Max = 0, IReadOnlyList<string>? Names = null, bool Reserved = false);

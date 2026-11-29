@@ -30,7 +30,7 @@ using static Jellyfin.Plugin.SmartSearch.Tests.SavedQueries.SavedQueryTestData;
 namespace Jellyfin.Plugin.SmartSearch.Tests.SavedQueries;
 
 /// <summary>
-/// The reference guard's edges: an auto-collection whose creator doesn't own the saved query it follows (after a forced
+/// The reference guard's edges: a dynamic collection whose creator doesn't own the saved query it follows (after a forced
 /// owner change, a remap refused part-way, or an import) is no reference to it, gets no copy of it, and a copy's query is
 /// shown only to its creator and administrators; while the definitions couldn't be loaded the guard refuses whatever
 /// could break a reference; a reassignment keeps to the saved-query quota; a save that would be refused detaches nothing;
@@ -113,7 +113,7 @@ public sealed class AutoCollectionReferenceEdgeCaseTests
         var definition = (await auto.CreateAsync(manager, false, AutoCollectionHost.Def("Kept films collection", savedQueryId: query.Id))).Id;
         var export = await ExportAsync(host);
 
-        // Here the query went to the twin and the auto-collection was deleted; the import brings the auto-collection back,
+        // Here the query went to the twin and the dynamic collection was deleted; the import brings the dynamic collection back,
         // following a query that is no longer its creator's (the twin's newer query stays).
         Assert.Equal(HttpStatusCode.NoContent, (await host.SendAsync("POST", "/SmartSearch/Admin/Queries/" + query.Id + "/Owner?force=true", host.Admin, "{\"UserId\":\"" + host.Twin.Id + "\"}")).Status);
         await auto.Service.DeleteAsync(manager, false, definition, false, Ct);
@@ -170,7 +170,7 @@ public sealed class AutoCollectionReferenceEdgeCaseTests
     {
         await using var host = await new SearchApiHost().StartAsync();
         var followed = await host.SavedQueries.CreateAsync(host.Kid, false, Request("Followed"), Ct);
-        var snapshot = Path.GetFileName(await host.Store.Documents.SnapshotAsync(host.Store.SnapshotDirectory, 7, Ct))!;
+        var snapshot = Path.GetFileName(await host.Store.Documents.SnapshotAsync(7, Ct))!;
         var export = await ExportAsync(host);
         var later = await host.SavedQueries.CreateAsync(host.Kid, false, Request("Later"), Ct);
         var foreign = Record(Guid.NewGuid(), "From elsewhere", Q());
@@ -370,7 +370,6 @@ public sealed class AutoCollectionReferenceEdgeCaseTests
                 await File.WriteAllTextAsync(file, json, Ct);
                 store = new AutoCollectionStore(
                     new JsonDocumentStore<AutoCollectionsDocument>(file, 2, () => new AutoCollectionsDocument { Version = 2 }, [new FailingUpgrade()], NullLogger.Instance, JsonStoreFormat.Options, null, snapshots),
-                    snapshots,
                     NullLogger.Instance);
                 expected = StoreStatus.ReadOnlyMigrationFailed;
                 break;

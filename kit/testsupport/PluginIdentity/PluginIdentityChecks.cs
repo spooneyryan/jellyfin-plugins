@@ -44,7 +44,7 @@ internal static partial class PluginIdentityChecks
     {
         [Guid.Empty] = "the empty GUID",
         [new("eb5d7894-8eef-4b36-aa6f-5d124e828ce1")] = "the jellyfin-plugin-template GUID",
-        [new("a1b2c3d4-e5f6-4a5b-8c9d-0e1f2a3b4c5d")] = "the placeholder GUID K3ntas's Ratings plugin shipped",
+        [new("a1b2c3d4-e5f6-4a5b-8c9d-0e1f2a3b4c5d")] = "a placeholder GUID a third-party ratings plugin shipped with",
     };
 
     /// <summary>Gets GUID prefixes that only a hand-typed placeholder would have.</summary>
@@ -232,8 +232,8 @@ internal static partial class PluginIdentityChecks
 
     /// <summary>
     /// Checks that the plugin class derives from <c>BasePlugin&lt;TConfiguration&gt;</c>. The non-generic
-    /// <see cref="BasePlugin"/> leaves <c>Version</c> null, and Jellyfin 10.11.5's <c>CreatePluginInstance</c> then marks the
-    /// plugin Malfunctioned (<c>Emby.Server.Implementations/Plugins/PluginManager.cs:581</c>; seen in a sandbox).
+    /// <see cref="BasePlugin"/> leaves <c>Version</c> null, and Jellyfin's <c>CreatePluginInstance</c> (10.11.5 and 12.4) then marks the
+    /// plugin Malfunctioned (<c>instance.Version.ToString()</c> throws, <c>v10.11.5:Emby.Server.Implementations/Plugins/PluginManager.cs:581</c>; seen in a sandbox on 10.11.5).
     /// </summary>
     /// <param name="pluginType">The plugin class.</param>
     /// <returns>The problems.</returns>

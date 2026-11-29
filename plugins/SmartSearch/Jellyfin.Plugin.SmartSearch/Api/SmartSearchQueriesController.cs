@@ -116,19 +116,19 @@ public class SmartSearchQueriesController : ControllerBase
 
     /// <summary>
     /// Changes a saved query: its owner, or an administrator. <c>IfUpdatedAt</c> is the <c>UpdatedUtc</c> last read; a
-    /// query changed since is refused. When auto-collections use the query, they check the change first.
+    /// query changed since is refused. When dynamic collections use the query, they check the change first.
     /// </summary>
     /// <param name="id">The query's id.</param>
     /// <param name="request">The name, description, sharing, query and <c>IfUpdatedAt</c>, read strictly.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
-    /// <response code="200">The changed query, with the auto-collections it affects.</response>
+    /// <response code="200">The changed query, with the dynamic collections it affects.</response>
     /// <response code="400">The body or the query isn't valid.</response>
     /// <response code="403">As for a new query; also someone else's shared query (<c>NotOwner</c>), an administrator-only
-    /// field in someone else's query, or a query auto-collections use, changed by someone who doesn't manage collections
+    /// field in someone else's query, or a query dynamic collections use, changed by someone who doesn't manage collections
     /// (<c>ManagerRequired</c>).</response>
     /// <response code="404">No query of this id that the caller may open.</response>
     /// <response code="409">Changed since it was read (<c>IfUpdatedAt</c>), a name taken (<c>DuplicateName</c>), written by
-    /// a newer version (<c>NeedsNewerVersion</c>), or refused by the auto-collections that use it
+    /// a newer version (<c>NeedsNewerVersion</c>), or refused by the dynamic collections that use it
     /// (<c>BreaksAutoCollections</c>, <c>AutoCollectionsNeedAttention</c>, with <c>autoCollections</c>).</response>
     /// <response code="413">The request is over 72 KB, or its query over 64 KB.</response>
     /// <response code="503">The saved queries can't be written now.</response>
@@ -181,17 +181,17 @@ public class SmartSearchQueriesController : ControllerBase
     }
 
     /// <summary>
-    /// Deletes a saved query: its owner, or an administrator. When auto-collections use it, the delete is refused unless
+    /// Deletes a saved query: its owner, or an administrator. When dynamic collections use it, the delete is refused unless
     /// <c>detachAutoCollections</c> is true: they then keep a copy of the query, saved before the query is deleted.
     /// </summary>
     /// <param name="id">The query's id.</param>
-    /// <param name="detachAutoCollections">Whether auto-collections that use it keep a copy instead.</param>
+    /// <param name="detachAutoCollections">Whether dynamic collections that use it keep a copy instead.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <response code="204">Deleted.</response>
     /// <response code="400">A parameter isn't valid.</response>
     /// <response code="403">An API key, a user who no longer exists, the search page turned off, or someone else's shared query (<c>NotOwner</c>).</response>
     /// <response code="404">No query of this id that the caller may open.</response>
-    /// <response code="409">Auto-collections use it (<c>Referenced</c>, with <c>autoCollections</c>).</response>
+    /// <response code="409">Dynamic collections use it (<c>Referenced</c>, with <c>autoCollections</c>).</response>
     /// <response code="503">The saved queries can't be written now.</response>
     /// <returns>Nothing.</returns>
     [HttpDelete("{id}")]

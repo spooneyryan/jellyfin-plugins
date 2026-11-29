@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
 Backs up the stopped real Jellyfin server and installs one plugin's release into it, built from the release tag.
-User-run only.
+Run by hand.
 
 .DESCRIPTION
 For the person who runs the server, after the sandbox checks. It never starts, stops or calls a

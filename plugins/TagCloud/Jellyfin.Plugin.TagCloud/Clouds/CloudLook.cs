@@ -14,6 +14,9 @@ namespace Jellyfin.Plugin.TagCloud.Clouds;
 /// </summary>
 internal sealed record CloudLook
 {
+    // The decimals a number of a look keeps.
+    private const int Decimals = 3;
+
     /// <summary>The arrangements: Cloud (packed) and Rows.</summary>
     public static readonly string[] Arrangements = ["Packed", "Flow"];
 
@@ -41,6 +44,18 @@ internal sealed record CloudLook
     /// <summary>The backdrops.</summary>
     public static readonly string[] Backgrounds = ["Theme", "Black", "Midnight", "White", "Paper", "Slate"];
 
+    /// <summary>The range of <see cref="SizeMixing"/>.</summary>
+    public static readonly (double Min, double Max) SizeMixingRange = (0, 1);
+
+    /// <summary>The range of <see cref="WordSpacing"/> and <see cref="LineSpacing"/>, in em.</summary>
+    public static readonly (double Min, double Max) SpacingRange = (0, 2);
+
+    /// <summary>The range of <see cref="MinFontSize"/>, in rem.</summary>
+    public static readonly (double Min, double Max) MinFontSizeRange = (0.4, 2);
+
+    /// <summary>The range of <see cref="MaxFontSize"/>, in rem; never below <see cref="MinFontSize"/>.</summary>
+    public static readonly (double Min, double Max) MaxFontSizeRange = (1.5, 8);
+
     /// <summary>Gets how many words to show.</summary>
     public int MaxWords { get; init; } = 100;
 
@@ -56,7 +71,7 @@ internal sealed record CloudLook
     /// <summary>Gets the arrangement's seed.</summary>
     public int Seed { get; init; }
 
-    /// <summary>Gets how freely sizes mix (0–1).</summary>
+    /// <summary>Gets how freely sizes mix (0 to 1).</summary>
     public double SizeMixing { get; init; }
 
     /// <summary>Gets the space between words, in em.</summary>
@@ -89,7 +104,8 @@ internal sealed record CloudLook
     /// <summary>Gets the backdrop.</summary>
     public string Background { get; init; } = "Theme";
 
-    /// <summary>Gets fields a newer version wrote, kept as they are.</summary>
+    /// <summary>Gets fields a newer version wrote, kept as they are: <see cref="Normalize"/> makes a look without them, and
+    /// a save of a cloud carries them over from the stored one.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; init; }
 
@@ -107,7 +123,7 @@ internal sealed record CloudLook
         }
 
         var words = Math.Clamp(look.MaxWords, PluginConfiguration.WordStep, PluginConfiguration.HighestWordsLimit);
-        var smallest = Range(look.MinFontSize, 0.4, 2, defaults.MinFontSize);
+        var smallest = Range(look.MinFontSize, MinFontSizeRange, defaults.MinFontSize);
         return new CloudLook
         {
             MaxWords = words - (words % PluginConfiguration.WordStep),
@@ -115,13 +131,13 @@ internal sealed record CloudLook
             Order = Known(look.Order, Orders),
             Shape = Known(look.Shape, Shapes),
             Seed = look.Seed,
-            SizeMixing = Range(look.SizeMixing, 0, 1, defaults.SizeMixing),
-            WordSpacing = Range(look.WordSpacing, 0, 2, defaults.WordSpacing),
-            LineSpacing = Range(look.LineSpacing, 0, 2, defaults.LineSpacing),
+            SizeMixing = Range(look.SizeMixing, SizeMixingRange, defaults.SizeMixing),
+            WordSpacing = Range(look.WordSpacing, SpacingRange, defaults.WordSpacing),
+            LineSpacing = Range(look.LineSpacing, SpacingRange, defaults.LineSpacing),
             TextCase = Known(look.TextCase, TextCases),
             Font = Known(look.Font, Fonts),
             MinFontSize = smallest,
-            MaxFontSize = Math.Max(smallest, Range(look.MaxFontSize, 1.5, 8, defaults.MaxFontSize)),
+            MaxFontSize = Math.Max(smallest, Range(look.MaxFontSize, MaxFontSizeRange, defaults.MaxFontSize)),
             Scale = Known(look.Scale, Scales),
             Palette = Known(look.Palette, Palettes),
             ColorBy = Known(look.ColorBy, ColorBys),
@@ -157,6 +173,6 @@ internal sealed record CloudLook
     private static string Known(string? value, string[] names)
         => names.FirstOrDefault(name => string.Equals(name, value?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? names[0];
 
-    private static double Range(double value, double min, double max, double fallback)
-        => double.IsFinite(value) ? Math.Round(Math.Clamp(value, min, max), 3) : fallback;
+    private static double Range(double value, (double Min, double Max) range, double fallback)
+        => double.IsFinite(value) ? Math.Round(Math.Clamp(value, range.Min, range.Max), Decimals) : fallback;
 }

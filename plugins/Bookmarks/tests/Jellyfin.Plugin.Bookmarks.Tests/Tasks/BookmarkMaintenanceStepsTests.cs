@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -12,6 +13,7 @@ using Jellyfin.Plugin.Bookmarks.Tests.TestSupport;
 using Jellyfin.Plugin.Kit.Hosting;
 using Jellyfin.Plugin.Kit.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -20,7 +22,7 @@ namespace Jellyfin.Plugin.Bookmarks.Tests.Tasks;
 /// <summary>
 /// Bookmarks' own steps of "Bookmarks: Maintenance": the daily snapshot of <c>bookmarks.json</c>
 /// (<c>SnapshotsToKeep</c>, 7 by default, 0 for none, none while read-only), the retry of the clip files waiting to be
-/// deleted (none while read-only) and, since 1.2.0, the missing-clip sweep, the last step (its own tests are
+/// deleted (none while read-only) and, the missing-clip sweep, the last step (its own tests are
 /// <c>Clips/MissingClipSweepTests</c>).
 /// </summary>
 public sealed class BookmarkMaintenanceStepsTests : IDisposable
@@ -45,17 +47,24 @@ public sealed class BookmarkMaintenanceStepsTests : IDisposable
 
         for (var i = 0; i < 3; i++)
         {
-            var result = (await BookmarkMaintenanceSteps.SnapshotAsync(services, Ct))!;
+            var result = (await SnapshotAsync(services))!;
             Assert.StartsWith("bookmarks-", (string)result["Snapshot"]!, StringComparison.Ordinal);
         }
 
         Assert.Equal(2, Directory.GetFiles(SnapshotFolder, "bookmarks-*.json").Length);
 
         _configuration.SnapshotsToKeep = 0;
-        var none = (await BookmarkMaintenanceSteps.SnapshotAsync(services, Ct))!;
+        var none = (await SnapshotAsync(services))!;
         Assert.Null(none["Snapshot"]);
         Assert.Equal("SnapshotsToKeep is 0", none["Skipped"]);
         Assert.Equal(7, new PluginConfiguration().SnapshotsToKeep);
+
+        // A value past the settings page's range (0 to 365) is stored as a year of snapshots, which the step keeps.
+        _configuration.SnapshotsToKeep = 5000;
+        Assert.Equal(365, _configuration.SnapshotsToKeep);
+        var held = (await SnapshotAsync(services))!;
+        Assert.Equal(365, held["Keep"]);
+        Assert.False(held.ContainsKey("Configured"));
     }
 
     [Fact]
@@ -67,7 +76,7 @@ public sealed class BookmarkMaintenanceStepsTests : IDisposable
         using var store = BookmarkStore.Create(Path.Combine(Root, "bookmarks.json"), NullLogger.Instance);
         await using var services = Services(store);
 
-        var snapshot = (await BookmarkMaintenanceSteps.SnapshotAsync(services, Ct))!;
+        var snapshot = (await SnapshotAsync(services))!;
         var retry = (await BookmarkMaintenanceSteps.RetryClipFilesAsync(services, Ct))!;
 
         Assert.Equal("ReadOnly", snapshot["Skipped"]);
@@ -203,8 +212,18 @@ public sealed class BookmarkMaintenanceStepsTests : IDisposable
         store.Dispose();
     }
 
+    // The snapshot step as AddBookmarkMaintenanceSteps registers it (the kit's), run against the test's services.
+    private static Task<IDictionary<string, object?>?> SnapshotAsync(IServiceProvider services)
+        => new ServiceCollection().AddBookmarkMaintenanceSteps()
+            .Select(d => d.ImplementationInstance).OfType<KitComponent<IKitMaintenanceStep>>()
+            .Single(s => s.Name == BookmarkMaintenanceSteps.SnapshotsStep)
+            .Create(services)
+            .RunAsync(Ct);
+
     private ServiceProvider Services(IBookmarkStore store)
         => new ServiceCollection()
+            .AddSingleton(BookmarksKit.Options)
+            .AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance)
             .AddSingleton(store)
             .AddSingleton(BookmarkPaths.ForRoot(Root))
             .AddSingleton(TestData.ConfigurationProvider(_configuration))

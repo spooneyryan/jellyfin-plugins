@@ -187,6 +187,31 @@ internal sealed class ArchivedLinePurges
     }
 
     /// <summary>
+    /// Runs <see cref="RunAsync"/> right after a commit that recorded purges (<see cref="Record"/>). The write is done
+    /// either way: a rewrite that fails only stays pending for the daily maintenance, with one Warning, and nothing a caller
+    /// cancels stops it.
+    /// </summary>
+    /// <param name="recorded">How many purges the unit of work recorded; 0 does nothing.</param>
+    /// <param name="what">What removed the reviews, for the log ("the moderator's removal of rating ...").</param>
+    /// <returns>A task.</returns>
+    public async Task RunAfterCommitAsync(int recorded, string what)
+    {
+        if (recorded <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await RunAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "The archive lines after {What} stay pending; the daily maintenance takes them out", what);
+        }
+    }
+
+    /// <summary>
     /// The archive as read before a unit of work.
     /// </summary>
     /// <param name="Contents">The contents; null for no archive (no lifecycle).</param>

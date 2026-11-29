@@ -16,7 +16,8 @@ Each plugin's own page explains what it does and how to use it.
 
 ## What you need
 
-- Jellyfin 12.4 or later.
+- Jellyfin 12.4 or later. Jellyfin 10.11 servers are offered an older 1.x version of each plugin, which works but no
+  longer gets updates.
 - Everything shows up in Jellyfin's web app. You don't need any other plugin to make it appear.
 - So far the plugins have been tested on Windows servers.
 
@@ -35,8 +36,8 @@ Three plugins were renamed on 22 November 2026: Bookmarks became Bookmarks And C
 And Dynamic Collections, and User Ratings became User Ratings And Reviews. Updating one of them from its old name leaves
 Jellyfin with two copies of the plugin, one under each name.
 
-The current versions (Bookmarks And Clips 2.5.2, Smart Search And Dynamic Collections 2.1.2 and User Ratings And
-Reviews 2.0.2) sort this out on their own. After you install the update and restart, one of two things happens:
+From Bookmarks And Clips 2.5.2, Smart Search And Dynamic Collections 2.1.2 and User Ratings And Reviews 2.0.2 on, the
+plugins sort this out on their own. After you install the update and restart, one of two things happens:
 
 - Jellyfin has already set the older copy aside, and the new copy simply runs.
 - Or the older copy is still running for this one start. The server's log then has a warning about it, the new copy
@@ -62,12 +63,24 @@ are kept.
 ## Questions and problems
 
 Ask questions or report problems on the [Issues page](https://github.com/spooneyryan/jellyfin-plugins/issues). It
-helps to include the plugin's name and version, your Jellyfin version, and what the plugin's **Diagnostics** tab shows.
+helps to include the plugin's name and version, your Jellyfin version, and what the **Diagnostics** part of the plugin's settings page shows. If you think you have found a security problem,
+please report it privately instead: [SECURITY.md](.github/SECURITY.md) says how.
+
+## What's new
+
+Each release's notes are on the [Releases page](https://github.com/spooneyryan/jellyfin-plugins/releases), and
+Jellyfin shows them in the catalog when an update is offered.
 
 ## Privacy
 
 None of the plugins sends anything to an outside service. Everything they keep stays in Jellyfin's data folder on your
 own server.
+
+## For developers
+
+The plugins are open source, and you're welcome to read, build and change them.
+[DEVELOPMENT.md](DEVELOPMENT.md) explains how the repository is laid out and how to build and test it, and
+[CONTRIBUTING.md](.github/CONTRIBUTING.md) how to suggest a change.
 
 ## License
 

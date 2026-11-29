@@ -36,7 +36,8 @@ internal static class RatingValues
         /// <summary>Imported from Jellyfin Enhanced's <c>reviews.json</c>.</summary>
         public const string JellyfinEnhanced = "JellyfinEnhanced";
 
-        /// <summary>Imported from Jellyfin's native <c>UserData.Rating</c> (1.1).</summary>
+        /// <summary>Reserved for ratings copied from Jellyfin's own <c>UserData.Rating</c>: known so a row that carries it
+        /// reads and imports, but no code writes it.</summary>
         public const string NativeRating = "NativeRating";
 
         /// <summary>Imported from an export envelope.</summary>
@@ -86,7 +87,8 @@ internal static class RatingValues
         /// <summary>A Jellyfin Enhanced import was applied.</summary>
         public const string ImportJe = "ImportJe";
 
-        /// <summary>A native-ratings import was applied.</summary>
+        /// <summary>Reserved for an import of Jellyfin's own ratings: known so a row that carries it reads and imports, but no
+        /// code writes it (<see cref="Reserved"/>).</summary>
         public const string ImportNative = "ImportNative";
 
         /// <summary>An export envelope was imported.</summary>
@@ -104,7 +106,8 @@ internal static class RatingValues
         /// <summary>An admin's Remap by name gave an unknown id's ratings to a user: ids and counts only.</summary>
         public const string UserRemapped = "UserRemapped";
 
-        /// <summary>The mirror into <c>UserData.Rating</c> was backfilled (1.1).</summary>
+        /// <summary>Reserved for a copy of the ratings into Jellyfin's own <c>UserData.Rating</c>: known so a row that carries
+        /// it reads and imports, but no code writes it (<see cref="Reserved"/>).</summary>
         public const string MirrorBackfill = "MirrorBackfill";
 
         /// <summary>An admin restored a snapshot.</summary>
@@ -119,11 +122,14 @@ internal static class RatingValues
         /// <summary>Gets every known value.</summary>
         public static IReadOnlySet<string> All { get; } = ImmutableHashSet.Create(
             StringComparer.Ordinal, RemoveEntry, RemoveText, Relink, Archive, Purge, ImportJe, ImportNative, ImportEnvelope, UserDeleted, UserAnonymized, UserOrphaned, UserRemapped, MirrorBackfill, RestoreSnapshot, Detach, StartEmpty);
+
+        /// <summary>Gets the reserved values: known, but never written, so the moderation log's filter doesn't offer them.</summary>
+        public static IReadOnlySet<string> Reserved { get; } = ImmutableHashSet.Create(StringComparer.Ordinal, ImportNative, MirrorBackfill);
     }
 
     /// <summary>
-    /// Where a deletion was made (<c>Tombstones.Origin</c>, <c>FormerUsers.Origin</c>; schema 4, since
-    /// 0.3.20): on this server (<see cref="Local"/>: a member's delete, a moderator's removal, the deleted-user policy,
+    /// Where a deletion was made (<c>Tombstones.Origin</c>, <c>FormerUsers.Origin</c>; schema
+    /// 4): on this server (<see cref="Local"/>: a member's delete, a moderator's removal, the deleted-user policy,
     /// a Purge), or by an envelope import (<c>Import:&lt;job id&gt;</c>). A restore re-applies only this server's own
     /// deletions made after the snapshot; an import's tombstones and former members are part of that import, so restoring its
     /// snapshot, or an earlier one, undoes them with the rest of it. Rows from before schema 4 read <see cref="Local"/>.

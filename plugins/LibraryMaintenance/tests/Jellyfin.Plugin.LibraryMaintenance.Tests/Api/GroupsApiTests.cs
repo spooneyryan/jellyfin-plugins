@@ -748,7 +748,7 @@ public sealed class GroupsApiTests
     [Fact]
     public async Task TheIndexsLeftOutCounts_ForAnAdminWithAParentalLimit_CountOnlyTheMoviesSheCanSee()
     {
-        // The 1.0 verifier: an administrator who opens every library (no scope) but has a parental limit got the server's
+        // An administrator who opens every library (no scope) but has a parental limit got the server's
         // Skipped and Excluded on Diagnostics ("Skipped: no name", "Left out by the excluded folders"), the movies she
         // can't see included. Here she sees every indexed movie, and one of each left-out pair is hidden from her.
         var library = new DuplicatesLibrary();

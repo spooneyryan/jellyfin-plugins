@@ -16,7 +16,7 @@ namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 /// <summary>
 /// The rules a definition must pass, the same on save, on import, before <b>every</b> run, and for every edit of a
 /// referenced saved query: a query can change after the definition was saved, a user can be deleted, and a normal
-/// collection a rule names can become an auto-collection.
+/// collection a rule names can become a dynamic collection.
 /// </summary>
 /// <remarks>
 /// <para>In order, each stopping the run with its status (no collection is written):</para>
@@ -29,8 +29,10 @@ namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 /// <item>The query must be valid and runnable <b>for the creator</b> (an administrator-only field only for an
 /// administrator creator; the server's allowed kinds; every field available).</item>
 /// <item>Its kinds must be videos (Movie, Series, Episode, MusicVideo, Video): a collection never holds collections.</item>
-/// <item>No <c>InCollection</c> rule may name an auto-collection (cycles). <c>IsEmpty</c>/<c>IsNotEmpty</c> name none and
-/// are allowed: the engine ignores auto-collections for them.</item>
+/// <item>No <c>InCollection</c> rule may name a dynamic collection (cycles). Not reachable yet: the field registry has no
+/// <c>InCollection</c> field, so the validator refuses such a rule first. It is for the version that adds the field; only
+/// the tests reach it, through a catalog of their own. <c>IsEmpty</c>/<c>IsNotEmpty</c> name no collection and would be
+/// allowed.</item>
 /// <item><c>Limit</c> at most <c>MaxMembersPerCollection</c>.</item>
 /// <item>Per-user rules need an evaluation user who exists (<c>EvaluationUserMissing</c>); without per-user rules a run
 /// clears a leftover evaluation user, a save refuses one.</item>
@@ -40,7 +42,7 @@ namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 /// </remarks>
 internal sealed class AutoCollectionChecks
 {
-    /// <summary>The field whose rules name collections.</summary>
+    /// <summary>The field whose rules name collections (not in the registry yet; see the cycle check).</summary>
     public const string InCollectionField = "InCollection";
 
     /// <summary>The kinds a collection may hold.</summary>
@@ -151,19 +153,19 @@ internal sealed class AutoCollectionChecks
         // 1. Fail closed.
         if (context.StoreReadOnly)
         {
-            return Stop(SmartSearchAutoCollectionStatus.NeedsNewerVersion, AutoCollectionReasons.StoreReadOnly, "The auto-collections file can't be written by this version of Smart Search.");
+            return Stop(SmartSearchAutoCollectionStatus.NeedsNewerVersion, AutoCollectionReasons.StoreReadOnly, "The dynamic collections file can't be written by this version of Smart Search.");
         }
 
         if (definition.FromNewerVersion() is { } newer)
         {
-            return Stop(SmartSearchAutoCollectionStatus.NeedsNewerVersion, AutoCollectionReasons.NewerDefinition, "A newer version of Smart Search wrote this auto-collection (" + newer + ").");
+            return Stop(SmartSearchAutoCollectionStatus.NeedsNewerVersion, AutoCollectionReasons.NewerDefinition, "A newer version of Smart Search wrote this dynamic collection (" + newer + ").");
         }
 
         // 2. The creator.
         var creator = context.FindUser(definition.CreatedByUserId);
         if (creator is null)
         {
-            return Stop(SmartSearchAutoCollectionStatus.CreatorMissing, AutoCollectionReasons.CreatorDeleted, "The user who made this auto-collection was deleted; an administrator can give it to another user.");
+            return Stop(SmartSearchAutoCollectionStatus.CreatorMissing, AutoCollectionReasons.CreatorDeleted, "The user who made this dynamic collection was deleted; an administrator can give it to another user.");
         }
 
         var creatorIsAdmin = actor is not null && actor.Id.Equals(creator.Id) ? actorIsAdmin : CurrentUser.IsAdmin(creator);
@@ -218,7 +220,7 @@ internal sealed class AutoCollectionChecks
         // 6. Cycles.
         if (CollectionsNamed(query).Any(context.AutoCollectionIds.Contains))
         {
-            return Stop(SmartSearchAutoCollectionStatus.QueryInvalid, AutoCollectionReasons.CycleWithAutoCollection, "An In collection rule names an auto-collection; auto-collections can't depend on each other.", creator);
+            return Stop(SmartSearchAutoCollectionStatus.QueryInvalid, AutoCollectionReasons.CycleWithAutoCollection, "An In collection rule names a dynamic collection; dynamic collections can't depend on each other.", creator);
         }
 
         // 7. The limit.
@@ -267,7 +269,7 @@ internal sealed class AutoCollectionChecks
         var source = definition.Source;
         if (source is null)
         {
-            return SourceResolution.Fail(SmartSearchAutoCollectionStatus.QueryInvalid, AutoCollectionReasons.SourceMissing, "The auto-collection has no source query.");
+            return SourceResolution.Fail(SmartSearchAutoCollectionStatus.QueryInvalid, AutoCollectionReasons.SourceMissing, "The dynamic collection has no source query.");
         }
 
         JsonElement json;
@@ -292,7 +294,7 @@ internal sealed class AutoCollectionChecks
         }
         else
         {
-            return SourceResolution.Fail(SmartSearchAutoCollectionStatus.QueryInvalid, AutoCollectionReasons.SourceMissing, "The auto-collection's copy of its query is missing.");
+            return SourceResolution.Fail(SmartSearchAutoCollectionStatus.QueryInvalid, AutoCollectionReasons.SourceMissing, "The dynamic collection's copy of its query is missing.");
         }
 
         if (json.ValueKind != JsonValueKind.Object)

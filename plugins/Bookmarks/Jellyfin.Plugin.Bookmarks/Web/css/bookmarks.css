@@ -1,6 +1,14 @@
 /* Bookmarks' own styles, appended to the kit's KIT_CSS. Layout only: colours inherit or are neutral, the
    accent and the status colours are the kit's variables (kit/web/kit.css). */
 .btnBookmarkRange.jfbm-active{color:var(--jfbm-accent)}
+/* The TV layout's player row with the six buttons (40-player.js marks it jfbm-osd-row): the "Ends at" text and the
+   volume slider count as little as they can (no text, a short slider) when the row breaks into lines, then grow back
+   to their own width as room allows, the text first (an ellipsis only when even that is short); every button keeps its
+   size, and the row still wraps when the buttons alone don't fit. */
+html.layout-tv .videoOsdBottom .jfbm-osd-row .osdTimeText{flex:100 1 0px;min-width:0;max-width:-webkit-max-content;max-width:max-content;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+html.layout-tv .videoOsdBottom .jfbm-osd-row .volumeButtons{flex:1 1 0px;min-width:6.5em;max-width:-webkit-max-content;max-width:max-content}
+html.layout-tv .videoOsdBottom .jfbm-osd-row .osdVolumeSliderContainer{flex-shrink:1;min-width:3em}
+html.layout-tv .videoOsdBottom .jfbm-osd-row .volumeButtons .buttonMute{flex-shrink:0}
 .jfbm-list{display:flex;flex-direction:column;gap:.3em}
 .jfbm-list-toolbar{margin-bottom:.8em}
 .jfbm-row{display:flex;align-items:center;gap:.6em;padding:.35em .5em;border-radius:.3em;background:rgba(128,128,128,.12)}
@@ -158,7 +166,7 @@ html.layout-tv .jfbm-clip-rename-file-box{font-size:inherit;width:1.4em;height:1
 @media (pointer:coarse){.jfbm-clips-toolbar .jfbm-searchbox,.jfbm-clips-toolbar .jfbm-clips-filter,.jfbm-clips-toolbar .jfbm-checkbox,.jfbm-list-toolbar-links a,.jfbm-clips-header .jfbm-link{min-height:40px}.jfbm-clips-header .jfbm-link,.jfbm-list-toolbar-links a{display:inline-flex;align-items:center}}
 @media (max-width:40em){.jfbm-row{flex-wrap:wrap}.jfbm-row-actions{margin-left:auto}.jfbm-time-button{min-width:0}.jfbm-group-rows{padding-left:0}.jfbm-page-toolbar .jfbm-searchbox{flex-basis:100%}.jfbm-page-header{justify-content:flex-start}.jfbm-page-content .jfbm-row-actions>.jfbm-icon-button:not(.jfbm-row-more),.jfbm-clips-content .jfbm-row-actions>.jfbm-icon-button:not(.jfbm-row-more){display:none}.jfbm-page-content .jfbm-row-more,.jfbm-clips-content .jfbm-row-more{display:inline-flex}.jfbm-bulk-bar{border-radius:.4em .4em 0 0}}
 @media (pointer:coarse){.jfbm-rename .jfbm-icon-button,.jfbm-page-segment,.jfbm-bulk-bar .jfbm-button,.jfbm-page-options,.jfbm-page-count .jfbm-link{min-height:40px}}
-/* The player's Adjust bar (since 1.4.0): over the video near the top, clear of jellyfin-web's header and controls,
+/* The player's Adjust bar: over the video near the top, clear of jellyfin-web's header and controls,
    under our dialogs; always dark, as the player is. Its buttons at least 40 px on a touch screen; on a phone the times
    wrap and the actions fill the width. */
 .jfbm-adjust{position:fixed;left:50%;top:calc(4.5em + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:99990;box-sizing:border-box;width:max-content;max-width:calc(100vw - 1.5em);background:#141414;color:rgba(255,255,255,.92);border-radius:.5em;box-shadow:0 6px 24px rgba(0,0,0,.6);padding:.7em .9em .5em;font-size:1rem}
@@ -177,7 +185,7 @@ html.layout-tv .jfbm-adjust .jfbm-adjust-button:focus{outline:2px solid var(--jf
 .jfbm-adjust .jfbm-adjust-error{margin:.3em 0 0;min-height:0}
 @media (pointer:coarse){.jfbm-adjust .jfbm-adjust-button{min-height:40px;min-width:40px;justify-content:center}}
 @media (max-width:40em){.jfbm-adjust{width:calc(100vw - 1.5em);top:calc(3.8em + env(safe-area-inset-top,0px));padding:.6em .7em .45em}.jfbm-adjust-spacer{display:none}.jfbm-adjust-actions .jfbm-adjust-save{margin-left:auto}}
-/* Playlist exports (1.5.0 / 2.3.0): the export dialog and the My Clips page's exports. */
+/* Playlist exports: the export dialog and the My Clips page's exports. */
 .jfbm-export-dialog{max-width:34em}
 .jfbm-export-facts{display:grid;grid-template-columns:max-content 1fr;gap:.35em 1em;margin:0 0 .8em}
 .jfbm-export-fact{display:contents}

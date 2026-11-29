@@ -21,7 +21,7 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// <para><b>Lines</b> (UTF-8, one JSON object each, <c>V</c> 1, a <c>Seq</c> that grows by one per line):
 /// <c>{"V":1,"Op":"Archived","Seq":…,"Utc":…,"Id":…,"UserId":…,"Identity":{…},"AttachedUtc":…,"DetachedUtc":…,"Record":{…}}</c>,
 /// with <c>"Reason":…</c> for a record its owner archived for a reason of its own (<see cref="ArchivedRecord.Reason"/>;
-/// absent for a detached record, so those lines are as before);
+/// absent for a detached record);
 /// <c>{"V":1,"Op":"Reattached","Seq":…,"Utc":…,"Ids":[…]}</c> (put back into the live store);
 /// <c>{"V":1,"Op":"Superseded","Seq":…,"Utc":…,"Ids":[…]}</c> (the live store kept the record: its archived copy
 /// doesn't count, so a record later deleted by its user never comes back from here);
@@ -347,8 +347,8 @@ internal sealed class DetachedArchive
     }
 
     /// <summary>
-    /// Puts a pre-operation copy back as the archive, under the archive's lock (a restore's archive part, which used to
-    /// swap the file without it). The archive as it is now is first kept as a <c>restore</c> copy, unless there is
+    /// Puts a pre-operation copy back as the archive, under the archive's lock (a restore's archive part, so no append
+    /// lands in between). The archive as it is now is first kept as a <c>restore</c> copy, unless there is
     /// none; the copy is written beside the archive and moved over it, so the archive is the one or the other.
     /// </summary>
     /// <param name="copyPath">The copy to put back.</param>
@@ -694,7 +694,7 @@ internal sealed class DetachedArchive
         if (!_problemLogged)
         {
             _problemLogged = true;
-            _logger.LogWarning(ex, "{Problem}", problem);
+            _logger.LogWarning(ex, "The detached-records archive can't be used: {Problem}", problem);
         }
 
         return ArchiveContents.Empty with { Exists = true, Problem = problem };

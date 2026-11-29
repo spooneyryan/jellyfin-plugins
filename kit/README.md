@@ -4,6 +4,11 @@ The shared, source-only kit. `build/Kit.props` compiles `src/` into each plugin'
 carries its own copy and kit types stay `internal`. `build/TestSupport.props` compiles `testsupport/` into every test
 project. `tests/Kit.Tests` compiles both and tests them. `VERSION` is the kit's own version.
 
+Two builds come from the same source: `-p:JellyfinTarget=10.11` (the default; `net9.0`, Jellyfin 10.11 packages) and
+`-p:JellyfinTarget=12` (`net10.0`, Jellyfin 12 packages). `KitBuild.JellyfinTarget` and the ABI guard tell them
+apart at run time, and `#if JELLYFIN_12` marks the few places the code differs. Only the 12 builds are released; the
+10.11 build is still compiled and tested. Where a fact below depends on the line, it names the line.
+
 ## Using it in a plugin
 
 ```xml
@@ -11,26 +16,29 @@ project. `tests/Kit.Tests` compiles both and tests them. `VERSION` is the kit's 
 <Import Project="$(KitRoot)build\Kit.props" />
 ```
 
+Tag Cloud's registration, shortened (`plugins/TagCloud/Jellyfin.Plugin.TagCloud`: `TagCloudKit.cs`,
+`PluginServiceRegistrator.cs`, `Tasks/`, `Library/`, `Api/`). The plugin's own services are left out.
+
 ```csharp
-internal static class UserRatingsKit
+internal static class TagCloudKit
 {
     public static KitOptions Options { get; } = new()
     {
-        PluginName = "User Ratings",      // build.yaml name
-        RoutePrefix = "UserRatings",      // /UserRatings/..., controller class names start with it
-        Prefix = "jfur",                  // DOM, CSS and JS prefix
-        SchemaPrefix = "UserRatings",     // every schema-visible type starts with it
-        DataFolder = "userratings",       // <data>/userratings
-        PluginAssembly = typeof(UserRatingsKit).Assembly,
-        PluginId = Guid.Parse(Plugin.PluginId),                  // build.yaml's guid; export envelopes carry it
-        WebUiEnabled = s => Config(s).EnableWebUi,               // read on every index.html request
-        Pages = [new KitPage("toprated", "Top Rated", "star_half", "TopRatedPage") { IsEnabled = s => Config(s).EnableTopRatedPage }],
-        PageHostMode = s => Config(s).PageHostMode,              // FallbackOnly (default) | Auto | PluginPagesOnly
-        RegisterPluginPages = s => Config(s).RegisterPluginPages,
-        ShowFallbackNav = s => Config(s).ShowFallbackNav,
-        ReportWebAnchorProblems = s => Config(s).ReportWebAnchorProblems,
-        DeletedUserPolicy = s => DeletedUserPolicies.Parse(Config(s).DeletedUserPolicy, DeletedUserPolicy.Delete),
-        // Anonymous, server-wide <head> text carrying data-jfur-head; for pages, their fallback-route fragment.
+        PluginName = "Tag Cloud",         // build.yaml name
+        RoutePrefix = "TagCloud",         // /TagCloud/..., controller class names start with it
+        Prefix = "jftc",                  // DOM, CSS and JS prefix
+        SchemaPrefix = "TagCloud",        // every schema-visible type starts with it
+        DataFolder = "tagcloud",          // <data>/tagcloud
+        PluginAssembly = typeof(TagCloudKit).Assembly,
+        PluginId = Guid.Parse(Plugin.PluginId),                         // build.yaml's guid; export envelopes carry it
+        DeletedUserPolicy = _ => DeletedUserPolicy.KeepAsOrphan,
+        WebUiEnabled = s => Configuration(s).EnableWebUi,               // read on every index.html request
+        Pages = [new KitPage("cloud", "Tag Cloud", "cloud", "CloudPage") { IsEnabled = s => Configuration(s).EnableTagCloudPage }],
+        RegisterPluginPages = s => Configuration(s).RegisterPluginPages,
+        PageHostMode = s => Configuration(s).PageHostMode,              // FallbackOnly (default) | Auto | PluginPagesOnly
+        ShowFallbackNav = s => Configuration(s).ShowFallbackNav,
+        ReportWebAnchorProblems = s => Configuration(s).ReportWebAnchorProblems,
+        // Anonymous, server-wide <head> text carrying data-jftc-head: the page's fallback-route fragment.
         HeadFragment = context => FallbackRouteHeadFragment.Render(Options!, context.RequestServices)
     };
 }
@@ -39,60 +47,69 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
-        if (!KitAbiGuard.Register(serviceCollection, applicationHost, UserRatingsKit.Options)) return; // first statement
+        if (!KitAbiGuard.Register(serviceCollection, applicationHost, TagCloudKit.Options))   // first statement
+        {
+            return;
+        }
 
-        serviceCollection.AddKit(UserRatingsKit.Options);
+        serviceCollection.AddKit(TagCloudKit.Options);
         serviceCollection.AddIndexHtmlInjection();     // the script tag in index.html
         serviceCollection.AddEmbeddedScript();         // ClientScript: kit.js + Web/js
         serviceCollection.AddKitPages();               // with user pages
         serviceCollection.AddKitDiagnostics();         // ClientHealth and the admin Diagnostics
-        serviceCollection.AddKitDiagnosticsSource("Store", s => KitDiagnostics.DescribeStore(/* the JsonDocumentStore */));
-        // or, with KitUseSqlite: AddKitSqliteDatabase("userratings.db", RatingsSchema.Migrations, s => Config(s).SnapshotsToKeep);
-        serviceCollection.AddKitIdentity();            // item-linked records: MoveJournalReader, IdentityResolver
-        serviceCollection.AddKitUsers();               // user-owned records
-        serviceCollection.AddSingleton<RatingsUserDataOwner>().AddKitUserDataOwner<RatingsUserDataOwner>();
+        serviceCollection.AddKitDiagnosticsSource("Store", s => KitDiagnostics.DescribeStore(s.GetRequiredService<SavedCloudOwner>().Store));
+        serviceCollection.AddSingleton(s => new SavedCloudOwner(          // wraps a JsonDocumentStore
+            Path.Combine(s.GetRequiredService<KitPaths>().Root, SavedCloudOwner.FileName),
+            s.KitLogger(KitLogComponents.Storage),
+            s.KitClock()));
         serviceCollection.AddKitLibraryChanges();      // library consumers
-        serviceCollection.AddSingleton<RatingsLibraryConsumer>().AddKitLibraryConsumer<RatingsLibraryConsumer>();
-        serviceCollection.AddHostedService<RatingsWorker>();   // derives from KitBackgroundService
-        serviceCollection.AddKitVerifier();            // the verify sweep
-        serviceCollection.AddKitDetachedRecords();     // re-resolution, retention archive, reattach, purge
-        serviceCollection.AddSingleton<RatingsRecords>().AddKitRecordOwner<RatingsRecords>();
+        serviceCollection.AddSingleton(s => new TagCloudLibraryConsumer(/* ... */));
+        serviceCollection.AddKitLibraryConsumer<TagCloudLibraryConsumer>();
+        serviceCollection.AddKitUsers();               // user-owned records
+        serviceCollection.AddKitUserDataOwner<SavedCloudOwner>();
         serviceCollection.AddKitLibraryAccess();       // LibraryAccess and FreshUserData
         serviceCollection.AddKitMaintenance();         // the daily maintenance; kit steps come with the calls above
-        serviceCollection.AddKitMaintenanceStep("Snapshots", KitMaintenanceOrder.Snapshots, (s, ct) => /* ... */);
+        serviceCollection.AddKitJsonStoreSnapshots(
+            s => s.GetRequiredService<SavedCloudOwner>().Store,
+            s => s.GetRequiredService<IPluginConfigurationProvider>().GetConfiguration().SnapshotsToKeep);   // the daily snapshot
+        serviceCollection.AddKitMaintenanceStep("Index", KitMaintenanceOrder.Plugin, RebuildIndexAsync);   // the plugin's own step
     }
 }
 
 // Jellyfin creates these; public, sealed, the service provider only.
-public sealed class UserRatingsPostScanTask(IServiceProvider services) : KitPostScanTaskBase(services);
-public sealed class UserRatingsMaintenanceTask(IServiceProvider services) : KitMaintenanceTaskBase(services, "User Ratings", new TimeSpan(3, 20, 0));
+public sealed class TagCloudPostScanTask(IServiceProvider services) : KitPostScanTaskBase(services);
+public sealed class TagCloudMaintenanceTask(IServiceProvider services) : KitMaintenanceTaskBase(services, "Tag Cloud", new TimeSpan(3, 40, 0));
 
-[ApiController] [Authorize] [Route("UserRatings")] [KitAbiGate] [PluginExceptionFilter]
-public class UserRatingsController(IEmbeddedScript scripts) : ControllerBase
+[ApiController] [Authorize] [Route("TagCloud")] [Produces(MediaTypeNames.Application.Json)] [KitAbiGate] [PluginExceptionFilter] [StrictEnumQuery]
+public class TagCloudController(IEmbeddedScript scripts /* , ... */) : ControllerBase
 {
     [HttpGet("ClientScript")] [AllowAnonymous] public IActionResult GetClientScript() => scripts.ClientScript();
     // With Web/admin/js files: [HttpGet("AdminScript")] [AllowAnonymous] ... => scripts.AdminScript();
 }
 
-[ApiController] [Authorize] [Route("UserRatings/Pages")] [KitAbiGate] [PluginExceptionFilter]
-public class UserRatingsPagesController(IKitPages pages) : ControllerBase
+[ApiController] [Authorize] [Route("TagCloud/Pages")] [KitAbiGate] [PluginExceptionFilter]
+public class TagCloudPagesController(IKitPages pages) : ControllerBase
 {
-    [HttpGet("{key}")] [Produces("text/html")] public IActionResult GetUserRatingsPage([FromRoute] string key) => pages.Shell(key);
+    [HttpGet("{key}")] [Produces(MediaTypeNames.Text.Html)] public IActionResult GetTagCloudPage([FromRoute, Required] string key) => pages.Shell(key);
 }
 
-[ApiController] [Authorize] [Route("UserRatings/Diagnostics")] [KitAbiGate] [PluginExceptionFilter]
-public class UserRatingsDiagnosticsController(IKitDiagnostics diagnostics) : ControllerBase
+[ApiController] [Authorize] [Route("TagCloud/Diagnostics")] [KitAbiGate] [PluginExceptionFilter]
+public class TagCloudDiagnosticsController(IKitDiagnostics diagnostics) : ControllerBase
 {
     [HttpPost("ClientHealth")] [RequestSizeLimit(ClientHealthReport.MaxBodyBytes)]
-    public Task<IActionResult> PostUserRatingsClientHealth() => diagnostics.ReceiveClientHealthAsync(HttpContext);
+    public Task<IActionResult> PostTagCloudClientHealth() => diagnostics.ReceiveClientHealthAsync(HttpContext);
 }
 
-[ApiController] [Authorize(Policy = Policies.RequiresElevation)] [Route("UserRatings/Admin")] [KitAbiGate] [PluginExceptionFilter]
-public class UserRatingsAdminController(IKitDiagnostics diagnostics) : ControllerBase
+[ApiController] [Authorize(Policy = Policies.RequiresElevation)] [Route("TagCloud/Admin")] [KitAbiGate] [PluginExceptionFilter]
+public class TagCloudAdminController(IKitDiagnostics diagnostics /* , ... */) : ControllerBase
 {
-    [HttpGet("Diagnostics")] public ActionResult<IDictionary<string, object?>> GetUserRatingsDiagnostics() => Ok(diagnostics.Describe());
+    [HttpGet("Diagnostics")] public ActionResult<IDictionary<string, object?>> GetTagCloudDiagnostics() => Ok(diagnostics.Describe());
 }
 ```
+
+Plugins with item-linked records also call `AddKitIdentity()` (`MoveJournalReader`, `IdentityResolver`),
+`AddKitVerifier()` (the verify sweep), `AddKitDetachedRecords()` and `AddKitRecordOwner<T>()` (Bookmarks, User Ratings);
+a SQLite plugin calls `AddKitSqliteDatabase(...)` instead of keeping a JSON store (with `KitUseSqlite`, below).
 
 ```
 Web/js/00-strings.js 10-selectors.js ... 90-main.js   the ClientScript, in name order, after kit.js
@@ -115,21 +132,40 @@ implementations are internal; service interfaces use only DTOs and other assembl
 | `Api/PluginExceptionFilterAttribute` | Turns a `PluginException` into ProblemDetails (`{title, status, detail}`, `type` for the special 403s; `NonAdminMessage` for callers without the administrator role, wording only) and a Debug line. A body over `[RequestSizeLimit]` becomes 413 "The request is too large." instead of Jellyfin's 500. Other exceptions pass through. `KitProblemDetails`/`KitProblemResult` give the same body without throwing. |
 | `Api/CurrentUser` | `GetUserId()`, `IsApiKey()`, `RequireUser(userManager)` (403 for API keys and unknown users), `IsElevatedAsync(HttpContext)` (Jellyfin's `RequiresElevation` policy, **the only admin check for decisions**), `IsAdmin(user)` (display only). |
 | `Api/KitAbiGateAttribute` | On every controller: 503 (`abi: {Target, Server, Active}`) for an inert build. |
-| `Api/StrictEnumQueryAttribute` | 400 for an enum query value (parameter or `[FromQuery]` model property, under every name MVC binds) that names no member and isn't one of its numbers; Jellyfin 10.11.5's nullable-enum binder would silently use the default. `NamesOnly = true` (User Ratings) refuses numbers. |
+| `Api/StrictEnumQueryAttribute` | 400 for an enum query value (parameter or `[FromQuery]` model property, under every name MVC binds) that names no member and isn't one of its numbers; Jellyfin's nullable-enum binder (10.11 and 12) would silently use the default. `NamesOnly = true` (User Ratings) refuses numbers. |
 | `Api/CommaSeparatedQueryAttribute` | Binds an enum or GUID list comma-separated or repeated; a bad value is a 400 (Jellyfin's own binder drops it). |
-| `Hosting/KitOptions`, `AddKit`, `KitPaths` | The identity and setting delegates (above), `CreateLogger` (`Jellyfin.Plugin.<X>.Kit.<Component>`), `Validate()`, `Clock` (the lifecycle's `TimeProvider`; Bookmarks' Debug build moves it by `DeveloperClockOffsetDays`). `KitPaths`: `Root` = `<DataPath>/<DataFolder>`, with `snapshots/` and `archive/`. |
+| `Api/RawBodyAttribute` | On every action that reads `Request.Body` itself (the imports): removes MVC's form value providers for the action, so a body sent with a form content type (curl's default for `-d @file`) reaches it as the bytes it is. Without it MVC reads the form first: a 400 of its own for a form-encoded export, an empty body for a multipart one. |
+| `Api/RequestBody` | Reads a raw request body up to a limit: `ReadAsync(request, maxBytes, ct, tooLargeMessage?, tooLargeCode?)` gives the bytes, `CopyToAsync(body, declaredLength, target, maxBytes, ct, ...)` writes them to a stream (a file, or a buffer parsed in place), `TryReadAsync` gives `null` instead of throwing. A declared `Content-Length` over the limit, more bytes than it and Kestrel's own 413 at the route's `[RequestSizeLimit]` all become the same 413 `PluginException`. |
+| `Hosting/KitOptions`, `AddKit`, `KitPaths` | The identity and setting delegates (above), `CreateLogger` (a kit component's logger, `Jellyfin.Plugin.<X>.Kit.<Component>`), `Validate()`, `Clock` (the lifecycle's `TimeProvider`; Bookmarks' Debug build moves it by `DeveloperClockOffsetDays`). `KitPaths`: `Root` = `<DataPath>/<DataFolder>`, with `snapshots/` and `archive/`. |
+| `Hosting/KitServiceProviderExtensions`, `KitLogComponents` | For a registration's factory: `services.KitLogger(component)` (a kit component's logger), `services.PluginLogger<T>()` (the logger of one of the plugin's own classes) and `services.KitClock()` (the plugin's clock). |
 | `Hosting/KitComponent` | One registration of an extension point (record owner, user-data owner, library consumer, maintenance step), created on its own: one that can't be created is left out, logged once, listed as `Unavailable` in Diagnostics and retried at the next use. |
 | `Hosting/KitStartupLog` | Logging from `RegisterServices` through Serilog's static logger. |
 
 The other folders are described below: `Web/` (injection, scripts, pages), `Diagnostics/`, `Storage/`, `Sqlite/`,
 `Library/`, `Users/` and `Interop/`.
 
+**Logger categories.** A plugin's own class logs under its own type name, `Jellyfin.Plugin.<Name>.<Folder>.<Class>`, as
+Jellyfin's classes do: it takes `ILogger<TClass>` when dependency injection builds it and gets
+`services.PluginLogger<TClass>()` when a registrator's factory does. Kit classes are compiled into every plugin under
+the same type names, so they log under `Jellyfin.Plugin.<Name>.Kit.<Component>` (`services.KitLogger(component)`):
+`AbiGuard`, `Api`, `ClientHealth`, `Detached`, `JellyfinEnhanced`, `LibraryChanges`, `Maintenance`, `MoveJournal`,
+`Pages`, `Storage`, `UserData`, `Users`, `Verifier`, `WebInjection` and `WebScript`. A plugin's class around a kit store
+hands the store its logger (`KitLogComponents.Storage`), so both write under `...Kit.Storage`. An admin who wants one
+feature's Debug lines adds its prefix (`Jellyfin.Plugin.Bookmarks.Clips`, or `Jellyfin.Plugin.Bookmarks.Kit` for the
+kit's part) to `Serilog:MinimumLevel:Override` in Jellyfin's `logging.json`. Repo.Tests `LoggerCategoryTests` keeps a
+plugin source from naming a kit category for a component of its own.
+
 **The ABI guard** (`KitAbiGuard`, `KitAbiStatus`, `KitBuild`). The first statement of every `RegisterServices` compares
 the server's version with the compiled target (`KitBuild.JellyfinTarget`, from `Kit.props`'s `KitAbiTarget`, which
 follows `JellyfinTarget`): a `10.11` build runs on 10.11.x, a `12` build on 12.x. On a mismatch, or if the check throws,
-it logs one Error and registers only `KitAbiStatus`; it never throws. The build is then inert: no `index.html` tag,
+it logs one Error and registers only `KitAbiStatus`; it never throws. The status text admins see says what to do: on a
+mismatch, install the plugin's build for the server's line; when the check throws, restart the server and, if the
+message comes back after the restart, reinstall the plugin from the plugin catalog. If registering the status itself
+fails, a different Error says the plugin couldn't register its services, with the same advice, and the plugin stays
+inactive. The build is then inert: no `index.html` tag,
 every endpoint 503, scheduled tasks and the post-scan task return at once (`KitAbiGuard.IsActive`). Repo.Tests
-`KitAdoptionTests` checks every registrator is inert on Jellyfin 12.1 and every controller has `[KitAbiGate]` and
+`KitAdoptionTests` checks every registrator is inert on the other line (Jellyfin 12.1 for a 10.11 build, 10.11.5 for a
+12 build) and every controller has `[KitAbiGate]` and
 `[PluginExceptionFilter]`. To see it in a 10.11 sandbox:
 
 ```powershell
@@ -191,29 +227,36 @@ The relative `src` works under any BaseUrl.
 `EmbeddedScript` builds, once per process, from the embedded `web/kit.js`, `web/kit.css` and the plugin's `Web/` files,
 served as `text/javascript; charset=utf-8`, `no-cache`, the MVID as `ETag` (503 for a missing resource or non-UTF-8 file):
 
-- **ClientScript**, one IIFE: `KIT_BUILD` (`plugin`, `prefix`, `route`, `version`, `kit`, `mvid`), the double-load guard
+- **ClientScript**, one IIFE: `KIT_BUILD` (`plugin`, `prefix`, `route`, `version`, `kit`, `jellyfin`, `mvid`), the double-load guard
   `window.__jfkit[prefix]`, `KIT_CSS` (kit.css with `__PFX__` replaced, then `Web/css`), `KIT_ANCHOR_DECLARATIONS`,
   `kit.js`, `var kit = createKit(...)`, then `Web/js` in name order, sharing the scope.
 - **AdminScript** (only with `Web/admin/js`): an ES module over `Web/admin/css` that exports the admin files' `mount`; the
   dashboard page's stub does `import(ApiClient.getUrl('<Route>/AdminScript')).then(m => m.mount(view, params))`.
 
-`kit.js` is plain ES2019. The `kit` object:
+`kit.js` is plain ES2019, and it uses `replaceChildren` only through `clear`, which removes the children one by one where the browser lacks it (Chrome before 86, as on many smart TVs). The `kit` object (each member has a comment above it in `kit.js`):
 
 | Module | What it does |
 | --- | --- |
-| `start()` | Injects `KIT_CSS`, starts the observer, waits for `window.ApiClient` (never touched synchronously) and the user; `kit.timing` records the milestones. |
-| `h`, `append`, `icon`, `iconButton`, `button`, `input`, `textarea`, `select`, `field`, `setHidden`, `upgrade`, `makeFocusable` | DOM builders that write text nodes only, with the native classes (`button-submit`, `emby-input`, `emby-textarea`, `emby-select-withcolor`) for theming; `makeFocusable` adds jellyfin-web's `focusable` so the TV D-pad reaches our own controls. |
-| `osdButton`, `detailButton`, `headerButton`, `section`, `card`, `listItem`, `list`, `grid`, `itemHref`, `imageUrl` | Nodes shaped like jellyfin-web's own; cards and rows carry `data-id` (N format) and `data-type` like native cards (so Jellyfin Enhanced's Hidden Content and other plugins treat them alike), link to `#/details?id=…` (`href: false` for an item the viewer can't open) and lazy-load images. |
+| `start()`, `configure`, `injectStyles`, `client`, `build`, `prefix`, `cls`, `timing` | `start()` injects `KIT_CSS`, starts the observer, waits for `window.ApiClient` (never touched synchronously) and the user, and writes one `console.debug` line saying which script runs; `kit.timing` records the milestones. A dashboard module doesn't start the kit: it calls `injectStyles()` from `mount`. `cls(name)` is `<prefix>-<name>`. |
+| `h`, `append`, `clear`, `classes`, `nextId`, `icon`, `iconButton`, `button`, `linkButton`, `input`, `textarea`, `select`, `field`, `actions`, `errorLine`, `hint`, `checkLabel`, `setHidden`, `isHidden`, `upgrade`, `makeFocusable` | DOM builders that write text nodes only, with the native classes (`button-submit`, `emby-input`, `emby-textarea`, `emby-select-withcolor`) for theming. `actions`, `errorLine` (`role="alert"`), `hint`, `checkLabel` and `linkButton` are the form parts kit.css styles, each taking the plugin's own class too. `nextId(name)` is a page-unique element id; `makeFocusable` adds jellyfin-web's `focusable` so the TV D-pad reaches our own controls. |
+| `t`, `tNodes`, `addStrings`, `text.clean`, `text.isolate`, `bdi` | The string table (`{name}` placeholders; `tNodes` puts a node in one). Someone else's text beside our words: `text.clean` (control characters as U+FFFD), `text.isolate` (between U+2068 and U+2069, for a name in a plain string) and `bdi` (its own `<bdi dir="auto">`). |
+| `osdButton`, `detailButton`, `headerButton`, `section`, `cardRow`, `rowCard`, `card`, `listItem`, `list`, `grid`, `itemHref`, `imageUrl`, `id`, `sameId` | Nodes shaped like jellyfin-web's own; cards and rows carry `data-id` (N format) and `data-type` like native cards (so Jellyfin Enhanced's Hidden Content and other plugins treat them alike), link to `#/details?id=…` (`href: false` for an item the viewer can't open) and lazy-load images. `cardRow` and `rowCard` are a details page's horizontally scrolling row and its cards. `id(value)` is an id in one spelling (32 hex digits, lower case), `sameId(a, b)` compares in it. |
 | `searchBox`, `pager`, `notice` | A debounced search field (300 ms; Enter and clear at once), a "Load more" pager pressed by an `IntersectionObserver` (not on the TV layout), and a one-sentence notice (`role="alert"` for errors). |
-| `toast`, `dialog`, `confirm` | Toasts in a polite live region with button or link actions. `confirm({ title, message, note, confirmLabel, cancelLabel })`, `note` a quieter second line. Our own modal dialog: `role="dialog"`, `aria-modal`, Escape closes, Tab stays inside, initial focus inside, focus returns (or to `returnFocus`), keys never reach the player. `dialog({ scopedKeys: true, onKey })` (every Bookmarks dialog) adds a `window` capture listener for keys inside the panel, so Jellyfin Enhanced's capture listener never sees them; a TV remote's or gamepad's Back closes it (Backspace too on the TV layout or a Hisense VIDAA TV, never in an editable field); on the TV layout the D-pad moves through the panel. IME compositions are left alone. |
-| `api(method, path, opts)` | `fetch` with the `MediaBrowser … Token=` header, JSON (or `text`/`blob` bodies sent as they are), a 30 s timeout, ProblemDetails as `KitApiError { status, title, detail, type, errors, code, problem, isFeatureDisabled, isLocked }`; a 401 raises `<prefix>:session-expired`; nothing is sent before the user is known. |
+| `toast`, `dialog`, `confirm`, `focus` | Toasts in a polite live region with button or link actions. `confirm({ title, message, note, body, confirmLabel, cancelLabel, danger, confirmClass, cancelClass, actionsClass, returnFocus })`: `note` a quieter second line, `body` the caller's nodes, `danger` the danger colour; Cancel is first and focused. Our own modal dialog: `role="dialog"`, `aria-modal`, Escape closes, Tab stays inside, initial focus inside, focus returns (or to `returnFocus`), keys never reach the player. `dialog({ scopedKeys: true, onKey })` adds a `window` capture listener for keys inside the panel, so Jellyfin Enhanced's capture listener never sees them; a TV remote's or gamepad's Back closes it (Backspace too on the TV layout or a Hisense VIDAA TV, never in an editable field); on the TV layout the D-pad moves through the panel. IME compositions are left alone. `focus.can(el)`, `focus.to(el)`, `focus.first(candidates)`, `focus.isLost()`, `focus.ifLost(el)`: whether and where the focus can go after a redraw. |
+| `api(method, path, opts)`, `settle` | `fetch` with the `MediaBrowser … Token=` header, JSON (or `text`/`blob` bodies sent as they are), a 30 s timeout, ProblemDetails as `KitApiError { status, title, detail, type, errors, code, problem, isFeatureDisabled, isLocked }`; a 401 raises `<prefix>:session-expired`; nothing is sent before the user is known. `settle(promise)` answers `{ ok, value }` or `{ ok, error }`. |
+| `download`, `fileName`, `readFile`, `copyText` | `download(source, fileName, { type, className })` saves a Blob, a string or a raw response through a link clicked once (object URL kept 10 s); `fileName(response, fallback)` reads `Content-Disposition`; `readFile(file)` is a picked file's text; `copyText(text)` resolves `false` where there is no clipboard or it refuses. |
 | `user`, `observe`, `rescan`, `onView`, `onNavigate` | The current user (`onChange` for sign-in without reload; `isAdmin()` cosmetic); one throttled body `MutationObserver` per plugin plus `viewshow`/`hashchange`, each scanner in its own try/catch. |
 | `playback` | `onReport`, `sessionId()`, `seekTo`, `pause`, `unpause`, `playItem` through the Sessions API (sent again if playback doesn't start). |
-| `format`, `storage`, `layout`, `je`, `t`, `hashParams`, `env.has`, `report` | Formatting (`h:mm:ss[.t]`, sizes, dates, stars, `ago`); `localStorage` under `<prefix>:`; `isTv()`, `isMobile()`, `isExperimental()`; `je.present()`, `je.reviews(scope)` and `je.tvSectionJump(...)` (on the TV layout, a jump past Jellyfin Enhanced 12.14's closed Reviews section, whose hidden controls would otherwise take the D-pad); strings; feature detection. |
+| `format`, `labels` | `time` and `parseTime` (`h:mm:ss[.t]`), `size`, `date`, `dateTime` and `ago` (`''` for a value that names no moment), `count` ("1 movie", "2,345 movies"), `duration` ("850 ms", "1.8 s"). `labels.snapshotOperation(code)` puts the kit's snapshot operation in words. |
+| `storage`, `layout`, `je`, `hashParams`, `route`, `env.has`, `report` | `localStorage` under `<prefix>:` (`get`, `set`, `remove`, `names`); `isTv()`, `isMobile()`, `isModern()` (the layout without the drawer: Jellyfin 12's default, 10.11's experimental one, by `KIT_BUILD.jellyfin`); `je.reviews(scope)` and `je.tvSectionJump(...)` (on the TV layout, a jump past Jellyfin Enhanced 12.14's closed Reviews section, whose hidden controls would otherwise take the D-pad); `route.path()`, `is(path)`, `isDetails()`, `detailsItemId()`; `env.has(path)` for feature detection; `report(error, where)` writes a caught problem to the console under `[<Plugin name>]` and keeps `where: message` in `health.notes`; the same problem (place, error name and message, and without a place its stack) is written once a minute at most, and its repeats within the minute go to both as one "came back N more times" line when the minute is over or another problem is written. |
 | `anchors`, `health`, `pages`, `nav` | "Coupling policy and health" and "Page hosting" below. |
 | `shortcuts` | `normalize` (to `Shift+Meta+Ctrl+Alt+Key`), `comboOf`, `reserved`, `isBackKey`, `arrowOf`, and `bind(combo, handler, { when, repeat })`: one `document` **bubble-phase** listener per kit; skips handled events, repeats (unless `repeat: true`), keys typed into fields and keys while a dialog is open ("Jellyfin Enhanced interop"). |
 | `actionSheet` | `addItem({ id, icon, text, when, onSelect })`: an **admin-only** row in jellyfin-web's item "⋮" menu (cards, rows, details page's More) or, with `when`, the selection bar's bulk menu; `onSelect(ctx)` after the sheet closes, `ctx` = `{ itemIds, surface, isBulk, itemType, isFolder, serverId, commands, exitSelection, trigger, … }`. Trigger listeners are read-only. |
 | `nativeDialog(opts)` | A jellyfin-web `dialogHelper` form dialog, history-enabled (Back closes it), for action-sheet flows; `trapFocus`, `returnFocus`, `escapeClearsText` opt-in. |
+
+Some members exist for the kit's own tests and `scripts/webchecks` to look inside, not for plugin code: `je.present`,
+`shortcuts.isPressable`/`keyOf`/`bindings`, `actionSheet.items`, `pages.host`/`state`, `nav.refresh`/`section`,
+`anchors.names`/`match`, `health.web`/`reports`/`missing`, and `layout.isExperimental` (the earlier name of `isModern`).
 
 **Coupling policy.** jellyfin-web names appear in kit.js only in `KIT_NATIVE_CLASSES` and `KIT_ANCHORS`. A plugin
 declares its jellyfin-web selectors only in `Web/anchors.json`, reaches them by name from `Web/js/10-selectors.js`, and
@@ -257,8 +300,9 @@ Server:
 Client:
 
 - `register({ key, title, icon, idSuffix, order, render(body, params, context) })`: `render` gets an emptied body on
-  every show; `context.isShown()` turns false when the host hides the page, so a poll stops. `href`, `link`, `host`,
-  `params`, `state`; `announced(key)` (the head fragment lists it) and `enabled(key)` (listed and on), for an entry
+  every show; `context.isShown()` turns false when the host hides the page, so a poll stops, and `context.reload()`
+  renders the page again from the start (a Retry button). `href`, `absoluteHref` (with the web client's address, to
+  copy or send), `link`; `announced(key)` (the head fragment lists it) and `enabled(key)` (listed and on), for an entry
   point outside the nav, such as a header button.
 - **State in the hash.** Filters, sort and paging live in the hash parameters, so a reload, a deep link and Back show
   the same list. `setParams(key, params, { replace })` changes them without a render.
@@ -271,8 +315,9 @@ Client:
   plugin adds `navMenuOption` links (`data-jfkit-plugin`, `data-order`) with no click handler, re-added after drawer
   rebuilds. No link for pages turned off or with `ShowFallbackNav` off. A page Plugin Pages lists gets our link in
   `Auto` only when the drawer lacks Plugin Pages' own link about 1 s after it was built, in `PluginPagesOnly` never.
-- **Layouts** (`scripts/webchecks/layouts.json`): TV and mobile use the same drawer. **The experimental layout shows no
-  "Library tools"** (its app bar replaces the drawer); its pages are reached by deep link only. Accepted for 10.11.
+- **Layouts** (`scripts/webchecks/layouts.json`): TV and mobile use the same drawer. The layouts without the drawer
+  (`kit.layout.isModern()`: Jellyfin 12's default, 10.11's experimental one) get the same links in the app bar's user
+  menu, after a divider below Settings, where Plugin Pages 3.x puts its own.
 - **DOM contract between our plugins:** the nav section and its links, and `data-jfkit-claim="<pfx>"` plus
   `data-jfkit-orig-title` on `#fallbackPage`.
 
@@ -308,7 +353,10 @@ the page, and tell the admin.
 - **Diagnostics** (`GET /<Route>/Admin/Diagnostics`, admins only, `KitDiagnostics.Describe`): `PluginVersion`,
   `KitVersion`, `Abi`, the plugin's sources (`Store` via `DescribeStore`, `Users`, the other kit entries below), `Pages`,
   `WebAnchors` (counts per outcome) and `ClientHealth` (per anchor, view and client). Plain values; the settings page
-  renders them with `textContent` only.
+  renders them with `textContent` only. A source that throws costs only its own entry: it becomes
+  `{FailedEntry: true, Error: <message>}` (one Warning with the exception, then Debug while it keeps failing), which has
+  none of the entry's usual fields, so a page checks `FailedEntry` before it reads them (a failed `Store` is not
+  writable, for example).
 - **Simulating a miss**: publish with `-p:KitRenameAnchors=<name>[,<name>]` (renames those anchors' classes and ids in the
   scripts; logged), install with `Deploy-Plugin.ps1 -NoBuild` in a sandbox, never on a server in use.
 
@@ -318,19 +366,21 @@ Tests: Kit.Tests `Diagnostics/` (forged and flooding reports, both endpoints), `
 ### JSON stores (`Storage/`)
 
 ```csharp
-internal sealed record UserRatingsDocument : IVersionedDocument   // a record: a change is a `with` copy
+// Tag Cloud's clouds.json (Clouds/SavedCloudDocument.cs, SavedCloudOwner.cs).
+internal sealed record SavedCloudDocument : IVersionedDocument   // a record: a change is a `with` copy
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 1;
     public int Version { get; init; } = CurrentVersion;
-    public IReadOnlyList<UserRatingsRecord> Records { get; init; } = [];
+    public KnownUsers KnownUsers { get; init; } = KnownUsers.Empty;
+    public IReadOnlyList<SavedCloudRecord> Clouds { get; init; } = [];
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }   // unknown fields survive
 }
 
-var store = new JsonDocumentStore<UserRatingsDocument>(Path.Combine(kitPaths.Root, "ratings.json"),
-    UserRatingsDocument.CurrentVersion, () => new UserRatingsDocument(), [new RatingsMigration1To2()], logger);
+var store = new JsonDocumentStore<SavedCloudDocument>(Path.Combine(kitPaths.Root, "clouds.json"),
+    SavedCloudDocument.CurrentVersion, SavedCloudDocument.CreateEmpty, [], logger, JsonStoreFormat.Options, time);
 var doc = store.Current;                                                 // never blocks
-await store.UpdateAsync(d => d with { Records = [.. d.Records, r] }, ct); // one writer
-await store.SnapshotAsync(Path.Combine(kitPaths.Root, "snapshots"), keep: 7, ct);
+await store.UpdateAsync(d => d with { Clouds = [.. d.Clouds, cloud] }, ct); // one writer
+await store.SnapshotAsync(keep: 7, ct);                                   // into store.SnapshotDirectory
 ```
 
 One file per store, the document in memory as an immutable snapshot (lock-free reads), loaded lazily. Format
@@ -349,7 +399,7 @@ rule: the store never starts empty on its own where data may be lost.**
   passed to the plugin's `afterRestoreAtLoad` (Bookmarks ends its clip jobs) and saved: `RestoredFromSnapshot`. When
   none can be used the store is **read-only** (writes 503, no snapshots, `ExportData` 503, admin operations 409 except the
   recovery): `ReadOnlyDataMissing`, or `ReadOnlyDataUnreadable` with the unreadable file left in place.
-- **Recovery** (`RecoverAsync(directory, snapshotName | null, startEmpty)`): the admin's only way out of those two states
+- **Recovery** (`RecoverAsync(snapshotName | null, startEmpty)`): the admin's only way out of those two states
   and the only way to start empty: a listed snapshot (checked; 404/409) or the empty document. The file is read again
   first: one that reads now is 409 `ReadableFileInPlace` ("restart the server to use it"). What is in place is moved
   aside as `.corrupt-<ts>`, the result is writable at once; `WaitUntilWritableAsync` releases background writers.
@@ -359,21 +409,42 @@ rule: the store never starts empty on its own where data may be lost.**
   `ReadOnlyMigrationFailed`: the file stays byte-identical, an empty stand-in is served read-only, export 503, one Error
   names the step (`ThrowIfReadOnly()` keeps that stand-in from answering 404). Non-admins get
   `StoreMessages.ReadOnlyForUsers` wording.
-- **Snapshots**: `snapshots/<store>-<yyyyMMdd-HHmmss>.json` (`SnapshotAsync`, keep N), and pre-operation
+- **One snapshot folder per store**: `SnapshotDirectory`, `snapshots/` beside the file unless the constructor is given
+  another. `SnapshotAsync`, `PreOpSnapshotAsync`, `ListSnapshots`, `RestoreSnapshotAsync`, `ReadSnapshotAsync`,
+  `RecoverAsync` and `JsonStoreImport.RunAsync` use it; plugin code never passes a folder (each also has an overload
+  that takes one, for tests, and the store warns once when that isn't its own: the restore at load can't see
+  snapshots elsewhere).
+- **Snapshots**: `snapshots/<store>-<yyyyMMdd-HHmmss>.json` (`SnapshotAsync`, keep N; the daily one is the maintenance
+  step `AddKitJsonStoreSnapshots(store, snapshotsToKeep, stepName = "Snapshots", maxToKeep = 365)` registers, once per
+  store, with `SnapshotsToKeep` read at every run and held to 0 to `maxToKeep`: a value saved past the settings page is
+  `Configured` in the step's result `{Keep, Snapshot, Skipped}` and one Warning per maintenance run, however many stores
+  read the setting; the SQLite database's step does the same), and pre-operation
   `snapshots/pre-op/<store>-<operation>-<ts>.json` (`PreOpSnapshotAsync`; `restore`, `import`, `remap`, `apply-policy`,
   `user-deleted`, `purge`, `other`, `migrate`, `moderate`; the newest 5). Future-dated ones are never rotated.
 - **Kept snapshots**: after an incident (started empty, restored, or a `.bak` older than a snapshot holding other data)
   every snapshot there is then is recorded **by name** in `<file>.keep-snapshots` (`{KeepSnapshotsBeforeUtc, SinceUtc,
   Reason, Incident, Snapshots}`) and never rotated, across restarts, until one of them is restored or an admin deletes
-  the marker. A marker of an earlier format (a time alone) is converted once.
-- **Restore snapshot** (`RestoreSnapshotAsync(directory, name)`): a listed name, checked, upgraded; a `restore`
+  the marker. A marker none of whose snapshots is left in the folder (deleted by hand) keeps nothing, so the next daily
+  snapshot deletes it with an Information; a kept snapshot put back after that rotates as any. A marker of an earlier
+  format (a time alone) is converted once.
+- **Restore snapshot** (`RestoreSnapshotAsync(name)`): a listed name, checked, upgraded; a `restore`
   pre-operation snapshot first (sparing the source). `ListSnapshots` gives `{Name, Kind, Operation, Utc, Size,
-  SchemaVersion, Kept}`. The plugin runs its verify sweep after a restore or recovery. `ReadSnapshotAsync(directory,
-  name)` reads a snapshot's document as a restore would (checked, upgraded) without restoring it, for a dry run.
+  SchemaVersion, Kept}`. The plugin runs its verify sweep after a restore or recovery. `ReadSnapshotAsync(name)` reads
+  a snapshot's document as a restore would (checked, upgraded) without restoring it, for a dry run.
 - **Export**: `ExportData()` → `StoreExportData` (data plus schema version) for `ExportEnvelope.Create`; `ReadData` reads it
   back (older migrated, newer 409).
 - **Kept files** (`ListKeptFiles()`): the `.v<N>-*` copies (the file to put back for the previous plugin version) and
   `.corrupt-*` files, kept until an admin deletes them; the status stays until the plugin restarts.
+- **Ids in JSON**: `AnyFormatGuidConverter(AnyFormatGuidConverter.Digits | Hyphenated)` in serializer options reads a
+  GUID in any form .NET writes (32 digits as Jellyfin sends ids, hyphenated, braced) and writes the chosen one; a value
+  that isn't a GUID string is a `JsonException`. `Users/UserIdMapJsonConverter<TValue>` on a document's
+  `IReadOnlyDictionary<Guid, TValue>` writes a per-user map as `KnownUsers` writes its keys (`N`, lower case, in key
+  order) and drops an entry whose key is no user id.
+- **Times** (`KitTime`): every stored and sent time is UTC. `ToUtc` reads one (a time without a zone, from a file
+  edited by hand, is UTC, never the server's local time), `ToMilliseconds` cuts it to what a browser keeps. A record's
+  "updated" time is its edit token (`IfUpdatedAt`): `MatchesToken(stored, given)` takes the stored time to the tick or
+  cut to the millisecond, and `NextToken(previous, now)` is now but always in a later millisecond than the previous
+  value, so a token read before a change never matches after it.
 - **Size**: a 5 MB document loads in about 0.1 s and rewrites in about 35 ms; above about 5 MB, use SQLite.
 
 Every load, by what is found ("usable" snapshots: one reads and holds data; "unusable": some may hold data but none can
@@ -401,19 +472,20 @@ be used; "in use": the one to try can't be opened just then):
 Every plugin with a JSON store runs the conformance suite on it (Repo.Tests checks each `JsonDocumentStore<T>` has one):
 
 ```csharp
-public sealed class UserRatingsStoreConformanceTests : StoreConformanceTests
+// Tag Cloud's (tests/.../Storage/SavedCloudStoreConformanceTests.cs).
+public sealed class SavedCloudStoreConformanceTests : StoreConformanceTests
 {
-    private protected override StoreConformanceSubject CreateSubject() => new UserRatingsStoreConformance();
+    private protected override StoreConformanceSubject CreateSubject() => new SavedCloudStoreConformance();
 }
 
-internal sealed class UserRatingsStoreConformance : StoreConformance<UserRatingsDocument>
+internal sealed class SavedCloudStoreConformance : StoreConformance<SavedCloudDocument>
 {
-    public override int CurrentVersion => UserRatingsDocument.CurrentVersion;
-    public override IReadOnlyList<IJsonMigration> Migrations => [new RatingsMigration1To2()];
-    public override IReadOnlyList<StoreFixture> Fixtures => [/* files from earlier releases and older versions */];
-    public override UserRatingsDocument CreateEmpty() => new();
-    public override UserRatingsDocument AddRecord(UserRatingsDocument d, int n) => d with { Records = [.. d.Records, Record(n)] };
-    public override int CountRecords(UserRatingsDocument d) => d.Records.Count;
+    public override int CurrentVersion => SavedCloudDocument.CurrentVersion;
+    public override string StoreFileName => SavedCloudOwner.FileName;
+    public override IReadOnlyList<StoreFixture> Fixtures => [new("a 1.0.0 save", ReadFixture("clouds-1.0.0.json"), 1, 4)];   // files earlier releases wrote
+    public override SavedCloudDocument CreateEmpty() => SavedCloudDocument.CreateEmpty();
+    public override SavedCloudDocument AddRecord(SavedCloudDocument d, int n) => SavedCloudOwner.WithClouds(d, [.. d.Clouds, Cloud(n)]);
+    public override int CountRecords(SavedCloudDocument d) => d.Clouds.Count;
 }
 ```
 
@@ -421,22 +493,26 @@ internal sealed class UserRatingsStoreConformance : StoreConformance<UserRatings
 
 For data that needs server-side queries, many small writes or unbounded tables (User Ratings' `userratings.db`).
 Compiled only with `<KitUseSqlite>true</KitUseSqlite>` before the import of `Kit.props` (which then references
-Microsoft.Data.Sqlite.Core 9.0.11 with `ExcludeAssets=runtime`: the server's own copy, none shipped) or `TestSupport.props`
+Microsoft.Data.Sqlite.Core with `ExcludeAssets=runtime`, at the version the server of the build's line ships: 9.0.11 for 10.11,
+10.0.14 for 12; the server's own copy is used, none shipped) or `TestSupport.props`
 (the full package, whose native SQLite is the server's own build, in the test output only).
 
 ```csharp
+// User Ratings' userratings.db (Storage/RatingsSchema.cs, Storage/Migrations/).
 internal static class RatingsSchema   // one SQL step per version from 1; user_version after the step
 {
+    public const string DatabaseFile = "userratings.db";
     public static IReadOnlyList<SqliteMigration> Migrations { get; } =
-    [
-        new(1, "M001_Initial", "CREATE TABLE Ratings (...); CREATE TABLE RatingKeys (...REFERENCES Ratings(Id) ON DELETE CASCADE...);"),
-        new(2, "rebuild Ratings", "CREATE TABLE new_Ratings (...); INSERT INTO new_Ratings SELECT ...; DROP TABLE Ratings; ALTER TABLE new_Ratings RENAME TO Ratings; CREATE INDEX ...;") { RequiresRebuild = true },
-    ];
+        [M001Initial.Migration, M002AttachedUtc.Migration, M003Vacuum.Migration, M004DeletionOrigin.Migration];
 }
+
+// M001Initial: new(1, "M001_Initial", "CREATE TABLE ...;"); M003Vacuum: new(3, "M003_Vacuum", Sql) { VacuumAfter = true }.
+// A step that rebuilds a table another one references sets RequiresRebuild = true (the kit's FK-safe procedure).
 
 // The database, its hosted service (opened after the startup gate), Diagnostics "Store", and the maintenance steps
 // IntegrityCheck (first), Snapshots and Checkpoint (last).
-serviceCollection.AddKitSqliteDatabase("userratings.db", RatingsSchema.Migrations, s => Config(s).SnapshotsToKeep);
+serviceCollection.AddKitSqliteDatabase(RatingsSchema.DatabaseFile, RatingsSchema.Migrations, SnapshotsToKeep,
+    preOpKeepWithin: TimeSpan.FromDays(7), preOpCopies: ["userratings-archived.jsonl"]);
 
 var summary = database.Read(c => QuerySummary(c, itemIds));                  // pooled connection
 await database.WriteAsync((c, t) => UpsertRating(c, t, row), ct);            // one writer, BEGIN IMMEDIATE
@@ -445,7 +521,9 @@ var data = database.ExportData((c, t) => ReadExportData(c, t));              // 
 ```
 
 The JSON store's rules hold (never an empty start where data may be lost, the same read-only states, kept snapshots by
-name, `ReadableFileInPlace`, the restore order):
+name, `ReadableFileInPlace`, the restore order), with one difference: a keep-snapshots marker none of whose snapshots
+is left stays (with its Warning and Diagnostics line) until a restore or an admin deletes it, where the JSON store
+deletes it at its next daily snapshot.
 
 - **Open.** Every connection runs `journal_mode=WAL; synchronous=NORMAL; foreign_keys=ON; busy_timeout=5000;
   journal_size_limit=4194304; secure_delete=ON`. Order: `user_version` from the header and through the `-wal` (a newer
@@ -486,8 +564,10 @@ name, `ReadableFileInPlace`, the restore order):
 - **Restore snapshot** (`RestoreSnapshotAsync(name)`): a listed snapshot that passes its check, a `restore` snapshot first,
   then `BackupDatabase` into the live database under the writer lock (lock order: writer, then snapshot). With the server
   stopped: delete `-wal` and `-shm` and copy the snapshot over the database.
-- **Import**: `SqliteStoreImport.RunAsync` is `JsonStoreImport`'s twin; the plugin's `SqliteImportAdapter.Apply` runs in the
-  writer's transaction after an `import` snapshot, and a dry run is the same `Apply` rolled back.
+- **Import**: the plugin runs its import as one write, `RunWriteAsync(write, commit, preOpOperation: "import")`: the
+  `import` snapshot is taken in the same hold of the writer lock as the write, and with `commit: false` the write is
+  rolled back, so a dry run is the real import undone (User Ratings' data job; `ExportEnvelope` and `ImportUserMap`
+  are shared with the JSON import).
 - **Diagnostics `Store`** adds `Engine`, `Generation` (moves on every commit, restore and recovery, for caches) and
   `RestoreCount`, `LastQuickCheck`, snapshot counts, `Recovery`, `Checkpoint`, `Notice` and `Quarantines` (the newest 20,
   kept until an admin deletes them).
@@ -497,7 +577,7 @@ name, `ReadableFileInPlace`, the restore order):
   catch, and a binding failure is `Unavailable` (`SqliteHostingTests` checks the IL).
 - **Never** call `ClearAllPools` (Jellyfin's `jellyfin.db` shares the process), ship a SQLite DLL (Deploy refuses
   `Microsoft.Data.Sqlite*`, `SQLitePCLRaw*`, `e_sqlite3`), reference a version newer than the server ships (9.0.11 on
-  10.11.5; `ServerPackagePinTests`) or call `SQLitePCL.raw`. `Release` (at stop) checkpoints and leaves only `<db>.db`.
+  10.11.5, 10.0.14 on 12.4; `ServerPackagePinTests`) or call `SQLitePCL.raw`. `Release` (at stop) checkpoints and leaves only `<db>.db`.
 
 Tests: `kit/tests/Kit.Tests/Sqlite` on real files, with `RecoveryStepFault` (tests only) failing each recovery step, and
 the recovery, busy, clock, hardening and journal suites.
@@ -509,34 +589,53 @@ A plugin with user-owned records registers one `IUserDataOwner` per store (`AddK
 maintenance step) and provides the admin actions.
 
 ```csharp
-internal sealed class RatingsUserDataOwner : IUserDataOwner
+// Tag Cloud's (Clouds/SavedCloudOwner.cs), over its JsonDocumentStore.
+internal sealed class SavedCloudOwner : IUserDataOwner
 {
-    public string Name => "userratings";
-    public bool IsReadOnly => _store.IsReadOnly;
-    public KnownUsers KnownUsers => _store.Current.KnownUsers;       // user id (N) -> last seen name
-    public IReadOnlyDictionary<Guid, int> CountRecordsByUser() => ...;
-    public Task RefreshKnownUsersAsync(IReadOnlyDictionary<Guid, string> names, CancellationToken ct) => ...;
-    public Task<string?> SnapshotBeforeAsync(string op, CancellationToken ct) => ...;   // a pre-operation snapshot
-    public Task<int> HandleUserDeletedAsync(Guid userId, DeletedUserPolicy policy, CancellationToken ct) => ...;
+    public string Name => Store.StoreName;
+    public bool IsReadOnly => Store.IsReadOnly;
+    public KnownUsers KnownUsers => Store.Current.KnownUsers ?? KnownUsers.Empty;   // user id (N) -> last seen name
+    public IReadOnlyDictionary<Guid, int> CountRecordsByUser() => CountRecordsByUser(Store.Current);
+    public Task RefreshKnownUsersAsync(IReadOnlyDictionary<Guid, string> names, CancellationToken ct)
+        => Store.RefreshKnownUsersAsync(d => /* the stored user ids */, d => d.KnownUsers, (d, known) => d with { KnownUsers = known }, names, ct);
+    public Task<string?> SnapshotBeforeAsync(string op, CancellationToken ct) => Store.PreOpSnapshotNameAsync(op, ct);
+    public async Task<int> HandleUserDeletedAsync(Guid userId, DeletedUserPolicy policy, CancellationToken ct)
+    {
+        /* remove or change the user's clouds in one UpdateAsync, counting them */
+        if (removed > 0) await Store.ForgetInBackupAsync(userId, _logger, ct);   // the .bak must not keep them
+        return removed;
+    }
     public Task<int> RemapUsersAsync(IReadOnlyDictionary<Guid, Guid> map, CancellationToken ct) => ...;
 }
 ```
 
+- **A JSON-store owner** writes these three members with the kit's helpers, as above: the store's
+  `PreOpSnapshotNameAsync(operation)`, and `JsonUserDataOwnerExtensions`' `RefreshKnownUsersAsync` (writes only when a
+  name changed; `RefreshKnownUsers` is the same change for an owner that writes through its own wrapper) and
+  `ForgetInBackupAsync` (after a deleted user's records are removed, one more write, so the store's `.bak` doesn't
+  hold them until the next change). It never throws for a failed refresh, since the removal is already saved: the
+  store logs a failed write as an Error, the helper adds a Warning naming the file and the user and returns `false`,
+  and the owner goes on with its audit record and log line. The refresh runs even when the caller's token is
+  cancelled, so it is never left undone.
 - **`KitUsers.GetAll(IUserManager)`** is the only way to list users: 10.11.5's `Users` property became `GetUsers()` in
-  10.11.9, so a direct read throws on the other (`KitUsersCoverageTests` checks sources and assemblies).
+  10.11.9 (12 has only the method), so a direct read throws on the other (`KitUsersCoverageTests` checks sources and assemblies).
+  `KitUsers.NamesById(IUserManager)` is the id-to-name map built from it (for `ExportUser.For`, `ImportUserMap.Build`,
+  `JsonStoreImport.RunAsync` and the names shown beside records); it takes an id the server lists twice once, where a
+  plain `ToDictionary` throws.
 - **Only an explicit deletion applies the policy.** `KitUserDeletedConsumer` (`UserDeletedEventArgs`) has each owner
   take a `user-deleted` snapshot (when `WouldChangeRecords`) and apply the policy (`KeepAsOrphan` if the setting can't be
   read). An owner that fails is marked `PolicyPending` and retried by each reconciliation, **only while the user is still
   gone** and the user list can be read (fail closed).
-- **The reconciler never changes a record.** It marks unknown user ids as orphans (hidden from views and aggregates via
-  `IsOrphan`, listed in Diagnostics) and refreshes `KnownUsers`. **Guard:** when more than one id, or over 10 % of the
+- **The reconciler never changes a record.** It marks unknown user ids as orphans (`IsOrphan`, listed in Diagnostics; the
+  mark hides nothing, each plugin shows such records its own way) and refreshes `KnownUsers`. **Guard:** when more than one id, or over 10 % of the
   records, would become orphans in one run, it changes nothing and says "Stored users don't match this server; was data
   restored from another server? …".
 - **Marks** live in `kit-users.json` (a kit JSON store). Users deleted here (`Deleted`, `PolicyApplied`) stay marked while
   the server doesn't know their id, so their records are never given to anyone by name. If the file can't be read,
   *Remap by name* and imports by name answer 409 (fail closed); `StartMarksEmptyAsync()` is the admin's way out
   (`KitOptions.UsersRecoveryPage`).
-- **`RemapByNameAsync(dryRun)`** (`POST /<Route>/Admin/Users/Remap?by=Name`): an unknown id whose last seen name is one
+- **`RemapByNameAsync(dryRun)`** (`POST /<Route>/Admin/Users/Remap?by=Name`; `UserReconciler.RequireByName(by)` is the
+  400 for another `by`): an unknown id whose last seen name is one
   server user's goes to that user, after a `remap` snapshot. Refused with a reason: `NoKnownName`, `NoUserWithThisName`,
   `SameNameTwice`, `DeletedOnThisServer`. With `ifPlan` (User Ratings) the real run needs the dry run's `PlanToken` and
   refuses a changed plan (409).
@@ -550,10 +649,10 @@ var envelope = ExportEnvelope.Create(options, store.ExportData(), ExportUser.For
     reconciler.DeletedUserIds), settings: config, archive: archivedRecords, serverId: host.SystemId);
 return envelope.ToFileResult(HttpContext, "userratings");   // <stem>-export-<ts>.json, Cache-Control: no-store
 
-// [HttpPost("Import")] [RequestSizeLimit(ExportEnvelope.MaxImportBytes)]; read from Request.Body, never IFormFile
+// [HttpPost("Import")] [RawBody] [RequestSizeLimit(ExportEnvelope.MaxImportBytes)]; read from Request.Body, never IFormFile
 var request = ImportRequest.Parse(mode, dryRun, mapUsersBy);   // defaults: Merge, a dry run, Id
 var report = await JsonStoreImport.RunAsync(store, await ExportEnvelope.ReadAsync(Request, ct), request, adapter,
-    options, serverUsers, reconciler.DeletedUserIds, snapshotDirectory, logger, ct);
+    options, serverUsers, reconciler.DeletedUserIds, logger, ct);
 ```
 
 - **`ExportEnvelope`**: `{Format: "jellyfin-plugin-export/1", Plugin, PluginId, PluginVersion, SchemaVersion, ExportedUtc,
@@ -577,6 +676,7 @@ to its `ItemId` so it can be found again.
 ```csharp
 var identity = ItemIdentity.Capture(item, libraryManager);             // when written, and on ItemUpdated
 if (ItemIdentity.IsRemovedBy(record.Identity, removed.Id)) { /* detach */ }   // the item, its series, season or album
+var identity = ItemIdentity.Complete(record.Identity, change.Identity);       // filled in from the capture at removal
 var result = resolver.Resolve(record.Identity, RelinkPolicy.RuntimeWithin(),
     attachedUtc: record.AttachedUtc, isVisible: IdentityResolver.VisibleTo(libraryManager, owner));
 if (result.ShouldRelink) { /* ItemId = result.ItemId; AttachedUtc */ }
@@ -585,15 +685,19 @@ var catchUp = moveJournal.CatchUp(doc.MoveJournalId, doc.LastMoveSeq);  // at st
 
 - **`IdentitySnapshot`**: `ItemId`, `Kind`, `Name`, `Year`, `ProviderIds`, `SeriesProviderIds`, `SeriesName`, `Season`,
   `Episode`, `SeriesId`, `SeasonId`, `AlbumId`, `RunTimeTicks`, `Path` (admin-only), `Extra`. `Capture` reads parents
-  through the given `ILibraryManager`, never with `Guid.Empty` (which throws on 10.11.5), and works in an `ItemRemoved`
+  through the given `ILibraryManager`, never with `Guid.Empty` (which throws on 10.11 and 12), and works in an `ItemRemoved`
   handler.
-- **Cascading removals.** A removed folder raises `ItemRemoved` once, for the folder only; `IsRemovedBy` covers the item,
+- **`ItemIdentity.Complete(stored, captured)`**: a detached record keeps the snapshot it had, completed with the one the
+  monitor captured in the `ItemRemoved` handler (each field the capture has wins; the stored instance comes back when
+  nothing changes), so its reattach has the provider ids, path and runtime the item had last.
+- **Cascading removals.** On Jellyfin 10.11 a removed folder raises `ItemRemoved` once, for the folder only (12 raises it
+  for each descendant first); `IsRemovedBy` covers the item,
   series, season and album; other folders need the verify sweep.
 
 **`IdentityResolver.Resolve`**, in order: (1) the id, **Exact**, if its parents reach the library (10.11.5's cache still
-returns a deleted artist's tracks); (2) the move journal chain from the id, counting only lines after `attachedUtc`:
+returns a deleted artist's tracks; not measured on 12); (2) the move journal chain from the id, counting only lines after `attachedUtc`:
 **Exact**, or a **pending relink** while the last line is under 7 days old; (3) the path, **Exact**, only for a
-non-blank path and an item of the expected kind (10.11.5's `FindByPath("")` answers the newest item); (4) the kind's
+non-blank path and an item of the expected kind (a blank `FindByPath` answers the newest item, on 10.11 and 12); (4) the kind's
 identifying provider ids (`Tmdb`/`Imdb`/`Tvdb` for videos, MusicBrainz and AudioDb ids for music), or an episode's
 numbers under a series sharing an id: **Strong** (a contradicting id makes it **Weak**); (5) only without Strong: same
 kind, name and year, **Weak** suggestions (at most 5). Exact always relinks; a single Strong relinks when the policy and
@@ -619,24 +723,25 @@ Tests: Kit.Tests `Library/` (the resolver's order, the journal, `CascadingRemova
 ### Background work and library changes (`Hosting/`, `Library/`)
 
 ```csharp
-internal sealed class RatingsWorker(IServerApplicationHost host, ILogger<RatingsWorker> logger) : KitBackgroundService(host, logger)
+// Tag Cloud's (Index/TagCloudIndexWorker.cs, Index/TagCloudLibraryConsumer.cs).
+internal sealed class TagCloudIndexWorker(IServerApplicationHost host, TagCloudIndex index, ILogger logger) : KitBackgroundService(host, logger)
 {
-    protected override async Task RunAsync(CancellationToken stoppingToken) { /* after the startup gate */ }
+    protected override async Task RunAsync(CancellationToken stoppingToken) { /* after the startup gate: build the index */ }
 }
 
-internal sealed class RatingsLibraryConsumer : ILibraryChangeConsumer
+internal sealed class TagCloudLibraryConsumer : ILibraryChangeConsumer
 {
-    public string Name => "Ratings";
+    public string Name => "TagCloudIndex";
     public LibraryChangeFilter Filter { get; } = new()
     {
-        Kinds = new HashSet<BaseItemKind> { BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode },
-        Ignore = (kind, item) => false,   // the plugin's own items, O(1)
-        IncludeUserData = false,          // opt-in: UserDataSaved, without playback progress
+        Kinds = new HashSet<BaseItemKind>(TitleReader.Kinds),
+        CaptureIdentity = false,          // it keeps no records on items
+        // Ignore = (kind, item) => ...   the plugin's own items, O(1); IncludeUserData = true opts in to UserDataSaved
     };
 
     public async Task HandleAsync(LibraryChangeBatch batch, CancellationToken ct)
     {
-        // Removed → the verify sweep when batch.RemovedFolders isn't empty → Added/Updated, in every batch.
+        // Removed folders or many changes: a full rebuild; otherwise the index is patched with Added/Updated/Removed.
         // DuringPostScan: IsScanRunning is true on purpose. AfterFullPass: Jellyfin's own post-scan tasks' changes.
     }
 }
@@ -644,7 +749,7 @@ internal sealed class RatingsLibraryConsumer : ILibraryChangeConsumer
 
 - **`StartupGate`** waits for `CoreStartupHasCompleted` (after Jellyfin's startup tasks, which locate ffmpeg), polled
   every second. Nothing heavy runs before.
-- **`KitBackgroundService`**: an exception escaping a `BackgroundService` stops Jellyfin 10.11.5. The kit's base waits
+- **`KitBackgroundService`**: an exception escaping a `BackgroundService` stops Jellyfin (10.11 and 12 keep .NET's default). The kit's base waits
   on the gate, runs `RunAsync`, catches everything but shutdown, and restarts after 30 s, doubling to 30 min.
   `KitAdoptionTests` requires every plugin `BackgroundService` to derive from it.
 - **`LibraryChangeMonitor`** subscribes after the gate to `ItemAdded`, `ItemUpdated`, `ItemRemoved` (and
@@ -697,8 +802,12 @@ fresh.Update(itemId, user, d => { d.Rating = 7; return true; }, UserDataSaveReas
   per set.
 - **`FreshUserData`**: the only way to read `UserItemData` before a read-modify-write; reloads the item's rows onto core's
   cached instance. Null: write nothing. It checks no access.
-- **Maintenance** (`KitMaintenanceTaskBase`): "<Plugin>: Maintenance", daily, staggered (Bookmarks 03:10, User Ratings
-  03:20, Access Roles 03:50). Steps in order, each on its own: snapshots (100), `Archive` (200), `Users` (300),
+- **Run maintenance now** (`POST /<Route>/Admin/Maintenance/Run`): `KitMaintenance.QueueNow<TTask>(taskManager, logger)`
+  queues the plugin's task and answers `{Queued, Task}` with the task's name as the server lists it; 503 without a task
+  manager.
+- **Maintenance** (`KitMaintenanceTaskBase`): "<Plugin>: Maintenance", daily, staggered: Bookmarks 03:10, User Ratings
+  03:20, Smart Search 03:30, Tag Cloud 03:40, Access Roles 03:50 (Library Maintenance has no maintenance task). Steps in
+  order, each on its own: SQLite's `IntegrityCheck` (50), snapshots (100), `Archive` (200), `Users` (300),
   `VerifySweep` (400), `ResolveDetached` (500), `Reattach` (510), the plugin's (600), SQLite's `Checkpoint` (900).
   `AddKitMaintenanceGate` holds the plugin's own work during the run (User Ratings' data jobs). The task's description
   on the Scheduled Tasks page names snapshots, plus the records whose library item is gone only with
@@ -729,7 +838,8 @@ ReservedShortcuts = _shortcuts?.ReservedCombos(user.Id) ?? [],  // capabilities:
   `ReviewTranslationApiKey`) are set (never their values), and the `Shortcuts` list; no other setting is read. Also
   each user's `shortcuts.json`, Custom Tabs' XML, Plugin Pages' list in memory, and for the importers `reviews.json` and
   `bookmark.json` (`JeDataParser`: JE 12.8–12.12's shapes, bad entries left out with a reason, other files
-  `Unreadable` with a plain reason). Files are opened read-only with sharing, XML without DTDs; **the kit never writes,
+  `Unreadable` with a plain reason; a file that can't be read is one Warning naming its full path, then Debug, and one
+  Information line naming the same path when it can be read again). Files are opened read-only with sharing, XML without DTDs; **the kit never writes,
   moves or deletes them, and never changes JE's settings**. `kit/testdata/je-data` holds the synthetic files the tests
   parse, and two hand-written stand-ins for JE's settings file: `Jellyfin.Plugin.JellyfinEnhanced.xml` (12.11's shape:
   the settings the kit reads and made-up fillers) and `Jellyfin.Plugin.JellyfinEnhanced.12.12.xml` (the same plus
@@ -807,10 +917,10 @@ doesn't leave the details buttons row (User Ratings' Rate button is the way down
 | `Api/JellyfinAuth` | Jellyfin 10.11.5's claims and `RequiresElevation` for controller tests. |
 | `PluginIdentity/*` | `build.yaml` against source, project, assembly and `GetPages()`. |
 | `Storage/StoreConformanceTests` | The JSON store suite (writes, quarantine, versions, both failed-migration cases, unknown fields, snapshots, every row of the load table, restore, export, the plugin's fixtures, the 5 MB timing). |
-| `Web/WebHostHarness` | Jellyfin 10.11.5's web pipeline in process, with `WithMvc` (validation, auth, Jellyfin's nullable-enum binder). |
+| `Web/WebHostHarness` | Jellyfin 10.11.5's web pipeline in process (12.4 has no `/emby` prefix trim), with `WithMvc` (validation, auth, Jellyfin's nullable-enum binder). |
 | `Web/JellyfinEnhancedLikeStartupFilter`, `MiddlewareStartupFilter` | A filter acting like JE 12.8's `index.html` middleware; an inline middleware at a position. |
 | `Web/KitScriptChecks`, `WebCouplingChecks`, `DashboardPageChecks` | `node --check` and the kit's JS checks of a built script; the coupling policy; dashboard pages that set HTML only from string literals. |
-| `Library/FakeLibrary` | An in-memory library behind a mocked `ILibraryManager` that behaves like 10.11.5 where it matters (`Guid.Empty` throws, a blank `FindByPath` returns the newest item, a removed folder raises one `ItemRemoved`). |
+| `Library/FakeLibrary` | An in-memory library behind a mocked `ILibraryManager` that behaves like 10.11.5 where it matters (`Guid.Empty` throws, a blank `FindByPath` returns the newest item, a removed folder raises one `ItemRemoved`, where 12.4 also raises one per descendant). |
 | `TempDirectory`, `ListLogger`, `ManualTimeProvider`, `ManualTimerProvider` | A temporary folder, a logger that keeps entries, a clock and timers that move only when told. |
 
 Every plugin's tests run the API and boundary checks and pin their public surface (Repo.Tests

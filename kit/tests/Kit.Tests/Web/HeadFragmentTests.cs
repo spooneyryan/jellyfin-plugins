@@ -120,7 +120,7 @@ public sealed class HeadFragmentTests
     public async Task TwoPluginsAndAJellyfinEnhancedLikeFilter_EachInsertOnce(bool jellyfinEnhancedOuter)
     {
         var accessRoles = WebKit.Options(prefix: "jfar", routePrefix: "AccessRoles", headFragment: _ => "<script data-jfar-head>var anyManaged = true;</script>");
-        var bookmarks = WebKit.Options(prefix: "jfbm", routePrefix: "Bookmarks", headFragment: _ => FallbackRouteHeadFragment.Build("jfbm", ("clips", "My Clips")));
+        var bookmarks = WebKit.Options(prefix: "jfbm", routePrefix: "Bookmarks", headFragment: _ => FallbackRouteHeadFragmentTests.BuildFragment("jfbm", ("clips", "My Clips")));
         var harness = new WebHostHarness();
         if (jellyfinEnhancedOuter)
         {
@@ -196,7 +196,7 @@ public sealed class HeadFragmentTests
     [Fact]
     public async Task TheGeneratedFallbackFragment_IsInsertedAsBuilt()
     {
-        var fragment = FallbackRouteHeadFragment.Build("jfkt", ("clips", "My Clips"), ("bookmarks", "My Bookmarks"));
+        var fragment = FallbackRouteHeadFragmentTests.BuildFragment("jfkt", ("clips", "My Clips"), ("bookmarks", "My Bookmarks"));
         var options = WebKit.Options(headFragment: _ => fragment);
         await using var host = await new WebHostHarness().WithStartupFilter(WebKit.Filter(options)).StartAsync();
 

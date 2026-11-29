@@ -69,17 +69,8 @@ function arClass(name) {
     return KIT_BUILD.prefix + '-page-' + name;
 }
 
-function arEl(tag, props, children) {
-    return kit.h(tag, props, children);
-}
-
-function arClear(node) {
-    while (node && node.firstChild) {
-        node.removeChild(node.firstChild);
-    }
-
-    return node;
-}
+// The kit's DOM builder under the page's own name for it.
+const arEl = kit.h;
 
 function arShow(node, shown) {
     if (shown) {
@@ -89,18 +80,10 @@ function arShow(node, shown) {
     }
 }
 
-// GUIDs arrive without dashes (Jellyfin's JSON) and may be typed with them: compared lower-case without dashes.
-function arId(id) {
-    return String(id === undefined || id === null ? '' : id).replace(/-/g, '').toLowerCase();
-}
-
-function arSameId(a, b) {
-    return arId(a) === arId(b);
-}
-
+// GUIDs arrive without dashes (Jellyfin's JSON) and may be typed with them: compared through kit.id and kit.sameId.
 function arHasId(list, id) {
     return (list || []).some(function (item) {
-        return arSameId(item, id);
+        return kit.sameId(item, id);
     });
 }
 
@@ -113,7 +96,7 @@ function arNames(items) {
 // A name an admin typed (a role's, a user's), isolated from the text around it, so a right-to-left name can't reorder the
 // sentence it sits in: <bdi> is dir="auto" and unicode-bidi: isolate.
 function arName(text) {
-    return arEl('bdi', { class: arClass('name'), text: String(text === undefined || text === null ? '' : text) });
+    return kit.bdi(text, arClass('name'));
 }
 
 // Names (or { Name } items) as isolated names with ", " between them, for a sentence's children.
@@ -148,18 +131,13 @@ function arRebaseList(was, mine, now) {
     return result;
 }
 
-function arDate(value) {
-    const date = new Date(value);
-    return value && !isNaN(date.getTime()) ? date.toLocaleString() : '';
-}
-
 function arErrorText(error, fallback) {
     return (error && error.message) || fallback || 'The server could not be reached.';
 }
 
 // A 409 Changed (the kit's write tokens): what the request's tokens say the admin read has changed since.
 function arChanged(error) {
-    return !!error && error.status === 409 && !!error.problem && error.problem.Code === 'Changed';
+    return !!error && error.status === 409 && error.code === 'Changed';
 }
 
 function arChangedText(error) {
@@ -412,25 +390,4 @@ function arRuleMatches(name, search) {
 // A chip of the Overview's status: kind ok | warning | error | info, its children the text and isolated names.
 function arChip(id, kind, children) {
     return arEl('li', { class: arClass('chip') + ' ' + arClass('chip-' + kind), 'data-chip': id, 'data-kind': kind }, children);
-}
-
-// Hands the browser a file to save (the audit export): a link to the blob, clicked and taken away again.
-function arDownload(blob, fileName) {
-    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-        throw new Error('This browser can\'t save the file.');
-    }
-
-    const url = URL.createObjectURL(blob);
-    const link = arEl('a', { href: url, download: fileName, class: arClass('download'), hidden: true });
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(function () {
-        URL.revokeObjectURL(url);
-    }, 0);
-}
-
-// A count with its noun: "1 user", "3 users".
-function arCount(count, one, many) {
-    return count + ' ' + (count === 1 ? one : (many || one + 's'));
 }

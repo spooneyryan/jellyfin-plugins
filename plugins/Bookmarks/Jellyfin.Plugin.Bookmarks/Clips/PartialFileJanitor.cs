@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -187,6 +188,7 @@ internal sealed class PartialFileJanitor
     // (null then).
     private async Task<StalePartialCleanup?> CleanUpStalePartialsAsync(CancellationToken cancellationToken)
     {
+        var started = Stopwatch.GetTimestamp();
         if (!_configurationProvider.GetConfiguration().CleanUpPartialFilesOnStartup)
         {
             _logger.LogDebug("Unfinished clip files (.partial) are left alone at startup: CleanUpPartialFilesOnStartup is off");
@@ -216,7 +218,7 @@ internal sealed class PartialFileJanitor
             {
                 // The message may name a per-user folder or a file: at Debug only.
                 notThere++;
-                _logger.LogWarning("Could not look for unfinished clip files in a clip folder ({Error}); it is looked at again at the next start", ex.GetType().Name);
+                _logger.LogWarning("Could not look for unfinished clip files in a clip folder ({Error}); it is looked at again at the next start (the clip folder {RootId}: {Reason})", ex.GetType().Name, ClipRootPaths.RootId(root), ClipFiles.DescribeFolderError(ex, root));
                 _logger.LogDebug(ex, "Could not list {Folder}", root);
                 continue;
             }
@@ -259,12 +261,13 @@ internal sealed class PartialFileJanitor
 
         var cleanup = new StalePartialCleanup(deleted, notDeleted, newer, folders, notThere);
         _logger.LogInformation(
-            "Cleaned up the unfinished clip files (.partial) of clip jobs from before the last shutdown: {Deleted} deleted, {NotDeleted} could not be deleted, {Newer} written since the server started kept, in {Folders} clip folders ({NotThere} not there)",
+            "Cleaned up the unfinished clip files (.partial) of clip jobs from before the last shutdown: {Deleted} deleted, {NotDeleted} could not be deleted, {Newer} written since the server started kept, in {Folders} clip folders ({NotThere} not there), in {Elapsed} ms",
             cleanup.Deleted,
             cleanup.NotDeleted,
             cleanup.Newer,
             cleanup.Folders,
-            cleanup.FoldersNotThere);
+            cleanup.FoldersNotThere,
+            (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return cleanup;
     }
 

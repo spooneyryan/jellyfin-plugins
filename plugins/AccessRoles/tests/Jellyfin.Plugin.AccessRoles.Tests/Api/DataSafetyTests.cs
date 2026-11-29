@@ -344,10 +344,10 @@ public sealed class DataSafetyTests
         var (overStatus, problem) = await api.JsonAsync(HttpMethod.Post, ImportPath, body: over);
         var refusedIn = watch.Elapsed;
 
-        Assert.Equal((400, AccessRolesException.TooManyRecords), (overStatus, (string?)problem!["Code"]));
+        Assert.Equal((400, AccessRolesException.TooManyRecords), (overStatus, (string?)problem!["code"]));
         Assert.True(refusedIn < TimeSpan.FromSeconds(5), $"refused in {refusedIn.TotalSeconds:F1} s");
         var (manyAssignments, tooMany) = await api.JsonAsync(HttpMethod.Post, ImportPath, body: With(1, AccessRolesDataImport.MaxUserRecords + 1).ToJsonString());
-        Assert.Equal((400, AccessRolesException.TooManyRecords), (manyAssignments, (string?)tooMany!["Code"]));
+        Assert.Equal((400, AccessRolesException.TooManyRecords), (manyAssignments, (string?)tooMany!["code"]));
 
         var at = With(AccessRolesDataImport.MaxRoles, AccessRolesDataImport.MaxUserRecords).ToJsonString();
         watch.Restart();
@@ -382,15 +382,15 @@ public sealed class DataSafetyTests
         foreach (var body in new[] { inData, inARole, inUsers, export.ToJsonString() })
         {
             var (status, problem) = await api.JsonAsync(HttpMethod.Post, ImportPath, body: body);
-            Assert.True((status, (string?)problem?["Code"]) == (400, AccessRolesException.InvalidData), status + " " + problem?.ToJsonString());
+            Assert.True((status, (string?)problem?["code"]) == (400, AccessRolesException.InvalidData), status + " " + problem?.ToJsonString());
         }
 
         var paths = api.Web.Services.GetRequiredService<AccessRolesPaths>();
-        Directory.CreateDirectory(paths.SnapshotsDirectory);
+        Directory.CreateDirectory(Path.Combine(paths.Root, "snapshots"));
         const string Name = "accessroles-20261018-031000.json";
-        await File.WriteAllTextAsync(Path.Combine(paths.SnapshotsDirectory, Name), """{"Version":1,"Roles":[{"Id":"7a1b2c3d-4e5f-4071-8293-a4b5c6d7e8f9","Name":"Guest","Name":"Twice","Locks":[],"Libraries":{"Mode":"NotManaged","Refs":[]},"CreatedUtc":"2026-10-01T00:00:00Z","UpdatedUtc":"2026-10-01T00:00:00Z"}],"Assignments":[],"Ledger":{}}""", token);
+        await File.WriteAllTextAsync(Path.Combine(Path.Combine(paths.Root, "snapshots"), Name), """{"Version":1,"Roles":[{"Id":"7a1b2c3d-4e5f-4071-8293-a4b5c6d7e8f9","Name":"Guest","Name":"Twice","Locks":[],"Libraries":{"Mode":"NotManaged","Refs":[]},"CreatedUtc":"2026-10-01T00:00:00Z","UpdatedUtc":"2026-10-01T00:00:00Z"}],"Assignments":[],"Ledger":{}}""", token);
         var (restore, refused) = await api.JsonAsync(HttpMethod.Post, RestorePath + "?name=" + Name);
-        Assert.True((restore, (string?)refused?["Code"]) == (409, AccessRolesException.InvalidData), restore + " " + refused?.ToJsonString());
+        Assert.True((restore, (string?)refused?["code"]) == (409, AccessRolesException.InvalidData), restore + " " + refused?.ToJsonString());
         Assert.Equal("Family", api.Store.Current.Roles.Single().Name);
     }
 
@@ -412,11 +412,11 @@ public sealed class DataSafetyTests
 
         var (early, refused) = await api.JsonAsync(HttpMethod.Post, "/AccessRoles/Admin/Sync?confirmRestore=true");
 
-        Assert.Equal((409, AccessRolesException.DryRunRequired), (early, (string?)refused!["Code"]));
+        Assert.Equal((409, AccessRolesException.DryRunRequired), (early, (string?)refused!["code"]));
         Assert.True(File.Exists(paths.RestoreHoldFile));
         var (_, plan) = await api.JsonAsync(HttpMethod.Post, "/AccessRoles/Admin/Sync?dryRun=true");
         var (noPlan, planRefused) = await api.JsonAsync(HttpMethod.Post, "/AccessRoles/Admin/Sync?confirmRestore=true");
-        Assert.Equal((400, AccessRolesException.IfPlanRequired), (noPlan, (string?)planRefused!["Code"]));
+        Assert.Equal((400, AccessRolesException.IfPlanRequired), (noPlan, (string?)planRefused!["code"]));
         Assert.True(File.Exists(paths.RestoreHoldFile));
         var (confirmed, _) = await api.JsonAsync(HttpMethod.Post, "/AccessRoles/Admin/Sync?confirmRestore=true&ifPlan=" + Uri.EscapeDataString((string)plan!["PlanToken"]!));
         Assert.Equal(200, confirmed);
@@ -436,7 +436,7 @@ public sealed class DataSafetyTests
         var old = Guid.NewGuid();
         var family = api.Store.Current.Roles.Single();
         await api.Store.UpdateAsync(d => d with { Assignments = [.. d.Assignments, new RoleAssignment { UserId = old, RoleIds = [family.Id], UpdatedUtc = Now }], KnownUsers = d.KnownUsers.With(old, viewer.Username) }, token);
-        var snapshot = Path.GetFileName(await api.Store.Documents.SnapshotAsync(paths.SnapshotsDirectory, 5, token))!;
+        var snapshot = Path.GetFileName(await api.Store.Documents.SnapshotAsync(5, token))!;
         await api.Store.UpdateAsync(d => d with { Assignments = [], KnownUsers = d.KnownUsers.Without(old) }, token);
         kid.Username = "kid (renamed)";
 
@@ -474,7 +474,7 @@ public sealed class DataSafetyTests
     private static async Task<string> SnapshotThenChangeAsync(AccessRolesApi api, CancellationToken token)
     {
         var paths = api.Web.Services.GetRequiredService<AccessRolesPaths>();
-        var snapshot = await api.Store.Documents.SnapshotAsync(paths.SnapshotsDirectory, 5, token);
+        var snapshot = await api.Store.Documents.SnapshotAsync(5, token);
         await api.Store.UpdateAsync(d => d with { Roles = [d.Roles[0] with { Name = "Family (changed)", Libraries = d.Roles[0].Libraries with { Refs = [d.Roles[0].Libraries.Refs[0]] } }] }, token);
         return Path.GetFileName(snapshot!);
     }
@@ -482,7 +482,7 @@ public sealed class DataSafetyTests
     // A file where the pre-operation snapshots' folder goes: the restore's snapshot before its save can't be written.
     private static void BreakPreOpSnapshots(AccessRolesPaths paths)
     {
-        var preOp = Path.Combine(paths.SnapshotsDirectory, SnapshotOperations.Folder);
+        var preOp = Path.Combine(Path.Combine(paths.Root, "snapshots"), SnapshotOperations.Folder);
         if (Directory.Exists(preOp))
         {
             Directory.Delete(preOp, recursive: true);

@@ -8,6 +8,8 @@ using Jellyfin.Data.Events;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.SmartSearch.Query.Execution;
 
@@ -48,6 +50,7 @@ internal sealed class ResultCache : IDisposable
     private readonly Func<TimeSpan> _lifetime;
     private readonly Func<long> _idBudget;
     private readonly ITimer _sweep;
+    private readonly ILogger _logger;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, CachedResult> _byToken = new(StringComparer.Ordinal);
     private readonly Dictionary<(Guid User, string Hash, long Bucket), string> _byQuery = [];
@@ -68,7 +71,8 @@ internal sealed class ResultCache : IDisposable
     /// <param name="lifetime">The sliding lifetime (<c>ResultCacheSeconds</c>, read on each use).</param>
     /// <param name="idBudget">The most ids all entries hold together (<c>MaxCachedResultIds</c>, read on each store);
     /// <c>null</c> for the default.</param>
-    public ResultCache(ILibraryManager? library, IUserDataManager? userData, IUserManager? users, TimeProvider time, Func<TimeSpan> lifetime, Func<long>? idBudget = null)
+    /// <param name="logger">The cache's logger (results dropped for the id budget, at Debug); <c>null</c> logs nothing.</param>
+    public ResultCache(ILibraryManager? library, IUserDataManager? userData, IUserManager? users, TimeProvider time, Func<TimeSpan> lifetime, Func<long>? idBudget = null, ILogger<ResultCache>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(lifetime);
@@ -78,6 +82,7 @@ internal sealed class ResultCache : IDisposable
         _time = time;
         _lifetime = lifetime;
         _idBudget = idBudget ?? (() => EngineSettings.DefaultMaxCachedResultIds);
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
         if (_library is not null)
         {
             _library.ItemAdded += OnItemChanged;
@@ -213,14 +218,19 @@ internal sealed class ResultCache : IDisposable
             var budget = _idBudget();
             if (_ids > budget)
             {
+                var dropped = 0;
                 foreach (var old in _byToken.Values.OrderBy(e => e.LastUse).ToList())
                 {
                     Remove(old);
+                    dropped++;
                     if (_ids <= budget)
                     {
                         break;
                     }
                 }
+
+                // Their next pages are evaluated again (Reevaluated); many of these mean MaxCachedResultIds is low.
+                _logger.LogDebug("Dropped {Count} cached results to stay within {Budget} ids (MaxCachedResultIds)", dropped, budget);
             }
 
             return entry.Token;

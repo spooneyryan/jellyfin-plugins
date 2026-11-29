@@ -4,12 +4,15 @@
 // Node's realm: the page's window, document, fetch and Event become globals for it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { resolveObjectURL } from 'node:buffer';
 import { pathToFileURL } from 'node:url';
 import { createPage } from '../../../../../kit/web/tests/fake-dom.mjs';
 
 const file = process.env.KIT_ADMIN_SCRIPT;
 const skip = !file ? 'KIT_ADMIN_SCRIPT is not set' : false;
+// The Jellyfin line the module was built for (KIT_BUILD.jellyfin): '10.11' or '12'.
+const JELLYFIN_LINE = skip ? '' : (/"jellyfin":"([^"]+)"/.exec(fs.readFileSync(file, 'utf8')) || [])[1];
 let imports = 0;
 
 const DIAGNOSTICS = '/LibraryMaintenance/Admin/Diagnostics';
@@ -359,6 +362,18 @@ test('server values are written as text', { skip }, async () => {
     assert.ok(body.textContent.includes('DeeperDeepest2 entries'), body.textContent);
 });
 
+test('Diagnostics: an entry the server couldn\'t describe ({ FailedEntry, Error }) is one line in words, as text', { skip }, async () => {
+    const hostile = '<img src=x onerror=alert(1)>';
+    const { page } = await start({ diagnostics: diagnostics({ Store: { FailedEntry: true, Error: hostile }, Users: { FailedEntry: true } }) });
+
+    const failed = page.document.getElementById('LibraryMaintenanceDiagnosticsBody').querySelectorAll('.lmDiagnosticsFailed').map((p) => p.textContent);
+    assert.deepEqual(failed, ['Couldn\'t be read (' + hostile + '). The server log has the details.', 'Couldn\'t be read. The server log has the details.']);
+    const body = page.document.getElementById('LibraryMaintenanceDiagnosticsBody').textContent;
+    assert.ok(!body.includes('FailedEntry'), body);
+    assert.ok(body.includes('PluginVersion1.0.4.0'), body);
+    assert.equal(page.errors.length, 0, page.errors.join('\n'));
+});
+
 test('a failed load says what the server said, on its own tab', { skip }, async () => {
     const { page, root } = await start({
         failure: { status: 500, body: { title: 'Error', detail: 'The diagnostics could not be read.' } },
@@ -475,6 +490,32 @@ test('a rebuild over an index shows Updating…; a scan, a failed build and brok
     await page.advance(2000);
     assert.deepEqual(banners.childNodes.map((n) => n.textContent), ['Library scan in progress; results may be incomplete.']);
     assert.equal(details.querySelectorAll('tr').length, 2);
+});
+
+test('an index that reads no library because every chosen one is gone or disabled says so, and opens Settings', { skip }, async () => {
+    const { page } = await start({ index: index({ Movies: 0, Entries: 0, Libraries: [], BuildMs: 42, MissingLibraries: 2 }) });
+    const banners = page.document.getElementById('LibraryMaintenanceDuplicatesBanners');
+    assert.ok(banners.textContent.startsWith('The libraries chosen in Settings can\'t be read: they are no longer on this server, or they are disabled in Jellyfin. Choose the libraries again in Settings, or enable them in Jellyfin\'s library settings.'), banners.textContent);
+    assert.ok(!banners.textContent.includes('No movie libraries found'), banners.textContent);
+    const open = banners.querySelector('button');
+    assert.equal(open.textContent, 'Open Settings');
+    open.click();
+    await page.flush();
+    assert.equal(page.document.getElementById('LibraryMaintenanceTabSettings').getAttribute('aria-selected'), 'true');
+    assert.equal(page.errors.length, 0, page.errors.join('\n'));
+});
+
+test('an index that reads some chosen libraries while others are gone or disabled says how many it leaves out, and opens Settings', { skip }, async () => {
+    const { page } = await start({ index: index({ MissingLibraries: 1 }) });
+    const banners = page.document.getElementById('LibraryMaintenanceDuplicatesBanners');
+    assert.equal(banners.childNodes.length, 1, banners.textContent);
+    assert.ok(banners.textContent.startsWith('1 library chosen in Settings can\'t be read: no longer on this server, or disabled in Jellyfin. The groups come from the others.'), banners.textContent);
+    const open = banners.querySelector('button');
+    assert.equal(open.textContent, 'Open Settings');
+    open.click();
+    await page.flush();
+    assert.equal(page.document.getElementById('LibraryMaintenanceTabSettings').getAttribute('aria-selected'), 'true');
+    assert.equal(page.errors.length, 0, page.errors.join('\n'));
 });
 
 test('a built index with no movie libraries says so; a refused rebuild says why', { skip }, async () => {
@@ -610,7 +651,7 @@ test('the first open asks for the groups at once and shows the cards: the keep f
 });
 
 test('an edition chip names the edition in its usual capitals, not in the server\'s lower case', { skip }, async () => {
-    // The third review: the server compares editions in lower case ("extended"); the chip said so too.
+    // The server compares editions in lower case ("extended"); the chip said so too.
     const editions = ['extended', 'director\'s cut', 'imax edition', '3d', 'extended cut'];
     const entries = editions.map((edition, i) => entry({ ItemId: '0000000000000000000000000000ed' + i.toString().padStart(2, '0'), Edition: edition }));
     const { root } = await start({ groups: groupsPage({ Items: [group(1, { Entries: entries, SuggestedKeepId: entries[0].ItemId })] }) });
@@ -699,7 +740,7 @@ test('Load more asks for the next page, keeps the focus with the new cards, and 
 });
 
 test('a failed Load more keeps the cards, Load more and its focus, says why next to it, and asks for that page again', { skip }, async () => {
-    // The third review: the failure wiped the 50 cards and Load more, the focus fell to the page's body, and the retry
+    // The failure wiped the 50 cards and Load more, the focus fell to the page's body, and the retry
     // asked for the first page.
     const first = Array.from({ length: 50 }, (_, i) => group(i + 1));
     const { page, root } = await start({ groups: groupsPage({ Items: first, GroupCount: 60, TotalRecordCount: 60 }) });
@@ -1192,7 +1233,7 @@ test('the Settings tab shows the saved settings: switches, selects that keep a n
 
 // The web client's and Move's switches are on the tab (before 1.0.2 they were only in the settings file),
 // with the note that Disable on Jellyfin's Plugins page deletes the plugin on 10.11.5, and a save sends them.
-test('the Settings tab has the web client\'s and Move\'s switches, says not to use Disable, and saves them', { skip }, async () => {
+test('the Settings tab has the web client\'s and Move\'s switches, says not to use Disable on Jellyfin 10.11, and saves them', { skip }, async () => {
     const view = settingsView({ EnableWebUi: false, MoveEnabled: true, ShowInItemMenu: false, ReportWebAnchorProblems: true });
     const { page } = await start({ settings: view, params: { tab: 'settings' } });
     const ids = ['LibraryMaintenanceSettingsWebUi', 'LibraryMaintenanceSettingsMove', 'LibraryMaintenanceSettingsItemMenu', 'LibraryMaintenanceSettingsAnchorReports'];
@@ -1201,8 +1242,16 @@ test('the Settings tab has the web client\'s and Move\'s switches, says not to u
     assert.deepEqual(ids.map((id) => byId(page, id).getAttribute('role')), ['switch', 'switch', 'switch', 'switch']);
     assert.deepEqual(ids.map((id) => byId(page, id).getAttribute('aria-checked')), ['false', 'true', 'false', 'true']);
     assert.deepEqual(ids.map((id) => byId(page, id).getAttribute('aria-describedby')), ids.map((id) => id + 'Hint'));
-    assert.match(textOf(page, 'LibraryMaintenanceSettingsWebNote'), /not Disable on Jellyfin's Plugins page, which can remove the plugin at the next start\./);
-    assert.match(textOf(page, 'LibraryMaintenanceSettingsMoveHint'), /^This version only previews a move: nothing is moved\./);
+    if (JELLYFIN_LINE === '12') {
+        assert.equal(byId(page, 'LibraryMaintenanceSettingsWebNote'), null, 'Jellyfin 12 keeps a disabled plugin');
+    } else {
+        assert.match(textOf(page, 'LibraryMaintenanceSettingsWebNote'), /not Disable on Jellyfin's Plugins page, which can remove the plugin at the next start\./);
+    }
+
+    assert.equal(byId(page, 'LibraryMaintenanceSettingsMoveUnsupported').classList.contains('hide'), true);
+    assert.equal(byId(page, 'LibraryMaintenanceSettingsMoveFields').classList.contains('hide'), false);
+    assert.equal(byId(page, 'LibraryMaintenanceSettingsFolders').getAttribute('placeholder'), 'D:\\Movies\\Trailers');
+    assert.match(textOf(page, 'LibraryMaintenanceSettingsMoveHint'), /^Move only previews: it shows what a move would do, and nothing is moved\./);
 
     answer(page, SETTINGS, { Changes: [{ Field: 'EnableWebUi', Label: 'Add Library Maintenance to the web client', From: 'Off', To: 'On' }, { Field: 'MoveEnabled', Label: 'Move media', From: 'On', To: 'Off' }] });
     byId(page, 'LibraryMaintenanceSettingsWebUi').click();
@@ -1216,6 +1265,24 @@ test('the Settings tab has the web client\'s and Move\'s switches, says not to u
     assert.deepEqual(sent[0].body, savedSettings({ EnableWebUi: true, MoveEnabled: false, ShowInItemMenu: false }));
     assert.equal(textOf(page, 'LibraryMaintenanceSettingsMessage'), 'Saved: Add Library Maintenance to the web client, Move media.');
     assert.deepEqual(ids.map((id) => byId(page, id).getAttribute('aria-checked')), ['true', 'false', 'false', 'true']);
+    assert.equal(page.errors.length, 0, page.errors.join('\n'));
+});
+
+test('on a server that isn\'t Windows the Settings tab says Move needs one instead of its switches, and a save keeps them', { skip }, async () => {
+    const view = settingsView({ EnableWebUi: true, MoveEnabled: true, ShowInItemMenu: false, ReportWebAnchorProblems: true }, { MoveSupported: false });
+    const { page } = await start({ settings: view, params: { tab: 'settings' } });
+    const note = byId(page, 'LibraryMaintenanceSettingsMoveUnsupported');
+    assert.equal(note.classList.contains('hide'), false);
+    assert.equal(textOf(page, 'LibraryMaintenanceSettingsMoveUnsupported'), 'Move media needs a Windows server. This server isn\'t one, so Library Maintenance adds nothing to the web client here; Duplicates works as usual.');
+    assert.equal(byId(page, 'LibraryMaintenanceSettingsMoveFields').classList.contains('hide'), true);
+    assert.equal(byId(page, 'LibraryMaintenanceSettingsFolders').getAttribute('placeholder'), '/media/movies/trailers');
+
+    answer(page, SETTINGS, { Changes: [{ Field: 'WarmIndexAfterScan', Label: 'Build the index after every library scan', From: 'On', To: 'Off' }] });
+    byId(page, 'LibraryMaintenanceSettingsWarm').click();
+    page.respond('GET', SETTINGS, settingsView({ WarmIndexAfterScan: false, ShowInItemMenu: false }, { MoveSupported: false, Version: 'fedcba9876543210' }));
+    byId(page, 'LibraryMaintenanceSettingsSave').click();
+    await page.flush();
+    assert.deepEqual(posts(page, SETTINGS)[0].body, savedSettings({ WarmIndexAfterScan: false, ShowInItemMenu: false }), 'the hidden switches keep their saved values');
     assert.equal(page.errors.length, 0, page.errors.join('\n'));
 });
 
@@ -1341,7 +1408,7 @@ test('a preview without counts says why, with the libraries and folders that cha
 
 test('a save over settings saved since offers to reload them; a refused value says why; a wait out of range never leaves the page', { skip }, async () => {
     const { page } = await start({ params: { tab: 'settings' } });
-    // Told apart by the 409's code, never its words (the third review): reworded here on purpose.
+    // Told apart by the 409's code, never its words: reworded here on purpose.
     const stale = 'Someone else saved first.';
     page.respond('POST', SETTINGS, { title: 'Conflict', detail: stale, code: 'SettingsChanged' }, 409);
     type(page, 'LibraryMaintenanceSettingsMode', 'Title', 'change');
@@ -1620,4 +1687,45 @@ test('Diagnostics shows the index\'s numbers: its entries, each version state, t
     const summary = offPage.page.document.getElementById('LibraryMaintenanceDiagnosticsSummary');
     assert.ok(summary.textContent.includes(TURNED_OFF));
     assert.equal(summary.querySelectorAll('[role="alert"]').length, 0);
+});
+
+// The dashboard stub (Configuration/LibraryMaintenanceJs.js), as jellyfin-web runs it: a module whose default export
+// gets the view, imported from a data: URL here; ApiClient.getUrl names the AdminScript module.
+const STUB = new URL('../../../Jellyfin.Plugin.LibraryMaintenance/Configuration/LibraryMaintenanceJs.js', import.meta.url);
+
+async function runStub(adminScriptUrl) {
+    const page = createPage();
+    globalThis.window = page.context;
+    globalThis.document = page.document;
+    page.installApiClient({ userId: 'admin-1', admin: true });
+    globalThis.ApiClient = { getUrl: () => adminScriptUrl };
+    const unhandled = [];
+    const listener = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', listener);
+    try {
+        const stub = await import('data:text/javascript;base64,' + Buffer.from(fs.readFileSync(STUB, 'utf8')).toString('base64'));
+        const view = page.element('div', { id: 'LibraryMaintenanceConfigPage' });
+        const note = page.element('p', { id: 'LibraryMaintenanceScriptNote' }, ['Loading the page…']);
+        view.append(note);
+        page.document.body.append(view);
+        new stub.default(view, {});
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        await page.flush();
+        return { note, unhandled };
+    } finally {
+        process.off('unhandledRejection', listener);
+        delete globalThis.ApiClient;
+    }
+}
+
+test('the stub says so on the page when the script doesn\'t load or its mount throws, with no unhandled rejection', async () => {
+    const throwing = await runStub('data:text/javascript,' + encodeURIComponent('export function mount() { throw new Error("broken"); }'));
+    assert.equal(throwing.note.textContent, 'The Library Maintenance page could not start. Reload the page; if it stays like this, the browser\'s console has the details.');
+    assert.equal(throwing.note.getAttribute('role'), 'alert');
+    assert.deepEqual(throwing.unhandled, []);
+
+    const missing = await runStub(new URL('./no-such-admin-script.mjs', import.meta.url).href);
+    assert.equal(missing.note.textContent, 'The Library Maintenance page could not load its script. Reload the page; if it stays like this, the server log has the details.');
+    assert.equal(missing.note.getAttribute('role'), 'alert');
+    assert.deepEqual(missing.unhandled, []);
 });

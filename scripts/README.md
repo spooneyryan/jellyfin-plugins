@@ -13,32 +13,46 @@ in Windows PowerShell 5.1 (or PowerShell 7) and Node 22. The PowerShell scripts 
   [User Ratings](#user-ratings-checks), [Library Maintenance](#library-maintenance-checks),
   [Access Roles](#access-roles-checks), [Smart Search](#smart-search-checks), [Tag Cloud](#tag-cloud-checks)
 - [Release and install tooling](#release-and-install-tooling): [releasing a plugin](#releasing-a-plugin)
-  (`Package-Release.ps1`, `Test-ReleaseCatalog.ps1`, `serve-release.mjs`), `Install-RealServer.ps1`
+  (`Package-Release.ps1`, `Test-ReleaseCatalog.ps1`, `serve-release.mjs`), [docker-smoke.mjs](#docker-smokemjs),
+  `Install-RealServer.ps1`
 - [Troubleshooting](#troubleshooting)
 
-**What you need:** Windows, an installed Jellyfin 10.11.x in `C:\ProgramData\Jellyfin\Server` (only read: its
-`jellyfin.exe`, `ffmpeg.exe`, `jellyfin-web` and community plugin folders are copied; `-JellyfinDir` points elsewhere),
-the .NET SDK the root [DEVELOPMENT.md](../DEVELOPMENT.md) names, Node 22, and Chrome or Edge for the webchecks. Free
-memory is limited: run one sandbox at a time and stop it when done.
+**What you need:** the sandbox tooling is Windows-only (building is not: see the root
+[DEVELOPMENT.md](../DEVELOPMENT.md)). It needs Windows PowerShell 5.1 (or PowerShell 7), a Jellyfin program folder
+(below), the .NET 10 SDK, Node 22, and Chrome or Edge for the webchecks. The checkout must be on drive C:, because the sandbox
+media is generated in the checkout's `.sandbox\media`, and `New-SandboxMedia.ps1` writes media only on drive C:, never
+on a drive that may hold a real library. The one script that runs elsewhere is
+[docker-smoke.mjs](#docker-smokemjs), which needs Docker instead. A sandbox is a whole Jellyfin server: running one at a
+time, and stopping it when done, keeps memory use down.
+
+**Getting a Jellyfin to run the sandboxes.** A sandbox runs `jellyfin.exe`, its bundled `ffmpeg.exe` and its
+`jellyfin-web` from a Jellyfin program folder, which it only reads. For the released line, download the Jellyfin 12.4
+zip for Windows, unpack it anywhere and pass that folder with `-JellyfinDir`; a sandbox remembers it in its
+`sandbox.json`, so later starts and probes' restarts need no `-JellyfinDir`. Without it the scripts look in
+`C:\ProgramData\Jellyfin\Server`. The line the sandbox's plugins are built for follows the Jellyfin in that folder
+(12.x builds from `build.12.yaml`, 10.11.x from `build.yaml`). The `bare` sandbox needs nothing more. The others also
+copy community plugins (File Transformation and Plugin Pages; for `je` also Jellyfin Enhanced, Custom Tabs and
+JavaScript Injector) from the program folder's `plugins` folder, or from `-CommunityFrom <plugins folder>`: install
+them in a Jellyfin of your own first, or use `bare`.
 
 ## Quick start
 
 ```powershell
-./scripts/dev-server.ps1 -Name default -Background        # build (Debug), deploy, start, wait, check the log
-./scripts/Initialize-Sandbox.ps1 -Name default            # wizard, users, media and libraries, scan, download-task and /api-docs checks (safe to re-run)
-node scripts/index-probe.mjs --sandbox default            # the index.html injection over raw HTTP
-node scripts/webcheck.mjs --sandbox default --steps bookmarks-ui.json --out result.json   # a webcheck (steps in scripts/webchecks)
-node scripts/bookmarks-api-probe.mjs --sandbox default    # an API probe: one JSON result, exit 0 when every check passed
-./scripts/Set-SandboxPluginConfig.ps1 -Name default -Plugin Bookmarks -Set @{ EnablePageDemo = $true }   # change a setting
-./scripts/Stop-Sandbox.ps1 -Name default
+./scripts/dev-server.ps1 -Name bare -JellyfinDir <Jellyfin 12.4 folder> -Background   # build (Debug), deploy, start, wait, check the log
+./scripts/Initialize-Sandbox.ps1 -Name bare               # wizard, users, media and libraries, scan, download-task and /api-docs checks (safe to re-run)
+node scripts/index-probe.mjs --sandbox bare               # the index.html injection over raw HTTP
+node scripts/webcheck.mjs --sandbox bare --steps kit-boot.json --out result.json   # a webcheck (steps in scripts/webchecks)
+node scripts/bookmarks-api-probe.mjs --sandbox bare       # an API probe: one JSON result, exit 0 when every check passed
+./scripts/Set-SandboxPluginConfig.ps1 -Name bare -Plugin Bookmarks -Set @{ EnablePageDemo = $true }   # change a setting
+./scripts/Stop-Sandbox.ps1 -Name bare
 ```
 
-- **Prerequisites.** Windows with Windows PowerShell 5.1, a local **Jellyfin 10.11.5** install (the sandboxes run its
-  `jellyfin.exe`, web client and bundled `ffmpeg.exe` from its program folder, only read: `C:\ProgramData\Jellyfin\Server`
-  by default, another with `-JellyfinDir`), the .NET SDK (`RELEASE_SDK` in `.github/workflows/ci.yml`), Node.js 22, and
-  Chrome or Edge for the webchecks. Tested on Windows only.
+- **Prerequisites.** See "What you need" above. The .NET SDK releases are built with is `RELEASE_SDK` in
+  `.github/workflows/ci.yml`. Most checks below are written for the `default` sandbox, which also needs the community
+  plugins.
 - **Seeding.** `Initialize-Sandbox.ps1` starts the sandbox when it isn't running and generates the media
-  (`New-SandboxMedia.ps1`) when it is missing, so it alone seeds a new sandbox.
+  (`New-SandboxMedia.ps1`, with the ffmpeg of the Jellyfin the sandbox runs) when it is missing, so it alone seeds a
+  new sandbox.
 - **Other sandboxes.** `-Name je` (ours next to Jellyfin Enhanced), `bare`, `baseurl`, `move`, `access`: see
   [Standard sandboxes](#standard-sandboxes). Access Roles runs alone:
   `./scripts/dev-server.ps1 -Name access -Port 8103 -Plugins AccessRoles -Community FileTransformation,PluginPages -Background`.
@@ -99,6 +113,11 @@ node scripts/bookmarks-api-probe.mjs --sandbox default    # an API probe: one JS
   JE also fetches a missing asset when a page asks its CDN proxy (`/JellyfinEnhanced/cdn/…`), so `webcheck.mjs` blocks
   that route (`sandbox-policy.mjs`). In your own browser JE tries, the dead proxy refuses, the route answers 404, and JE
   carries on without the asset.
+- **The plugins log at Debug.** Before every start `dev-server.ps1` adds `"Jellyfin.Plugin.<Folder>": "Debug"` for each
+  plugin under `Serilog:MinimumLevel:Override` in `data/config/logging.json`, which Jellyfin reads over its
+  `logging.default.json` (`Set-SandboxPluginLogLevel`). Some probes read the per-item lines (User Ratings' lifecycle
+  probe: "Rating <id> moved from item ..."). A `logging.json` of your own keeps everything it has, a level it sets for
+  a plugin included; only the missing overrides are added.
 - **Only our own processes are stopped**, by recorded PID, after checking the command line (the sandbox's
   `--datadir`, or its browser profile folder). Nothing is stopped by name.
 - **Sandbox passwords** are generated, stored only in `.sandbox/<name>/credentials.json` (gitignored) and never printed.
@@ -242,7 +261,8 @@ Builds `plugins/<Plugin>` (Release by default), checks the output, and installs 
 - **`-SourceRoot <checkout>`** builds another checkout's `plugins/<Plugin>` with its `build.yaml`, into a folder only
   this run uses (`artifacts\builds\<Plugin>-<Configuration>-<yyyyMMdd-HHmmss>-<id>`), so another build landing in
   `artifacts\deploy` meanwhile can't be installed instead. Each DLL and PDB there must be the compiler's output in that
-  checkout's `obj\<Configuration>\<framework>` (`Assert-BuildIsCompilerOutput`), or nothing is installed. After the
+  checkout's `obj\<Configuration>\<framework>` (`obj\j12\<Configuration>\<framework>` for a Jellyfin 12 build;
+  `Assert-BuildIsCompilerOutput`), or nothing is installed. After the
   install the build is copied to `artifacts\deploy\<Plugin>\<Configuration>` for `-NoBuild`, and the run's folder is
   removed (also after a failure). It builds with `--disable-build-servers`, so the worktree can be removed right after.
   Not with `-NoBuild`.
@@ -359,7 +379,8 @@ node scripts/webcheck.mjs --help
 | `--sandbox <name>` | the sandbox (default `default`); URL from its `sandbox.json` |
 | `--url <url>` | a base URL instead (loopback only, never the real server's port 8096) |
 | `--steps <file>` | the steps file (relative paths: the current folder, then `scripts/webchecks/`) |
-| `--browser chrome\|edge` | default chrome, falling back to edge |
+| `--browser chrome\|edge` | default chrome, falling back to edge, from their standard folders |
+| `--browser-path <exe>` | another Chrome, Edge or Chromium executable (a per-user Chrome, say); the `WEBCHECK_BROWSER` environment variable does the same. Helper processes left behind are only looked for under the names `chrome.exe` and `msedge.exe` |
 | `--headed` | show the browser window |
 | `--timeout <ms>` | default step timeout (20000) |
 | `--fail-on-exception` | fail on an uncaught page exception (except jellyfin-web's known noise) |
@@ -409,15 +430,17 @@ itself.
 
 **jellyfin-web's known noise** (`page-noise.mjs`, tested by `scripts/tests/page-noise.test.mjs`): exceptions
 jellyfin-web throws in a headless browser whatever the page does are kept in `exceptions` with `"known": "<what it
-is>"`, and neither `noExceptions` nor `--fail-on-exception` counts them. It holds one: 10.11 answers a
+is>"`, and neither `noExceptions` nor `--fail-on-exception` counts them. It holds two. 10.11 answers a
 `LibraryChanged` event with a "New Movie" notification through the service worker without checking the permission,
 so `TypeError: Failed to execute 'showNotification' …` is thrown whenever a scan adds an item while a page is open.
+12.4's scroll buttons (the arrows of a row of cards) call their `scrollHandler` in the next frame even when the page
+left before it, so `TypeError: t.scrollHandler is not a function` is thrown when a check signs in and goes straight on.
 Exceptions that belong to one page stay in the `ignore` of the webchecks that meet them.
 
 Other expected noise, not caused by our plugins:
 
-- `GET /CustomRatings/script` 404: the installed `index.html`, and so every sandbox's copy, carries a stale
-  `<script plugin="CustomRatings">` tag. With a BaseUrl it is answered with a 302 to `<BaseUrl>/web/` and reported as
+- `GET /CustomRatings/script` 404: an `index.html` that a removed plugin left a `<script plugin="CustomRatings">` tag
+  in carries it into every sandbox's copy of the web client. With a BaseUrl it is answered with a 302 to `<BaseUrl>/web/` and reported as
   `SyntaxError: Unexpected token '<'`; use `"ignore": "/CustomRatings/script"` on `noExceptions` there.
 - `GET /web/null` 404 on a details page: the image card of an item without images (image fetchers are off).
 - The blocked Chromecast sender (`https://www.gstatic.com/cv/js/sender/v1/cast_sender.js`).
@@ -434,7 +457,10 @@ runs them all.
 
 The shared kit, checked through Bookmarks (its reference plugin) and its developer demos. A demo is an admin-only
 Bookmarks feature behind its own setting, off by default and not on the settings page; the probe turns it on and back
-off, and checks that it answers 403 `urn:jellyfin-plugin-kit:feature-disabled` while off.
+off, and checks that it answers 403 `urn:jellyfin-plugin-kit:feature-disabled` while off. The demos are compiled only
+into a build with `IncludeKitDemos` (`plugins/Bookmarks/KitDemos.props`): a Debug build, which `dev-server.ps1` deploys by
+default. A sandbox started with `-Configuration Release` has no demo settings, routes or pages, so these probes and the
+`pages-*.json` webchecks need a Debug sandbox.
 
 ### index-probe.mjs
 
@@ -449,8 +475,11 @@ node scripts/index-probe.mjs --sandbox default [--plugin Bookmarks] [--fault] [-
 - `--timing <n>`: GETs timed with the web UI on and off (default 10; 0 skips).
 - `--wait <s>`: wait for File Transformation's late tags (default 60).
 
-Covers: each plugin's tag once and uncached across URL variants (legacy prefixes, BaseUrl, `Range`), an anonymous
-cached `ClientScript`, other responses still compressed, `EnableWebUi=false` removing only that tag, community tags once
+Covers: each plugin's tag once and uncached across URL variants (Jellyfin 10.11's legacy `/emby` and `/MediaBrowser`
+prefixes, which Jellyfin 12 no longer serves: there both must be 404 without our tags; BaseUrl, `Range`), an anonymous
+cached `ClientScript`, other responses still compressed (File Transformation serves the bundle Plugin Pages patched
+uncompressed; the probe tells it apart by a body that differs from the sandbox's file and then asks only for a 200),
+`EnableWebUi=false` removing only that tag, community tags once
 each, Bookmarks 1.0's `data-bookmarks-plugin` absent. `--fault` corrupts the sandbox's copy of `index.html` and restores
 it at once; it must be served byte for byte. Browser counterparts: `webchecks/bookmarks-injection.json`,
 `bookmarks-injection-off.json` and `bookmarks-details.json` (pass in `default`, `bare`, `baseurl` and `je`).
@@ -556,7 +585,8 @@ an anchor list can't be read. Repo.Tests `WebAnchorsScriptTests` tests it.
 
 The health self-check, on a **developer build** of Bookmarks that renames one anchor (`-p:KitRenameAnchors`,
 `kit/build/Kit.props`; never install it on a real server). `probes/health-probe.js` records warnings and ClientHealth
-requests.
+requests. The web and plugin versions they expect are read from the server (its version, which the sandbox's web client
+shares, and the installed plugin's), so they run on either Jellyfin line.
 
 | Steps file | Checks | Build, user |
 | --- | --- | --- |
@@ -566,7 +596,8 @@ requests.
 | `health-quiet.json` | the normal build reports nothing | normal, `admin` |
 
 ```powershell
-dotnet publish plugins/Bookmarks/Jellyfin.Plugin.Bookmarks -c Debug -o artifacts/deploy/Bookmarks/Debug -p:JellyfinTarget=10.11 -p:KitRenameAnchors=detailButtons
+dotnet publish plugins/Bookmarks/Jellyfin.Plugin.Bookmarks -c Debug -o artifacts/deploy/Bookmarks/j12/Debug -p:JellyfinTarget=12 -p:KitRenameAnchors=detailButtons
+#   a Jellyfin 10.11 sandbox: -o artifacts/deploy/Bookmarks/Debug -p:JellyfinTarget=10.11 (Deploy-Plugin.ps1 -NoBuild reads each line's folder)
 ./scripts/dev-server.ps1 -Name default -Background -NoBuild   # default stopped first
 node scripts/webcheck.mjs --sandbox default --steps health-missing-anchor.json   # then health-native, health-diagnostics
 ./scripts/Stop-Sandbox.ps1 -Name default; ./scripts/dev-server.ps1 -Name default -Background   # a normal build again
@@ -612,7 +643,9 @@ node scripts/library-changes-probe.mjs --sandbox default [--timeout 600] [--out 
 `--timeout <s>`: per scan. Needs a running sandbox with the standard media and libraries. It adds two probe folders
 under `Movies/` and `Shows/`, records them in `.sandbox/<name>/library-changes-probe/created.json` before writing, and
 removes exactly those at the end, on failure, and at the next run after a killed one. It restarts nothing. Covers one
-full pass per scan, Jellyfin's post-scan changes in a later batch, and the timer path.
+full pass per scan, Jellyfin's post-scan changes in a later batch, and the timer path. A deleted series is one removal
+event on Jellyfin 10.11 and one per season and episode as well on Jellyfin 12; the probe reads the server's version
+(`/System/Info/Public`) and expects that version's events.
 
 ### Users probe
 
@@ -628,7 +661,8 @@ node scripts/users-probe.mjs --sandbox default [--skip-webcheck] [--out .sandbox
 `.sandbox/<name>/users-probe/script-output-<n>.log`; see "dev-server.ps1 and Stop-Sandbox.ps1"), changes only the demo's
 files in the Bookmarks data folder, refuses folders outside `.sandbox`, and leaves the sandbox running. Its two
 throwaway users get random, unstored passwords and are deleted. Covers deleted users, export and import, snapshots,
-newer-version and restored stores, and the users banner.
+newer-version and restored stores, a store whose file and `.bak` are unreadable (restored from the newest snapshot at
+load, `RestoredFromSnapshot`, with the earlier snapshots kept across a restart), and the users banner.
 
 ### Library demo probe
 
@@ -644,7 +678,9 @@ node scripts/library-demo-probe.mjs --sandbox default [--timeout 600] [--skip-re
 a **Debug** build. Media moves work as in the identity probe, under `.sandbox/<name>/library-demo-probe/` (`held`,
 `moves.json`, `created.json`). It also changes and restores `viewer`'s user data, `viewer2`'s library access and merged
 versions, and empties the demo's records at start and end. Covers detach, reattach and relink, the verify sweeps,
-maintenance, retention, purge, fresh user-data reads, `LibraryAccess` and `VersionSets`.
+maintenance, retention, purge, fresh user-data reads, `LibraryAccess` and `VersionSets`. When the series folder is
+renamed or a season removed, the episode records detach by their container ids (and the verify sweep) on Jellyfin
+10.11, by each episode's own removal event on Jellyfin 12; the probe expects the server's version's way.
 ## Bookmarks checks
 
 Each probe checks Bookmarks in a running sandbox and names the section of `plugins/Bookmarks/DEVELOPMENT.md` it covers.
@@ -904,7 +940,8 @@ The upgrade from the real 1.0.0 in a sandbox that ran it first, and the way back
 1.0"). The probe only reads (in `seed` it makes bookmarks and clips through 1.0.0's API); the rest is the procedure.
 Options: `--phase seed|upgraded|downgraded` (required), `--v1 <file>` (required with `upgraded`: the 1.0
 `bookmarks.json` copied while stopped), `--expect-copy <name>` (the `.v1-*` copy an earlier upgrade made, to be reused).
-`seed` writes a manifest; `upgraded` and `downgraded` compare every list and clip with it.
+`seed` writes a manifest; `upgraded` and `downgraded` compare every list and clip with it. Jellyfin 10.11 only: 1.0.0
+doesn't load on Jellyfin 12.
 `webchecks/upgrade-names.json`: the upgrade's names are the rows' titles.
 
 ```powershell
@@ -926,7 +963,7 @@ node scripts/bookmarks-upgrade-probe.mjs --sandbox upgrade --phase seed
 node scripts/bookmarks-upgrade-probe.mjs --sandbox upgrade --phase upgraded --v1 v1.json
 node scripts/webcheck.mjs --sandbox upgrade --steps upgrade-names.json
 node scripts/bookmarks-api-probe.mjs --sandbox upgrade --fixture v1.json
-#   "Going back to 1.0": stopped, plugins\Bookmarks_<version> deleted, the backup's
+#   "Going back to 1.0": stopped, plugins\Bookmarks And Clips_<version> deleted, the backup's
 #   plugins\Bookmarks-v1.0.0 copied back, bookmarks.json replaced by the bookmarks.json.v1-* copy, then
 #   dev-server.ps1 ... -Plugins None
 node scripts/bookmarks-upgrade-probe.mjs --sandbox upgrade --phase downgraded
@@ -1191,7 +1228,9 @@ What each probe changes and how it cleans up:
   - deleted and restored;
   - 10.11.5's cache ghost: the rating stays detached, and the read says `NotInLibrary`;
   - folders that disappear (unmounted, an empty mount point, a dangling junction, a `removeRoot` wipe, a mass detach):
-    the ratings are held, never detached, until the folder is back. `POST Admin/Held/Detach` is admin only.
+    the ratings are held, never detached, until the folder is back. `POST Admin/Held/Detach` is admin only. The
+    `removeRoot` wipe is Jellyfin 10.11's: Jellyfin 12 skips the unavailable folder and keeps its items, so there the
+    probe expects the ratings still on them and nothing held (the sandbox's `web.version` picks the line).
   - The log lines carry ids, never titles or paths.
 - **What it changes:**
   - It renames, copies and deletes only inside `.sandbox/media` and `.sandbox/<name>/lifecycle-probe/hold`.
@@ -1232,7 +1271,7 @@ probe. After a change there, run this probe and the details and chip webchecks i
 | `probes/userratings-stars-probe.js` | Mounts the shipped star widget, taken from the served ClientScript, on a details page (`__jfurStars.mount`) with a stubbed save, and reports its keys, styles and collisions. |
 | `probes/userratings-details-probe.js` | Logs the details section's `/UserRatings/` requests, can answer one in the server's place (`inject`: `stub`, `after`, `partial`, `patch`), and reads the server and the section's state as the member. The token stays in the page. |
 | `probes/je-spy-probe.js` | JE's key-action spies (see "Jellyfin Enhanced interop"). |
-| `userratings-version.mjs` | Exports `VERSION` and `SHORT_VERSION` from `plugins/UserRatings/build.yaml`. Every generator pins this version. |
+| `userratings-version.mjs` | Reads the version of each line from `plugins/UserRatings/build.12.yaml` and `build.yaml` and exports `EXPECTED_VERSION_JS`, the expression each webcheck uses to check that the served script is the checkout's build for the sandbox's line. The step names and titles name no version. |
 
 The generators write every webcheck below except `userratings-settings-page.json`:
 - `gen-stars.mjs`: `userratings-stars-*`;
@@ -1313,7 +1352,9 @@ restores what it changes:
 - Only the settings webcheck changes settings. Its last steps check that the settings' version is the starting one.
 - Only the freshness probe touches media: one movie folder of its own.
 - The access probe and index `--setups` add their own libraries. The access probe also makes `viewer2` an admin.
-- The themes webcheck sets `admin`'s dashboard theme and restores it before asserting.
+- The themes webcheck sets `admin`'s dashboard theme and restores it before asserting. After each change it deletes
+  the browser's IndexedDB database `keyval-store` and reloads: Jellyfin 12's jellyfin-web keeps the display preferences
+  it fetched there for a day and never sees a change made through the API otherwise (10.11 has no such database).
 - A rebuild only replaces the in-memory index.
 
 | Webcheck (`default` unless noted) | What it checks |
@@ -1384,8 +1425,9 @@ $env:JFLM_MOVE_TEST_VOLUMES = '<repository>\.sandbox\move-media\Movies 2=d'   # 
 `dev-server.ps1` removes only the inherited `JELLYFIN_*` variables from the server's environment, so this variable
 reaches the server as it is.
 
-The libraries are over `.sandbox/move-media`, built by a media seed that isn't included (any synthetic movie and
-series folders will do). Run only Library Maintenance, File Transformation and Plugin Pages.
+The libraries are over `.sandbox/move-media`, built by a media seed that isn't included. The Move webchecks name what
+they open, so the folders must hold it: Versions Film, Loose One and Folder Movie in `Movies 2`, 1,999 folders in
+`Big Folders`, and the series "Sample Show". Run only Library Maintenance, File Transformation and Plugin Pages.
 
 The Move webchecks run with `--fail-on-exception`. Their shared `initScript`,
 `webchecks/probes/librarymaintenance-move-helpers.js`, logs the requests (never headers or tokens).
@@ -1450,8 +1492,11 @@ The `accessroles-*-probe.mjs` scripts check Access Roles (`../plugins/AccessRole
 - **Guard tests:** Repo.Tests `AccessRoles<Name>Probe_KeepsItsSafetyGuards` pins each probe's guards.
 - **Needs:**
   - `credentials.json`'s `admin`, plus `viewer`/`viewer2` where a section says so (`Initialize-Sandbox.ps1`);
-  - Jellyfin 10.11.5;
-  - Access Roles Active at `build.yaml`'s version.
+  - Jellyfin 12.4.0 or 10.11.5: a probe reads the sandbox's line from its `web.version` and expects that Jellyfin
+    (`/System/Info/Public`), and on it what Access Roles reports (the ABI, the reviewed manifest's 385 or 390
+    Jellyfin.Api actions, `GetUsers` or the `Users` property); its webchecks tell the two apart by the server's public
+    system info;
+  - Access Roles Active at the version of that line's build file (`build.12.yaml` or `build.yaml`).
 - **Database:** read through `node:sqlite`, read-only, never the password column.
 - **Webcheck retries:** a webcheck runs again (3 to 6 times) when only its sign-in failed, because jellyfin-web
   sometimes shows the user cards instead of the login form.
@@ -1515,6 +1560,8 @@ through the API and in the database, across writes, drift, pauses, the library l
 - **Writes:**
   - users `syncprobe-…`;
   - the library `Sync probe Lib` over `.sandbox/<name>/syncprobe/library`;
+  - the race's sign-in devices `syncprobe-race-<n>`, each removed with its session after its attempt (the race user's
+    `MaxActiveSessions` is 3, and Jellyfin 12.4 refuses a fourth sign-in);
   - `EnforcementEnabled`, `LibrarySyncEnabled` and `DriftPolicy`, put back afterwards;
   - `SAFE-MODE`, removed afterwards.
 - **Timing:** it waits 5.5 s after a write, 11 s after a library call and 31 s before its store change, so an earlier
@@ -1626,9 +1673,9 @@ webchecks below.
 | `accessroles-web-guard-experimental.json` | viewer, Kid | Experimental layout: user menu, focus and form saves |
 | `accessroles-web-guard-tv.json` | viewer, Kid | TV layout: the D-pad skips hidden links |
 | `accessroles-web-guard-legacy-guest.json` | viewer, Guest | Every Settings link hidden, administrator note shown |
-| `accessroles-web-guard-experimental-guest.json` | viewer, Guest | Only Sign out left in the user menu |
+| `accessroles-web-guard-experimental-guest.json` | viewer, Guest | Only Sign out left in the user menu (an empty box of no height, such as Plugin Pages' marker on 12.4, isn't counted) |
 | `accessroles-web-guard-mobile.json` | viewer, Guest | Mobile layout: drawer, note and typed URLs |
-| `accessroles-web-guard-admin.json` | admin | Not locked; banner on Library access; *Add user* names the default role |
+| `accessroles-web-guard-admin.json` | admin | Not locked; banner on Library access (10.11.5's `#/dashboard/users/access?userId=`, 12.4's `#/dashboard/users/<id>/access`); *Add user* names the default role |
 | `accessroles-web-guard-nolibraries.json` | viewer2 | The `NoLibraries` message on Home |
 
 ### Access Roles admin page probe
@@ -1833,7 +1880,7 @@ node scripts/webcheck.mjs --sandbox default --steps smartsearch-collectionnote.j
 
 | Webcheck | Checks | Mode |
 | --- | --- | --- |
-| `webchecks/smartsearch-page.json` (21 steps) | `index.html` carries one Smart Search tag and its head fragment before `</head>`, with the page `search` known and on; the kit registers it on its own (fallback) host at `#/jfss-search`; the drawer's *Library tools* links it as *Advanced Search*; the page renders there under that title with its search form (the *Title contains* field) and no *Page not found* frame, and again after a hard reload; `GET /SmartSearch/Fields` as `viewer`: 200, registry version 2, the 32 fields without the administrator-only `Path`, `Title` first, none with `Matches` (not offered yet), 15 sort keys and the six item kinds; no uncaught exception of ours (a sandbox's stale tag of another plugin is known noise). Screenshots `smartsearch-drawer.png`, `smartsearch-page.png` | `FallbackOnly` (the default) |
+| `webchecks/smartsearch-page.json` (21 steps) | `index.html` carries one Smart Search tag and its head fragment before `</head>`, with the page `search` known and on; the kit registers it on its own (fallback) host at `#/jfss-search`; the drawer's *Library tools* links it as *Advanced Search*; the page renders there under that title with its search form (the *Title contains* field) and no *Page not found* frame, and again after a hard reload; `GET /SmartSearch/Fields` as `viewer`: 200, registry version 3, the 33 fields without the administrator-only `Path`, `Title` first, none with `Matches` (not offered yet), 15 sort keys and the six item kinds; no uncaught exception of ours (a sandbox's stale tag of another plugin is known noise). Screenshots `smartsearch-drawer.png`, `smartsearch-page.png` | `FallbackOnly` (the default) |
 | `webchecks/smartsearch-pluginpages.json` (26 steps) | `GET /PluginPages/User` lists `Jellyfin.Plugin.SmartSearch.SearchPage` with its shell URL `/SmartSearch/Pages/search` and the title *Advanced Search*; the kit chose the Plugin Pages host and links the page there; the drawer shows Plugin Pages' entry and not ours; the page renders inside Plugin Pages' frame, and again after a hard reload of our link; `#/jfss-search` still renders it (the fallback route). Screenshots `smartsearch-pp-drawer.png`, `smartsearch-pp-page.png` | `Auto`, with Plugin Pages installed |
 | `webchecks/smartsearch-search-desktop.json` (79 steps) | At 1366x900. As `admin` it gives two movies genres (*Blade Runner*: Science Fiction and Thriller; *Test Pattern*: Documentary; sandbox data, the same every run); then as `viewer` in a context of its own: the page opens with the six item types, Movies and Shows pressed, all libraries and the focus in the title field; a title search (`blade`, Enter) finds what `/Items` finds for that `SearchTerm` and writes `kinds`, `q` and `run` into the hash; Movies only with the years 2001 to 2001 finds what `/Items` finds for `Years=2001`; the library *Movies 2* finds what `/Items` finds under it (fewer than all movies) and writes `lib`; a year before 1800 shows its error under the field and sends nothing; typing `sci` in the genre field suggests *Science Fiction* (the value index after the edit), and a search with it finds what `/Items` finds for that genre; all movies sorted by Year, Descending, are newest first; the List view shows every movie as a row with its facts; Open goes to the details page and Back renders the same search from the hash; a saved query's link (`tab`, `query` and a search) runs it, a second such link (the hash only) renders its own search without a reload, Back the first again, and a hard reload of it renders it; Play starts the first result in this browser's player; no uncaught exception of ours. Screenshots `smartsearch-search-*.png` | any |
 | `webchecks/smartsearch-search-tv.json` (24 steps) | The TV layout (`localStorage` `layout` = `tv`): the root carries `jfss-tv`, no field takes the focus, the basic fields are one column, nothing is wider than the screen or under 32 px high; a title search typed and started with Enter on the focused Search button finds what `/Items` finds, with Open and Play on every card and no pager; Enter on a focused Open goes to the details page. Screenshots `smartsearch-search-tv*.png` | any |
@@ -1844,14 +1891,14 @@ node scripts/webcheck.mjs --sandbox default --steps smartsearch-collectionnote.j
 | `webchecks/smartsearch-saved-phone.json` (26 steps) | 390x844 with touch and the mobile layout: the list, the tabs, filters, row actions and names at least 40 px and within the screen; an open query's Search, Reset, Save and Save as new within the screen and 40 px high; the save dialog within the screen. Screenshots `smartsearch-saved-phone*.png` | any |
 | `webchecks/smartsearch-saved-themes.json` (39 steps) | The list in Dark, Light, Apple TV and Purple Haze: the page's text is the theme's text colour; the names (links), the selected tab's line and the pressed filter are the theme's accent. Screenshots `smartsearch-saved-theme-*.png` | any |
 | `webchecks/smartsearch-advanced-desktop.json` (82 steps) | At 1366x900. As `admin`: synthetic metadata on a few movies and a show (genres, `wc-` tags, a studio, ratings, an original title, an overview, a premiere date, a lock, an IMDb id, the show's status), `viewer2` limited to every library but *Movies 2*, and played, favourite and resume states per user. With the keyboard alone (Enter on Advanced and Add rule, the arrows in the selects, Tab, typing): Year between 2001 and 2010 and a None-of group with a title rule, equal to `/Items`. An empty value is marked under its rule, focused, and nothing is sent. Then every field built through its own editor, one search each, compared with `/Items` for the same user: as `admin` and as `viewer2` (no `Path`; *Movies 2* not among the libraries). A saved advanced query (*WC Advanced*) opens in the advanced form, and a change saved keeps it. Screenshots `smartsearch-advanced-desktop.png`, `smartsearch-advanced-check.png` | any |
-| `webchecks/smartsearch-advanced-tv.json` (27 steps) | The TV layout: a link holding a tree (a None-of group; a value of markup, a right-to-left override and a control character) opens in the advanced form and runs; `jfss-tv`, no control takes the focus, a rule's controls stacked, nothing under 32 px high or wider than the screen, the value as text in a `bdi`; Enter on Add rule focuses the new rule's field, the D-pad moves the focus between controls without changing them, Enter on Search searches, equal to `/Items`. Screenshots `smartsearch-advanced-tv*.png` | any |
+| `webchecks/smartsearch-advanced-tv.json` (27 steps) | The TV layout: a link holding a tree (a None-of group; a value of markup, a right-to-left override and a control character) opens in the advanced form and runs; `jfss-tv`, no control takes the focus, a rule's controls stacked with no empty space between them, nothing under 32 px high or wider than the screen, the value as text in a `bdi`; Enter on Add rule focuses the new rule's field, the D-pad moves the focus between controls without changing them, Enter on Search searches, equal to `/Items`. Screenshots `smartsearch-advanced-tv*.png` | any |
 | `webchecks/smartsearch-advanced-phone.json` (15 steps) | 390x844 with touch and the mobile layout: the same tree within the screen, a rule's field as wide as the rule, the tree's buttons and Basic \| Advanced at least 40 px high; a date range added by touch still fits. Screenshots `smartsearch-advanced-phone*.png` | any |
 | `webchecks/smartsearch-advanced-themes.json` (47 steps) | The tree in Dark, Light, Apple TV and Purple Haze (`<userId>-appTheme`, a reload, then the link): the page's text is the theme's text colour, a nested group's edge and the pressed Advanced are the theme's accent, a rule's error has the form's error colour. Screenshots `smartsearch-advanced-theme-*.png` | any |
-| `webchecks/smartsearch-header-desktop.json` (87 steps) | At 1366x900. As `viewer`: one *Advanced search* button right before jellyfin-web's search button in the header, its size and colour; a click and Enter (after Shift+Tab from the search button) open the page; still one, shown, on the page, at home, in a library, the user menu and after Back; signing out hides it with the search button (the login page); in the experimental layout none shows (jellyfin-web keeps the legacy header there, hidden) and nothing is reported. As `admin`: `ShowHeaderButton` off, then the page off, each leave no button after a reload, and both are put back; then, with the search button's class taken away as jellyfin-web builds it (a simulated missing anchor), no button, the page still on its route, one console warning, one health report and the server's Diagnostics listing it; no uncaught exception. Screenshots `smartsearch-header-*.png` | `FallbackOnly` |
+| `webchecks/smartsearch-header-desktop.json` (87 steps) | At 1366x900. As `viewer`: one *Advanced search* button right before jellyfin-web's search button in the header, its size and colour; a click and Enter (after Shift+Tab from the search button) open the page; still one, shown, on the page, at home, in a library, the user menu and after Back; signing out hides it with the search button (the login page); in the experimental layout one, in the app bar right before its search button, and nothing is reported. As `admin`: `ShowHeaderButton` off, then the page off, each leave no button after a reload, and both are put back; then, with the search button's class taken away as jellyfin-web builds it (a simulated missing anchor), no button, the page still on its route, one console warning, one health report and the server's Diagnostics listing it; no uncaught exception. Screenshots `smartsearch-header-*.png` | `FallbackOnly` |
 | `webchecks/smartsearch-header-tv.json` (24 steps) | The TV layout: one button before the search button; the D-pad's ArrowLeft from the search button reaches it and ArrowRight goes back, and Enter on it opens the page; still one after Back. Screenshot `smartsearch-header-tv.png` | any |
-| `webchecks/smartsearch-header-phone.json` (18 steps) | 375x812 with touch and the mobile layout: the button before the search button, at least 40 px square, every header button within the screen and no horizontal scroll; a tap opens the page. Screenshot `smartsearch-header-phone.png` | any |
+| `webchecks/smartsearch-header-phone.json` (18 steps) | 375x812 with touch and the mobile layout: the button before the search button (the app bar's, on 12), at least 40 px square, every header button within the screen and no horizontal scroll; a tap opens the page. Screenshot `smartsearch-header-phone.png` | any |
 | `webchecks/smartsearch-header-themes.json` (40 steps) | Dark, Light, Apple TV and Purple Haze: the button in the search button's colour and size in each. Screenshots `smartsearch-header-theme-*.png` | any |
-| `webchecks/smartsearch-collections-desktop.json` (134 steps) | At 1366x900. As `admin`: the `WC AC` auto-collections (with their collections) and queries of earlier runs removed, `viewer2` allowed to manage collections, a query over *Movies* saved. The Auto-collections tab third, with New, Refresh all and the All, Needs review, Errors filter; New auto-collection: Save off until a preview, locked and keeping manual changes by default; the chosen query names it, the name is free, the preview counts and shows posters; Save makes it, *Up to date*, with a link to its collection (a locked BoxSet of that name), its query, members and last change, and Refresh, Edit, Turn off, History and Delete. A second New with the same name: taken, with free names to pick. Edit: unlocking leaves only *Release date* and waits for a new preview. Refresh now and its toast; History newest first; Turn off and on; the Errors filter; the Saved queries tab's *Create an auto-collection from …*. As `viewer2`: admin's auto-collection without Turn off, its name and query locked in the editor. As `viewer`: no tab, no create button. As `admin` again: Refresh now ends in a *+N −M* toast without a reload; the source query edited to match nothing, and the run that would empty the collection held (*Needs review*, its filter, Wait folds the panel and *Review removals* opens it, Apply asks first, *Keep these items* pins them and it is up to date), then the query restored; the collection deleted outside the plugin shows *Collection deleted* without a link after the event trigger's quiet minute, and Recreate makes it again; the source query refused to a plain delete, then removed by a forced import, shows *Query missing* with its last error and *Choose another query*. Delete keeps the collection by default; with *Delete the collection too* the BoxSet goes. Screenshots `smartsearch-collections-*.png` | any |
+| `webchecks/smartsearch-collections-desktop.json` (134 steps) | At 1366x900. As `admin`: the `WC AC` dynamic collections (with their collections) and queries of earlier runs removed, `viewer2` allowed to manage collections, a query over *Movies* saved. The Dynamic collections tab third, with New, Refresh all and the All, Needs review, Errors filter; New dynamic collection: Save off until a preview, locked and keeping manual changes by default; the chosen query names it, the name is free, the preview counts and shows posters; Save makes it, *Up to date*, with a link to its collection (a locked BoxSet of that name), its query, members and last change, and Refresh, Edit, Turn off, History and Delete. A second New with the same name: taken, with free names to pick. Edit: unlocking leaves only *Release date* and waits for a new preview. Refresh now and its toast; History newest first; Turn off and on; the Errors filter; the Saved queries tab's *Create a dynamic collection from …*. As `viewer2`: admin's dynamic collection without Turn off, its name and query locked in the editor. As `viewer`: no tab, no create button. As `admin` again: Refresh now ends in a *+N −M* toast without a reload; the source query edited to match nothing, and the run that would empty the collection held (*Needs review*, its filter, Wait folds the panel and *Review removals* opens it, Apply asks first, *Keep these items* pins them and it is up to date), then the query restored; the collection deleted outside the plugin shows *Collection deleted* without a link after the event trigger's quiet minute, and Recreate makes it again; the source query refused to a plain delete, then removed by a forced import, shows *Query missing* with its last error and *Choose another query*. Delete keeps the collection by default; with *Delete the collection too* the BoxSet goes. Screenshots `smartsearch-collections-*.png` | any |
 | `webchecks/smartsearch-collections-tv.json` (26 steps) | The TV layout, as `admin`, with *WC AC TV* made through the API: the tab reached with Enter on its tab, no field takes the focus, nothing under 32 px high or wider than the screen; Enter on Edit opens the editor with the focus on its name, the D-pad moves inside it, Escape closes it and the focus is back on Edit. Screenshots `smartsearch-collections-tv*.png` | any |
 | `webchecks/smartsearch-collections-phone.json` (22 steps) | 390x844 with touch and the mobile layout, as `admin`, with *WC AC Phone*: the list, tabs, filter, row actions and names at least 40 px and within the screen; the editor takes the whole width, nothing in it wider than the screen. Screenshots `smartsearch-collections-phone*.png` | any |
 | `webchecks/smartsearch-collections-themes.json` (42 steps) | *WC AC Themes* in Dark, Light, Apple TV and Purple Haze: the page's text is the theme's text colour; the names (links), an up-to-date status chip, the selected tab's line and the pressed filter are the theme's accent. Screenshots `smartsearch-collections-theme-*.png` | any |
@@ -1861,7 +1908,7 @@ node scripts/webcheck.mjs --sandbox default --steps smartsearch-collectionnote.j
 restart the sandbox after `Set-SandboxPluginConfig.ps1`. Only `smartsearch-search-desktop.json` (the two movies' genres), `smartsearch-saved-desktop.json` (its `WC `
 queries, `viewer2`'s libraries; it turns `AllowQuerySharing` off and on again) and `smartsearch-advanced-desktop.json`
 (its metadata, `viewer2`'s libraries, the users' watch states and its `WC Advanced` query) and the
-`smartsearch-collections-*.json` and `smartsearch-collectionnote.json` checks (their `WC AC` queries, auto-collections
+`smartsearch-collections-*.json` and `smartsearch-collectionnote.json` checks (their `WC AC` queries, dynamic collections
 and collections, removed at the end; the desktop one lets `viewer2` manage collections and takes that back, the note's
 turns `ShowCollectionNote` off and on again) write, and
 `smartsearch-header-desktop.json` turns `ShowHeaderButton` and `EnableSearchPage` off and puts them back. A
@@ -1872,7 +1919,8 @@ webcheck's sign-in leaves a *Jellyfin Web* device per run: revoke them afterward
 
 Two probes check the engine against core's own `/Items` in a sandbox seeded by `Initialize-Sandbox.ps1` (any plugins
 and community plugins; `-Community None` will do). Both share `smartsearch-probe-common.mjs`, print one JSON result
-through `redact.mjs` (`--out` saves it) and exit 0 when it passed.
+through `redact.mjs` (`--out` saves it; the differential probe then prints one line naming the fields it leaves out)
+and exit 0 when it passed.
 
 ```powershell
 node scripts/smartsearch-smoke-probe.mjs --sandbox default          # the quick release check, about 2 minutes
@@ -1882,7 +1930,7 @@ node scripts/smartsearch-differential-probe.mjs --sandbox default   # [--queries
 | Probe | Checks | Writes |
 | --- | --- | --- |
 | `smartsearch-smoke-probe.mjs` | A query with no rule over each library and item kind, and over all libraries, equals `/Items?ParentId=…&Recursive=true&IncludeItemTypes=…&IsMissing=false` for `admin`, `viewer` and `viewer2` (the ids, and a count no larger), three times: right after a scan, after a full metadata refresh of the first movie of *Movies* (which must be in `admin`'s results each time), and after a movie whose studio is new is reported added (`POST /Library/Media/Updated`): the new movie is found in its library and by its studio before any scan | The library *SS Smoke* over `.sandbox/<name>/smartsearch-smoke-probe/media` (no fetchers or savers; one movie to start with, since a scan skips an empty library folder) and the added movie there (each a copy of the seeded movie's video and a `movie.nfo`); both removed at the end, or by the next run after a killed one (`created.json`) |
-| `smartsearch-differential-probe.mjs` | One query for each field, operator and value form `/Fields` lists, then `--queries` random ones (up to three rules, nested `Any` and negated groups, a library scope, a sort; `--seed`, 20261110 by default), with values from the items (exact values, boundaries, case and accent variants) and values no item has. Each runs as `admin`, `viewer` (no watch state) and `viewer2` (restricted for the run: no *Movies 2*, parental limit 13, the tag `ss-blocked` blocked); its result must equal `/Items` for that user evaluated in memory with the plugin's semantics, its count be no smaller than its results, and `admin`'s run with `ForceResidual` (the scope alone pushed down) find the same; an administrator-only field must be 403 for the others. A field or operator the probe can't evaluate fails it, so a new field needs the probe extended. The result counts queries, runs, paths and expected-empty runs, lists the coverage and every difference with its query | Unless `--no-seed-data`: synthetic metadata on 13 items in name order (the same values each run; a community rating of 0 on two of them, which `/Items` leaves out of its rows, so the probe reads which items store one from core's own filter `MinCommunityRating=0`; one studio name new each run, so it has no Studio item until a scan; `--scan` scans before the queries) after checking that no library saves metadata next to the media, and watch states for `admin` and `viewer2`. `viewer2`'s policy is saved to `.sandbox/<name>/smartsearch-differential-probe/saved-policy.json` and put back at the end, or by the next run |
+| `smartsearch-differential-probe.mjs` | One query for each field, operator and value form `/Fields` lists, then `--queries` random ones (up to three rules, nested `Any` and negated groups, a library scope, a sort; `--seed`, 20261110 by default), with values from the items (exact values, boundaries, case and accent variants) and values no item has. Each runs as `admin`, `viewer` (no watch state) and `viewer2` (restricted for the run: no *Movies 2*, parental limit 13, the tag `ss-blocked` blocked); its result must equal `/Items` for that user evaluated in memory with the plugin's semantics (text folded as the server's version folds it, read from `/System/Info/Public`: core's diacritics table, which leaves Æ, Œ, ß, Ð and Þ as they are, and on 12 also `GetCleanValue`'s punctuation to spaces, so "[Rec]" is "rec" and "Ærø" is "æro"), its count be no smaller than its results, and `admin`'s run with `ForceResidual` (the scope alone pushed down) find the same; an administrator-only field must be 403 for the others. A field or operator the probe can't evaluate fails it, so a new field needs the probe extended. The exception is a field whose values are references other than *Series*: it gets no rule at all, and the result's `leftOut` and the line printed after the JSON name it. **People rules are not covered by this probe**; every other invalid query still fails it. The result counts queries, runs, paths and expected-empty runs, lists the coverage and every difference with its query | Unless `--no-seed-data`: synthetic metadata on 13 items in name order (the same values each run; a community rating of 0 on two of them, which `/Items` leaves out of its rows, so the probe reads which items store one from core's own filter `MinCommunityRating=0`; one studio name new each run, so it has no Studio item until a scan; `--scan` scans before the queries) after checking that no library saves metadata next to the media, and watch states for `admin` and `viewer2`. `viewer2`'s policy is saved to `.sandbox/<name>/smartsearch-differential-probe/saved-policy.json` and put back at the end, or by the next run |
 
 ## Tag Cloud checks
 
@@ -1935,24 +1983,24 @@ Screenshots: `tagcloud-page.png`, `-titles`, `-settings`, `-show`.
 The plugin repository is `manifest.json` on `main`, which Jellyfin reads from
 `https://raw.githubusercontent.com/spooneyryan/jellyfin-plugins/main/manifest.json`. A version's zip is the asset of the
 GitHub release of its tag `<plugin folder in lower case>/v<x.y.z>` (`bookmarks/v1.2.2`); the catalog's `sourceUrl` is
-`https://github.com/spooneyryan/jellyfin-plugins/releases/download/<plugin>%2Fv<x.y.z>/<plugin>_<x.y.z.0>.zip`. Tested on
-Windows with Jellyfin 10.11.5.
+`https://github.com/spooneyryan/jellyfin-plugins/releases/download/<plugin>%2Fv<x.y.z>/<plugin>_<x.y.z.0>.zip`.
 
-**Two lines.** Each plugin is released for Jellyfin 10.11 from `build.yaml` (1.x, `net9.0`) and for Jellyfin 12 from
-`build.12.yaml` (2.x, `net10.0`, built with `-p:JellyfinTarget=12`). Both lines' versions sit in the one catalog, each with
-its `targetAbi`. A 10.11 server is offered only 1.x (a `targetAbi` of 12.4 is newer than it); a 12 server is offered
-every version, since Jellyfin sets no minimum, and takes the highest, so the 12 line's numbers stay above every 1.x. A release of the 12 line is the same procedure with
-`build.12.yaml` in step 1 and `-JellyfinTarget 12` in steps 2 and 4 (`-f jellyfin_target=12` for the run by hand); its tag
-is `<plugin>/v2.x.y`, and the workflow takes the line from the build file that says the tag's version. To check
-references against a Jellyfin 12, pass `-JellyfinDir` with a 12.x program folder (the sandbox's
-`artifacts\jellyfin-12.4-win\jellyfin`); `Test-ReleaseCatalog.ps1 -JellyfinDir` with one rehearses the 12 line.
+**Two lines.** Each plugin is released for Jellyfin 12 from `build.12.yaml` (2.x, `net10.0`, built with
+`-p:JellyfinTarget=12`). The Jellyfin 10.11 line (`build.yaml`, 1.x, `net9.0`) still builds and is tested, but is no
+longer released; the catalog keeps the last 1.x version of each plugin. Every version in the catalog carries its
+`targetAbi`: a 10.11 server is offered only 1.x (a `targetAbi` of 12.4 is newer than it); a 12 server is offered every
+version, since Jellyfin sets no minimum, and takes the highest, so the 12 line's numbers stay above every 1.x. The
+steps below release the 12 line. The run by hand packages the 12 line unless given `-f jellyfin_target=10.11`. A tag is
+`<plugin>/v2.x.y`, and the workflow takes the line from the build file that says the tag's version. To check
+references against a Jellyfin 12, pass `-JellyfinDir` with a 12.x program folder (see "Getting a Jellyfin to run the
+sandboxes" at the top); `Test-ReleaseCatalog.ps1 -JellyfinDir` with one rehearses the 12 line.
 
-1. **Version and notes.** Set `version: "x.y.z.0"` in `plugins/<Plugin>/build.yaml` and put an `x.y.z` section at the
+1. **Version and notes.** Set `version: "x.y.z.0"` in `plugins/<Plugin>/build.12.yaml` and put an `x.y.z` section at the
    top of its `changelog`: that section is the version's notes in the catalog and on the GitHub release. Commit.
-2. **Package.** `./scripts/Package-Release.ps1 -Plugin <Plugin>` builds the committed sources and writes
+2. **Package.** `./scripts/Package-Release.ps1 -Plugin <Plugin> -JellyfinTarget 12 -JellyfinDir <Jellyfin 12.4 folder>` builds the committed sources and writes
    `artifacts/release/<plugin>_<x.y.z.0>.zip` (with `.md5` and `.notes.md`), and adds the version to `manifest.json`;
    other versions' entries stay.
-3. **Rehearse** (recommended): `./scripts/Test-ReleaseCatalog.ps1 -Port <port> -ServePort <port> -Plugin <Plugin>`
+3. **Rehearse** (recommended): `./scripts/Test-ReleaseCatalog.ps1 -Port <port> -ServePort <port> -Plugin <Plugin> -JellyfinDir <Jellyfin 12.4 folder>`
    installs it from a local copy of the catalog into a fresh sandbox (below).
 4. **Commit** `manifest.json` ("Catalog: <Name> x.y.z") on `main`. Optionally, before tagging, check that GitHub builds
    the same zip: push that commit to a branch and run the workflow by hand on it (Actions, CI, "Run workflow", choose
@@ -1964,7 +2012,8 @@ references against a Jellyfin 12, pass `-JellyfinDir` with a 12.x program folder
    which is what Jellyfin reads the catalog from, doesn't move yet, so the catalog never lists a version whose zip
    isn't published. Push one tag per command: GitHub creates no push events (no workflow runs) when more than three
    tags are pushed at once.
-7. **Wait for the release.** The tag's workflow run (`.github/workflows/ci.yml`, job `release`) runs the tests, rebuilds
+7. **Wait for the release.** The tag's workflow run (`.github/workflows/ci.yml`, job `release`) waits for the Windows
+   tests (job `test`), rebuilds
    the zip with `Package-Release.ps1 -Tag <tag> -Verify` (it fails unless the MD5 is the one in `manifest.json`),
    creates the release `<Name> x.y.z` with the zip and the notes, then downloads the catalog's `sourceUrl` the way
    Jellyfin does and requires HTTP 200 and that MD5.
@@ -1988,8 +2037,55 @@ references against a Jellyfin 12, pass `-JellyfinDir` with a 12.x program folder
   uses.
 
 Fixing the catalog later (a typo in an overview) is a commit of `manifest.json` to `main`; the zip and its checksum
-stay. Optional hardening, not done yet: pin the workflow's actions (`actions/checkout`, `actions/setup-dotnet`,
-`actions/setup-node`) to commit SHAs instead of `@v5`.
+stay.
+
+**The workflow's jobs.** `test` (Windows) builds and tests both lines, and gates a release; `test-linux` does the same
+on Linux but is being brought up: some tests still assume Windows, so it has `continue-on-error` and saves its caches
+in steps of their own (`actions/cache` saves only for a job that succeeded) until those tests are guarded or made
+portable and it has had a green run; `docker-smoke` checks that the six
+plugins load in Jellyfin's Docker image ([docker-smoke.mjs](#docker-smokemjs)); `release` runs only for a tag and is
+the only job with write access (it creates the release); `package` is the run by hand, with read access only. The
+actions are pinned by major version (`@v5`, `@v4`) and Dependabot (`.github/dependabot.yml`) proposes their updates;
+pinning them to commit SHAs would be stricter still. A failed test job keeps its test results (`TestResults/*.trx`) as
+the run's artifact, and a failed `docker-smoke` the server's log.
+
+### docker-smoke.mjs
+
+```powershell
+node scripts/docker-smoke.mjs                         # build, install in jellyfin/jellyfin:12.4, check, remove the container
+node scripts/docker-smoke.mjs --no-build --keep       # the last build again; the container stays for a look
+node scripts/docker-smoke.mjs --prepare-only          # only build and lay out the plugin folders
+```
+
+The six plugins in Jellyfin's official Docker image, each confirmed to load: what CI's `docker-smoke` job runs, on
+Linux. It runs by hand wherever Docker and the .NET 10 SDK are (Linux, macOS, or Windows with Docker Desktop), with
+Node 22.
+
+1. Each plugin is built with `dotnet publish -c Release -p:JellyfinTarget=12` into `<work>/build/<Plugin>` and laid out
+   the way Jellyfin installs a plugin: `<work>/config/plugins/<Name>_<version>/` with `build.12.yaml`'s DLLs (and
+   their PDBs), `image.png` and a `meta.json` built from `build.12.yaml` (the fields `Deploy-Plugin.ps1` writes). A DLL
+   the build file doesn't list stops it, as in `Deploy-Plugin.ps1`.
+2. The image starts with `<work>/config` as `/config` and `<work>/cache` as `/cache`, published on
+   `127.0.0.1:<port>` only, and as the current user off Windows (so the files Jellyfin writes stay yours to delete).
+   The script waits until `GET /System/Info/Public` answers. That says only that the process is up: while Jellyfin
+   starts (database, migrations, plugins), its start-up server answers that route and 503 to every other one.
+3. For each plugin: its anonymous `GET /<RoutePrefix>/ClientScript` answers 200 with JavaScript (the route prefix
+   from the plugin's `*Kit.cs`, asked again until it does, the container stops or `--timeout` runs out), the container log has a "Loaded plugin" line naming
+   it, no error entry of the log names the plugin or its assembly, and the `meta.json` Jellyfin keeps for it says
+   `Active`.
+4. It prints `ok` or `FAIL` per check (a failed request with its last answer) and a summary, and when a check fails, every log entry that names a plugin (or
+   the log's last 60 lines). The whole log is saved as `<work>/jellyfin.log`. The exit code is 1 when a check failed.
+   The container is removed unless `--keep`.
+
+| Option | Effect |
+| --- | --- |
+| `--image <image>` | the image to run (default `jellyfin/jellyfin:12.4`) |
+| `--port <port>` | the loopback port to publish it on (default 8296; 8096 is refused) |
+| `--work <folder>` | the work folder, inside this checkout (default `artifacts/docker-smoke`); its `config` and `cache` (and, unless `--no-build`, `build/<Plugin>`) are deleted first. Any other folder must be new, empty, or one the script used before (it leaves a `.docker-smoke-work` file in it) |
+| `--timeout <s>` | how long the server and every plugin's route get to answer, counted from the container's start (default 300) |
+| `--no-build` | use the last build in `<work>/build` |
+| `--prepare-only` | stop after laying out the plugin folders |
+| `--keep` | leave the container running (`docker rm -f jfp-docker-smoke-<port>` removes it) |
 
 ### Package-Release.ps1
 
@@ -2062,7 +2158,7 @@ Optional tooling: installs a plugin's release on your own Jellyfin server from a
 ./scripts/Install-RealServer.ps1 -Plugin Bookmarks -DataDir <a stopped sandbox's data folder> -BackupRoot <dir> -FromWorkingTree [-NoBuild]   # rehearsals only
 ```
 
-User-run only, after the sandbox checks (for Bookmarks, `plugins/Bookmarks/DEVELOPMENT.md`, "Installing and
+Run it by hand, after the sandbox checks (for Bookmarks, `plugins/Bookmarks/DEVELOPMENT.md`, "Installing and
 upgrading"). It never starts, stops or calls a server: exit Jellyfin from its tray icon first. Pass the version the
 `-WhatIf` run showed, so a tag made in between can't change what is installed.
 

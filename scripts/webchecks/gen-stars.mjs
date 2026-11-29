@@ -2,9 +2,9 @@
 // over probes/userratings-stars-probe.js, which mounts the real widget of the served ClientScript on a details page:
 //   userratings-stars-desktop.json  default sandbox: markup and aria, Tab, every key, the mouse (the middle of star 3 is
 //                                   2.5), Clear, right to left, forced colours, reduced motion, disabled, a failed save
-//   userratings-stars-tv.json       default sandbox, TV layout: an earlier prototype's D-pad sequence (reach, Left/Right, OK, Up/Down out,
+//   userratings-stars-tv.json       default sandbox, TV layout: a D-pad sequence (reach, Left/Right, OK, Up/Down out,
 //                                   Back), the 3 px ring, the larger value, the disabled widget leaving the D-pad alone
-//   userratings-stars-touch.json    default sandbox, mobile layout at 390x844 with touch: an earlier prototype's touches (a tap, a
+//   userratings-stars-touch.json    default sandbox, mobile layout at 390x844 with touch: touches (a tap, a
 //                                   sideways drag, vertical swipes that scroll and change nothing, a diagonal, − and +)
 //   userratings-stars-pen.json      default sandbox: a pen (Input.dispatchMouseEvent with pointerType pen,
 //                                   as DevTools sends them): a scrub that overshoots and lifts off the stars, a key's change kept through a pen
@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SHORT_VERSION, VERSION } from './userratings-version.mjs';
+import { EXPECTED_VERSION_JS } from './userratings-version.mjs';
 
 const outIndex = process.argv.indexOf('--out');
 const folder = outIndex > 0 ? path.resolve(process.argv[outIndex + 1]) : path.dirname(fileURLToPath(import.meta.url));
@@ -44,6 +44,11 @@ function start(opts) {
 
     if (opts.emulate) {
         steps.push({ name: 'the phone\'s screen and touch, before signing in', emulate: opts.emulate });
+    } else {
+        // A browser that allows motion, whatever the machine's own setting (Windows with animations off reports
+        // reduced motion to a headless browser too), so the widget's transition is measured; reduced motion has a
+        // step of its own.
+        steps.push({ name: 'motion allowed (not the machine\'s setting)', emulate: { media: { 'prefers-reduced-motion': 'no-preference' } } });
     }
 
     steps.push(
@@ -56,7 +61,7 @@ function start(opts) {
         { name: 'drawn', waitFor: DRAWN('movieId'), timeout: 30000 },
         { sleep: opts.je ? 4000 : 1500 },
         { name: 'mount the widget (alone in its row, Clear and Write a review below, read-only stars)', eval: `${P}.mount(${JSON.stringify(opts.mount || {})})`, save: 'mounted', full: true },
-        { name: 'mounted from the served ClientScript of ' + SHORT_VERSION, assert: "__vars.mounted.ok === true && __vars.mounted.version === '" + VERSION + "'", message: 'the probe could not mount the widget of User Ratings ' + SHORT_VERSION }
+        { name: "mounted from the served ClientScript of this checkout's build", assert: '__vars.mounted.ok === true && __vars.mounted.version === ' + EXPECTED_VERSION_JS, message: "the probe could not mount the widget of this checkout's User Ratings build" }
     );
     return steps;
 }
@@ -279,7 +284,7 @@ dk.push(
     { name: 'no uncaught exception', noExceptions: true, ignore: IGNORE },
     { name: 'the key log', eval: `${P}.log.filter(e => e.kind !== 'pointer')`, full: true }
 );
-write('userratings-stars-desktop.json', 'User Ratings ' + SHORT_VERSION + ': the star widget of the served ClientScript on Long Test Movie\'s details page as viewer, in the desktop layout: its markup and aria values; Tab reaches it and the ring shows; Right ×7 reads 3.5 and Enter saves at once; every key the widget handles, prevented, none scrolling the page, Delete, Backspace and digits left alone; the 600 ms debounce; the mouse: hover previews, the middle of star 3 is 2.5, just past it 3.0, star 4\'s right half 4.0, the current value does nothing; Clear; a failed save put back; disabled with the page\'s reason and note (keys left to the page, the note read once); forced colours; reduced motion; right to left (filled from the right, the left edge 5, Left adds). No request to User Ratings\' API.', dk);
+write('userratings-stars-desktop.json', 'User Ratings: the star widget of the served ClientScript on Long Test Movie\'s details page as viewer, in the desktop layout: its markup and aria values; Tab reaches it and the ring shows; Right ×7 reads 3.5 and Enter saves at once; every key the widget handles, prevented, none scrolling the page, Delete, Backspace and digits left alone; the 600 ms debounce; the mouse: hover previews, the middle of star 3 is 2.5, just past it 3.0, star 4\'s right half 4.0, the current value does nothing; Clear; a failed save put back; disabled with the page\'s reason and note (keys left to the page, the note read once); forced colours; reduced motion; right to left (filled from the right, the left edge 5, Left adds). No request to User Ratings\' API.', dk);
 
 // --------------------------------------------------------------------------------------------------- TV
 
@@ -340,7 +345,7 @@ tv.push(
     { name: 'no uncaught exception', noExceptions: true, ignore: IGNORE },
     { name: 'TV: the key log', eval: `${P}.log.filter(e => e.kind !== 'pointer')`, full: true }
 );
-write('userratings-stars-tv.json', 'User Ratings ' + SHORT_VERSION + ' in the TV layout: the star widget of the served ClientScript on Long Test Movie as viewer in jellyfin-web 10.11.5\'s TV layout: the − / + buttons hidden and the slider alone in its row; the D-pad reaches it from Play; the 3 px ring; Left/Right step by half a star with the focus kept and jellyfin-web\'s window handler seeing them prevented; OK saves; PageUp, PageDown, End, Home; Up and Down leave with the value kept and come back; disabled with a reason it leaves the D-pad alone; Back (Escape) is jellyfin-web\'s.', tv);
+write('userratings-stars-tv.json', 'User Ratings in the TV layout: the star widget of the served ClientScript on Long Test Movie as viewer in jellyfin-web 10.11.5\'s TV layout: the − / + buttons hidden and the slider alone in its row; the D-pad reaches it from Play; the 3 px ring; Left/Right step by half a star with the focus kept and jellyfin-web\'s window handler seeing them prevented; OK saves; PageUp, PageDown, End, Home; Up and Down leave with the value kept and come back; disabled with a reason it leaves the D-pad alone; Back (Escape) is jellyfin-web\'s.', tv);
 
 // ------------------------------------------------------------------------------------------------- touch
 
@@ -370,7 +375,7 @@ const centre = (label) => ({ name: `touch: the stars in the middle (${label})`, 
 tc.push(
     { name: 'touch: styles at (pointer: coarse)', eval: STYLES, save: 'touchStyles', full: true },
     { name: 'touch: 40 px stars, pan-y pinch-zoom, the − / + buttons shown at 40 px', assert: "(s => s.coarse && Math.round(s.star.w) === 40 && s.touchAction === 'pan-y pinch-zoom' && s.minus !== 'none' && s.plus !== 'none' && s.minusBox.w >= 40 && s.minusBox.h >= 40)(__vars.touchStyles)" },
-    { name: 'touch: room to scroll both ways (a 1500 px spacer under the section)', script: "const s = document.createElement('div'); s.style.height = '1500px'; document.querySelector('#itemDetailPage:not(.hide) .detailPageContent').appendChild(s); return true;" },
+    { name: 'touch: room to scroll both ways (a 1500 px spacer under the section)', script: "const s = document.createElement('div'); s.style.height = '1500px'; const p = document.querySelector('#itemDetailPage:not(.hide)'); (p.querySelector('.detailPageContent') || p.querySelector('.detailPageSecondaryContainer')).appendChild(s); return true;" },
     centre('the tap'),
     touchEvent('touchStart', [`${P}.xFor(3.75)`, SY]),
     touchEvent('touchEnd', null),
@@ -420,7 +425,7 @@ tc.push(
     { name: 'no uncaught exception', noExceptions: true, ignore: IGNORE },
     { name: 'touch: the log', eval: `${P}.log.filter(e => e.kind !== 'focus')`, full: true }
 );
-write('userratings-stars-touch.json', 'User Ratings ' + SHORT_VERSION + ' under touch: the star widget of the served ClientScript on Long Test Movie as viewer in the mobile layout at 390x844 with touch emulated ((pointer: coarse)): 40 px stars, touch-action pan-y pinch-zoom, the − / + buttons at 40 px; a tap on star 4\'s right half sets 4.0 on pointerup; a horizontal drag scrubs to 2.0 without moving the page and saves once; vertical swipes starting on the stars scroll the page, the pointer is cancelled and the value stays (an earlier build gave 2 → 4 and 4 → 1 there); a mostly sideways diagonal scrubs; + + − step by half a star. Touches through Input.dispatchTouchEvent.', tc);
+write('userratings-stars-touch.json', 'User Ratings under touch: the star widget of the served ClientScript on Long Test Movie as viewer in the mobile layout at 390x844 with touch emulated ((pointer: coarse)): 40 px stars, touch-action pan-y pinch-zoom, the − / + buttons at 40 px; a tap on star 4\'s right half sets 4.0 on pointerup; a horizontal drag scrubs to 2.0 without moving the page and saves once; vertical swipes starting on the stars scroll the page, the pointer is cancelled and the value stays (an earlier build gave 2 → 4 and 4 → 1 there); a mostly sideways diagonal scrubs; + + − step by half a star. Touches through Input.dispatchTouchEvent.', tc);
 
 // --------------------------------------------------------------------------------------------------------- pen
 
@@ -472,7 +477,7 @@ pn.push(
     { name: 'no uncaught exception', noExceptions: true, ignore: IGNORE },
     { name: 'pen: the log', eval: `${P}.log.filter(e => e.kind !== 'focus')`, full: true }
 );
-write('userratings-stars-pen.json', 'User Ratings ' + SHORT_VERSION + ' under a pen: the star widget of the served ClientScript on Long Test Movie as viewer in the desktop layout, under a pen (Input.dispatchMouseEvent with pointerType pen): a scrub from star 2 that overshoots the right edge follows the pen to 5 and, lifted off the stars, saves 5 once; a key\'s change (4.5) waiting for its save is kept through a pen that went down from the stars and lifted below them, and saved after; a tap sets 3.0 on its lift. No request to User Ratings\' API.', pn);
+write('userratings-stars-pen.json', 'User Ratings under a pen: the star widget of the served ClientScript on Long Test Movie as viewer in the desktop layout, under a pen (Input.dispatchMouseEvent with pointerType pen): a scrub from star 2 that overshoots the right edge follows the pen to 5 and, lifted off the stars, saves 5 once; a key\'s change (4.5) waiting for its save is kept through a pen that went down from the stars and lifted below them, and saved after; a tap sets 3.0 on its lift. No request to User Ratings\' API.', pn);
 
 // ---------------------------------------------------------------------------------------------- the je sandbox
 
@@ -564,4 +569,4 @@ je.push(
     ...noApi,
     { name: 'no uncaught exception of ours', noExceptions: true, ignore: IGNORE + '|JellyfinEnhanced|/JellyfinEnhanced/' }
 );
-write('userratings-stars-je.json', 'User Ratings ' + SHORT_VERSION + ' next to Jellyfin Enhanced, in the je sandbox as admin: Jellyfin Enhanced\'s version and its review settings (names and kinds only); on Long Test Movie every key the slider handles reaches it unprevented past JE\'s capture listener, is handled, and JE does nothing; JE\'s own keys (3 S I C + - B) aren\'t the slider\'s; no style rule of JE\'s (or of anyone but jellyfin-web) selects a node of the widget, and our ids are unique, also on Tagged Movie with JE\'s review section drawn; JE\'s review parts recorded; the TV layout with JE loaded: on Long Test Movie the D-pad reaches the slider, Left/Right handled, Up and Down move on; on Tagged Movie where the D-pad goes from Play (JE\'s review section) recorded, the slider\'s keys the same. No setting is changed.', je);
+write('userratings-stars-je.json', 'User Ratings next to Jellyfin Enhanced, in the je sandbox as admin: Jellyfin Enhanced\'s version and its review settings (names and kinds only); on Long Test Movie every key the slider handles reaches it unprevented past JE\'s capture listener, is handled, and JE does nothing; JE\'s own keys (3 S I C + - B) aren\'t the slider\'s; no style rule of JE\'s (or of anyone but jellyfin-web) selects a node of the widget, and our ids are unique, also on Tagged Movie with JE\'s review section drawn; JE\'s review parts recorded; the TV layout with JE loaded: on Long Test Movie the D-pad reaches the slider, Left/Right handled, Up and Down move on; on Tagged Movie where the D-pad goes from Play (JE\'s review section) recorded, the slider\'s keys the same. No setting is changed.', je);

@@ -1,6 +1,9 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using Jellyfin.Plugin.LibraryMaintenance.Move.Paths;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.LibraryMaintenance.Move.Preflight;
 
@@ -29,14 +32,17 @@ internal sealed class FolderWriteAccess : IFolderWriteAccess
     private const uint ShareAll = 0x1 | 0x2 | 0x4;
 
     private readonly Func<string, bool> _isReadOnlyVolume;
+    private readonly ILogger<FolderWriteAccess> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FolderWriteAccess"/> class.
     /// </summary>
     /// <param name="isReadOnlyVolume">Whether a folder's volume is read-only; by default Windows is asked (tests pass one).</param>
-    public FolderWriteAccess(Func<string, bool>? isReadOnlyVolume = null)
+    /// <param name="logger">The logger (this class's own); none in tests.</param>
+    public FolderWriteAccess(Func<string, bool>? isReadOnlyVolume = null, ILogger<FolderWriteAccess>? logger = null)
     {
         _isReadOnlyVolume = isReadOnlyVolume ?? IsReadOnlyVolume;
+        _logger = logger ?? NullLogger<FolderWriteAccess>.Instance;
     }
 
     /// <inheritdoc />
@@ -48,8 +54,15 @@ internal sealed class FolderWriteAccess : IFolderWriteAccess
             return Directory.Exists(directory);
         }
 
-        if (PathRules.Classify(directory) != LocationKind.Local || _isReadOnlyVolume(directory))
+        if (PathRules.Classify(directory) != LocationKind.Local)
         {
+            _logger.LogDebug("Write check of a destination folder: not a local folder, never opened");
+            return false;
+        }
+
+        if (_isReadOnlyVolume(directory))
+        {
+            _logger.LogDebug("Write check of a destination folder: its volume is read-only");
             return false;
         }
 
@@ -62,7 +75,13 @@ internal sealed class FolderWriteAccess : IFolderWriteAccess
             NativeMethods.OpenExisting,
             NativeMethods.FileFlagBackupSemantics | NativeMethods.FileFlagOpenReparsePoint,
             IntPtr.Zero);
-        return !handle.IsInvalid;
+        if (handle.IsInvalid)
+        {
+            _logger.LogDebug("Write check of a destination folder: refused, Win32 error {Error}", Marshal.GetLastPInvokeError());
+            return false;
+        }
+
+        return true;
     }
 
     private static bool IsReadOnlyVolume(string directory)

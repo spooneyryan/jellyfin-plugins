@@ -41,7 +41,7 @@
       "css": [".dialogContainer > .actionSheet"],
       "required": false,
       "views": ["menus"],
-      "note": "An action sheet (the item menu, the bulk menu), a new one per menu in a .dialogContainer appended to <body>. Lazy chunk 62882.*.chunk.js. Missing (a recorded menu trigger that no sheet followed within 8 s): no kit.actionSheet entries."
+      "note": "An action sheet (the item menu, the bulk menu), a new one per menu in a .dialogContainer appended to <body>. Missing (a recorded menu trigger that no sheet followed within 8 s): no kit.actionSheet entries."
     },
     {
       "name": "kit.actionSheetRows",
@@ -62,7 +62,7 @@
       "css": [".itemDetailPage .btnMoreCommands"],
       "required": false,
       "views": ["menus"],
-      "note": "A details page's \"More\" button, which opens the item menu. A presence probe, never health-checked."
+      "note": "A details page's \"More\" button, which opens the item menu. The kit only probes for it; a plugin whose menu entry needs it checks it on details pages with kit.health.expect."
     },
     {
       "name": "kit.detailsVersion",

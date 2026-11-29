@@ -32,18 +32,18 @@ namespace Jellyfin.Plugin.Bookmarks.Storage;
 /// <para>The other document fields stay this server's: the move-journal position, and the naming preferences and the Jellyfin
 /// Enhanced import ledger, which this import doesn't bring; the report says when the export had any. <c>KnownUsers</c> is
 /// refreshed for the records' owners with this server's names.</para>
-/// <para><b>The archive</b> (since 1.1, with the admin import route): the export's archived bookmarks (whose video has
+/// <para><b>The archive</b> (with the admin import route): the export's archived bookmarks (whose video has
 /// been gone longer than the retention) go into this server's archive through the kit (<c>DetachedRecords.ImportArchived</c>),
 /// their users mapped like the live records', those neither live nor archived here already; one with a clip file (never
-/// archived) or that isn't a detached bookmark on a library item is left out. Since 1.2.0 the archive also holds deleted
+/// archived) or that isn't a detached bookmark on a library item is left out. The archive also holds deleted
 /// bookmarks whose clip file had been missing longer than <c>MissingClipRetentionDays</c> (reason <c>ClipMissing</c>): such
 /// a record comes in with that reason and without its file's path, size and range (this server never had the file, and an
-/// import never trusts an export's clip paths), its name, note and the time its file went missing kept. Since 1.2.0
-/// the export carries the reason and its time next to the record (the kit's <c>DetachedRecords.ReadExported</c>); an export
+/// import never trusts an export's clip paths), its name, note and the time its file went missing kept.
+/// The export carries the reason and its time next to the record (the kit's <c>DetachedRecords.ReadExported</c>); an export
 /// made before carries neither, and a deleted bookmark with a "missing since" in it is then taken as one archived for its
 /// missing clip. A reason this version doesn't know is left out. The archive is only ever added to, also by
 /// <c>Replace</c>.</para>
-/// <para><b>Clips being made</b> (since 1.1): an import that writes (not a dry run) is refused with 409 while a clip of
+/// <para><b>Clips being made</b>: an import that writes (not a dry run) is refused with 409 while a clip of
 /// this server is queued or being made, since the import would change or remove the records those jobs report on. The admin
 /// route checks it before the import's snapshot (so a refused import takes none) and this adapter again under
 /// the store's lock in the write itself.</para>
@@ -52,7 +52,7 @@ namespace Jellyfin.Plugin.Bookmarks.Storage;
 /// (<see cref="BookmarkRecordRules.EndClipJobNoWorkerRuns"/>: <c>Failed</c> with <see cref="ImportedClipJobMessage"/>, at
 /// the export's time, so importing the same export again changes nothing), since no clip worker would run it before the
 /// server's next start; the report's note lists them.</para>
-/// <para><b>Renamed clip files</b> (since 1.2.0): an export from before a clip's rename names its old path; an
+/// <para><b>Renamed clip files</b>: an export from before a clip's rename names its old path; an
 /// imported record that names a path its file has left, Replace or Merge, names the file again (the record the data had
 /// before, else the renames' history; never a file another record names), with a note counting them.</para>
 /// </remarks>
@@ -281,7 +281,7 @@ internal sealed class BookmarkImportAdapter : JsonImportAdapter<BookmarkStoreDoc
         int unknownUser = 0, unusable = 0;
         foreach (var json in records)
         {
-            // The kit's export carries an owner's reason next to the record (since 1.2.0), and when it began.
+            // The kit's export carries an owner's reason next to the record, and when it began.
             var entry = json is null ? null : DetachedRecords.ReadExported(json);
             Bookmark? record;
             try
@@ -293,7 +293,7 @@ internal sealed class BookmarkImportAdapter : JsonImportAdapter<BookmarkStoreDoc
                 record = null;
             }
 
-            // An archive holds detached bookmarks on a library item without a clip file and, since 1.2.0, deleted bookmarks
+            // An archive holds detached bookmarks on a library item without a clip file and deleted bookmarks
             // whose clip file went missing (ClipMissing, the missing-clip sweep's retention); anything else is left out, a
             // reason this version doesn't know among it. An export made before 1.2.0 carries no reason: a
             // deleted bookmark with a "missing since" in it is one archived for its missing clip.

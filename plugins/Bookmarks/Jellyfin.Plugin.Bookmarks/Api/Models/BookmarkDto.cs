@@ -30,22 +30,22 @@ public sealed class BookmarkDto
     public string? ItemType { get; set; }
 
     /// <summary>
-    /// Gets or sets the video's year, from the bookmark's identity snapshot, when known. New in 1.1.
+    /// Gets or sets the video's year, from the bookmark's identity snapshot, when known.
     /// </summary>
     public int? Year { get; set; }
 
     /// <summary>
-    /// Gets or sets an episode's series name, from the bookmark's identity snapshot. New in 1.1.
+    /// Gets or sets an episode's series name, from the bookmark's identity snapshot.
     /// </summary>
     public string? SeriesName { get; set; }
 
     /// <summary>
-    /// Gets or sets an episode's season number, from the bookmark's identity snapshot. New in 1.1.
+    /// Gets or sets an episode's season number, from the bookmark's identity snapshot.
     /// </summary>
     public int? SeasonNumber { get; set; }
 
     /// <summary>
-    /// Gets or sets an episode's number, from the bookmark's identity snapshot. New in 1.1.
+    /// Gets or sets an episode's number, from the bookmark's identity snapshot.
     /// </summary>
     public int? EpisodeNumber { get; set; }
 
@@ -97,14 +97,13 @@ public sealed class BookmarkDto
 
     /// <summary>
     /// Gets or sets a value indicating whether the bookmark's video has left the library ("Not in library"):
-    /// the bookmark waits to be reattached when the video comes back, moved or renamed. New in 1.1.
+    /// the bookmark waits to be reattached when the video comes back, moved or renamed.
     /// </summary>
     public bool Detached { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the bookmark was reattached to another file of its video by a provider-id
     /// match, whose positions may differ ("Relinked, check position"); the next edit or rename clears it.
-    /// New in 1.1.
     /// </summary>
     public bool Relinked { get; set; }
 
@@ -112,14 +111,14 @@ public sealed class BookmarkDto
     /// Gets or sets whether the caller can open the bookmark's video now: Jellyfin's own
     /// check for this user, on every request, of each video on the page. <c>false</c> for a detached bookmark and for a
     /// video the caller lost access to ("Unavailable": no poster, no play); only <c>GET /Bookmarks/Query</c> and
-    /// <c>/Groups</c> fill it, every other route leaves it out (<c>null</c>). New in 1.1.
+    /// <c>/Groups</c> fill it, every other route leaves it out (<c>null</c>).
     /// </summary>
     public bool? ItemAvailable { get; set; }
 
     /// <summary>
     /// Gets or sets where the bookmark came from: <c>Native</c> (made with Bookmarks, every 1.0 bookmark too),
     /// <c>JellyfinEnhanced</c> (imported) or <c>Adopted</c> (reserved for a clip file adopted by an admin; not written by
-    /// this version). New in 1.1.
+    /// this version).
     /// </summary>
     public BookmarkOrigin Origin { get; set; }
 }

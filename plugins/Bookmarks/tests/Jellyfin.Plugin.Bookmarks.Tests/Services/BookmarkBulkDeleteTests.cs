@@ -43,7 +43,7 @@ public sealed class BookmarkBulkDeleteTests : IDisposable
         _root = _directory.Combine("clips");
         Directory.CreateDirectory(_root);
 
-        // The clip folder as the clip worker leaves it since 1.2.0: with its marker file, whose token the store
+        // The clip folder as the clip worker leaves it: with its marker file, whose token the store
         // records (a missing file is taken for gone only in such a folder).
         ClipFileSupport.MarkClipFolder(_root);
         _inner = ClipFileSupport.StoreWithClipRoots(_directory.Combine("bookmarks.json"), _root);

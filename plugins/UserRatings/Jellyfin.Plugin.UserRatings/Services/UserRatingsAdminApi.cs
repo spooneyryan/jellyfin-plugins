@@ -13,6 +13,8 @@ using Jellyfin.Plugin.UserRatings.Lifecycle;
 using MediaBrowser.Model.Querying;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.UserRatings.Services;
 
@@ -35,12 +37,12 @@ internal sealed class UserRatingsAdminApi : IUserRatingsAdminApi
     /// <summary>The JE export's header: ratings of another copy of a title merged into one JE key (the newer written).</summary>
     public const string MergedCopiesHeader = "X-UserRatings-Merged-Copies";
 
-    /// <summary>The JE export's header: reviews in the file longer than JE's 2,000 characters (0.3.24; JE shows them, but
+    /// <summary>The JE export's header: reviews in the file longer than JE's 2,000 characters (JE shows them, but
     /// refuses to save an edit of one until it is cut).</summary>
     public const string OverJeLimitHeader = "X-UserRatings-Over-Je-Limit";
 
     /// <summary>The 400 for a Remap with another way to match than by name.</summary>
-    public const string ByMessage = "by must be Name.";
+    public const string ByMessage = UserReconciler.ByMessage;
 
     /// <summary>The 400 for an Apply deleted-user policy without the list.</summary>
     public const string UserIdsMessage = "The body must be {UserIds: [...]}.";
@@ -58,6 +60,7 @@ internal sealed class UserRatingsAdminApi : IUserRatingsAdminApi
     private readonly Func<RatingsSettingsService>? _settings;
     private readonly Func<RatingsData>? _data;
     private readonly Func<Guid, bool>? _hasAllLibraries;
+    private readonly ILogger _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UserRatingsAdminApi"/> class.
@@ -72,7 +75,8 @@ internal sealed class UserRatingsAdminApi : IUserRatingsAdminApi
     /// <param name="data">The Data tab, asked at the first use of its routes; none in the tests of the other routes.</param>
     /// <param name="hasAllLibraries">Whether an admin (by user id) has access to every library, for the unknown users' tools;
     /// without it only an API key may use them.</param>
-    public UserRatingsAdminApi(RatingsLibraryConsumer lifecycle, Func<UserReconciler> users, Func<RatingsUserDataOwner> owner, Func<RatingsModeration>? moderation = null, Func<RatingsSettingsService>? settings = null, Func<RatingsData>? data = null, Func<Guid, bool>? hasAllLibraries = null)
+    /// <param name="logger">The logger, for who ran a remap or the deleted-user policy; none by default.</param>
+    public UserRatingsAdminApi(RatingsLibraryConsumer lifecycle, Func<UserReconciler> users, Func<RatingsUserDataOwner> owner, Func<RatingsModeration>? moderation = null, Func<RatingsSettingsService>? settings = null, Func<RatingsData>? data = null, Func<Guid, bool>? hasAllLibraries = null, ILogger<UserRatingsAdminApi>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(lifecycle);
         ArgumentNullException.ThrowIfNull(users);
@@ -84,6 +88,7 @@ internal sealed class UserRatingsAdminApi : IUserRatingsAdminApi
         _settings = settings;
         _data = data;
         _hasAllLibraries = hasAllLibraries;
+        _logger = (ILogger?)logger ?? NullLogger.Instance;
     }
 
     /// <inheritdoc />
@@ -92,6 +97,7 @@ internal sealed class UserRatingsAdminApi : IUserRatingsAdminApi
     /// <inheritdoc />
     public async Task<UserRatingsHeldDetachDto> DetachHeldAsync(IReadOnlyCollection<Guid>? itemIds, Guid? adminId, CancellationToken cancellationToken)
     {
+        RequireAllLibraries(adminId, "Detach now");
         if (itemIds is null || itemIds.Count == 0 || itemIds.Count > UserRatingsHeldDetachRequest.MaxItemIds)
         {
             throw PluginException.Invalid(ItemIdsMessage);
@@ -105,14 +111,17 @@ internal sealed class UserRatingsAdminApi : IUserRatingsAdminApi
     public async Task<IDictionary<string, object?>> RemapUsersAsync(Guid? adminId, string? by, bool? dryRun, string? ifPlan, CancellationToken cancellationToken)
     {
         RequireAllLibraries(adminId, "A remap");
-        if (!string.IsNullOrWhiteSpace(by) && !string.Equals(by.Trim(), "Name", StringComparison.OrdinalIgnoreCase))
-        {
-            throw PluginException.Invalid(ByMessage);
-        }
+        UserReconciler.RequireByName(by);
 
         var dry = dryRun ?? true;
         var tally = RatingsUserDataOwner.BeginTally();
         var report = await _users().RemapByNameAsync(dry, ifPlan, cancellationToken).ConfigureAwait(false);
+        if (!dry)
+        {
+            // After the run, so a refused one (409, 503) leaves no line; the owner's lines have the counts per user.
+            _logger.LogInformation("Remap by name run by {Actor}: {Users} user ids mapped, {Records} records moved", AdminActor.Of(adminId), report.Mapped.Count, report.MovedRecords);
+        }
+
         var result = report.ToDictionary();
         result["Ambiguous"] = dry ? _owner().CountRemapConflicts(report.Mapped.ToDictionary(m => m.OldId, m => m.NewId)) : tally.Ambiguous;
         result["ArchivedRecords"] = dry ? _owner().CountRemapArchived(report.Mapped.ToDictionary(m => m.OldId, m => m.NewId)) : tally.Archived;
@@ -129,7 +138,11 @@ internal sealed class UserRatingsAdminApi : IUserRatingsAdminApi
         }
 
         var tally = RatingsUserDataOwner.BeginTally();
-        var result = (await _users().ApplyPolicyAsync(userIds, cancellationToken).ConfigureAwait(false)).ToDictionary();
+        var report = await _users().ApplyPolicyAsync(userIds, cancellationToken).ConfigureAwait(false);
+
+        // After the run, so a refused one (400, 503) leaves no line; the owner's lines have the counts per user.
+        _logger.LogInformation("The deleted-user policy ({Policy}) applied to {Users} user ids by {Actor}: {Affected} records affected", report.Policy, userIds.Count, AdminActor.Of(adminId), report.Affected);
+        var result = report.ToDictionary();
         result["Archived"] = tally.Archived;
         return result;
     }
@@ -160,8 +173,8 @@ internal sealed class UserRatingsAdminApi : IUserRatingsAdminApi
     public UserRatingsSettingsViewDto GetSettings() => Settings().Read();
 
     /// <inheritdoc />
-    public Task<UserRatingsSettingsReportDto> ChangeSettingsAsync(UserRatingsSettingsDto? change, string? version, bool? dryRun, CancellationToken cancellationToken)
-        => Settings().ChangeAsync(change, version, dryRun, cancellationToken);
+    public Task<UserRatingsSettingsReportDto> ChangeSettingsAsync(Guid? adminId, UserRatingsSettingsDto? change, string? version, bool? dryRun, CancellationToken cancellationToken)
+        => Settings().ChangeAsync(change, version, dryRun, cancellationToken, adminId);
 
     public IActionResult Export(Guid? adminId, HttpContext context) => Data().Export(adminId).ToFileResult(context, RatingsData.ExportFileStem);
 
@@ -215,7 +228,12 @@ internal sealed class UserRatingsAdminApi : IUserRatingsAdminApi
     /// <inheritdoc />
     public IDictionary<string, object?> ScopeDiagnostics(Guid? adminId, IDictionary<string, object?> described)
     {
-        if (described is not null && !HasAllLibraries(adminId) && described.TryGetValue(KitUsers.UsersProperty, out var section) && section is IDictionary<string, object?> users)
+        if (described is null || HasAllLibraries(adminId))
+        {
+            return described!;
+        }
+
+        if (described.TryGetValue(KitUsers.UsersProperty, out var section) && section is IDictionary<string, object?> users)
         {
             described[KitUsers.UsersProperty] = new Dictionary<string, object?>(users, StringComparer.Ordinal)
             {
@@ -225,13 +243,23 @@ internal sealed class UserRatingsAdminApi : IUserRatingsAdminApi
             };
         }
 
-        return described!;
+        // The ratings kept on items that are gone are every library's, and Detach now is for an admin with every library.
+        if (described.TryGetValue(PluginServiceRegistrator.LifecycleSource, out var lifecycle) && lifecycle is IDictionary<string, object?> held && held.ContainsKey("Held"))
+        {
+            described[PluginServiceRegistrator.LifecycleSource] = new Dictionary<string, object?>(held, StringComparer.Ordinal)
+            {
+                ["Held"] = Array.Empty<object>(),
+                ["HeldHidden"] = RatingsData.AllLibrariesCode
+            };
+        }
+
+        return described;
     }
 
     private bool HasAllLibraries(Guid? adminId) => adminId is not { } id || (_hasAllLibraries?.Invoke(id) ?? false);
 
-    // The unknown users' tools change every library's ratings, so they are for admins with every library, as the Data tab's
-    // routes: checked first, so a restricted admin learns nothing more.
+    // The unknown users' tools and Detach now change every library's ratings, so they are for admins with every library, as
+    // the Data tab's routes: checked first, so a restricted admin learns nothing more.
     private void RequireAllLibraries(Guid? adminId, string what)
     {
         if (!HasAllLibraries(adminId))

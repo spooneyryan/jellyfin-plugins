@@ -34,4 +34,10 @@ public sealed class LibraryMaintenanceSettingsViewDto
     /// Gets or sets the default edition phrases.
     /// </summary>
     public IReadOnlyList<string> DefaultEditionPhrases { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this server can preview moves (Windows). When it can't, the web client's
+    /// script is never added and the Settings tab says so instead of offering the web client's and Move's switches.
+    /// </summary>
+    public bool MoveSupported { get; set; }
 }

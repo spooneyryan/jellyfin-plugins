@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 namespace Jellyfin.Plugin.Kit.TestSupport.Api;
 
 /// <summary>
-/// The schema-prefix test. Swashbuckle 6.2.3, as shipped with Jellyfin 10.11.5, uses a
+/// The schema-prefix test. Swashbuckle (6.2.3 with Jellyfin 10.11.5, 10.2.3 with 12.4; neither sets <c>CustomSchemaIds</c>) uses a
 /// type's short name as its schema id, and one duplicate id anywhere on the server makes <c>/api-docs/openapi.json</c>
 /// return 500 for everyone. So every type of the plugin that Swashbuckle can reach from a controller action must start
 /// with the plugin's DTO prefix, and no reached id may already be used by Jellyfin or an installed plugin.
@@ -39,7 +39,7 @@ internal static class SchemaPrefixChecks
         new(() => ControllerDiscovery.ReadTestDataList(ForeignIdsFile).ToHashSet(StringComparer.Ordinal));
 
     /// <summary>
-    /// Gets the schema ids already published by Jellyfin 10.11.5 and a reference set of community plugins
+    /// Gets the schema ids already published by Jellyfin 10.11.5 (not regenerated from 12.4) and a reference set of community plugins
     /// (<c>kit/testdata/openapi-schema-ids.txt</c>).
     /// </summary>
     public static IReadOnlySet<string> ForeignSchemaIds => _foreignSchemaIds.Value;

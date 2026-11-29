@@ -4,14 +4,16 @@ A Jellyfin plugin that gives non-admin users roles: a role locks sections of the
 the server enforces both, for the web client and for any other client. This is its technical documentation; the user
 guide is [README.md](README.md).
 
-**Version 1.0.4.0** for Jellyfin 10.11.5 (`net9.0`, `build.yaml`) and **2.0.1.0** for Jellyfin 12.4 (`net10.0`,
-`build.12.yaml`). It writes managed users' library access, enforces the settings
-locks, hides the locked settings in the web client, keeps the Dashboard's data and server calls from the non-admins whose
-role blocks them, and hardens the server for every non-admin (configuration reads, the restart, the public user list, and
-API answers that leaked items of libraries a user may not open). Its admin page has the tabs Overview, Roles, Users,
-Libraries, Audit, Settings, Data and Diagnostics; every change's preview is the dry run of the write itself. Every lock is
-enforced (`/Me`'s `NotEnforced` is empty). The release notes are in the `changelog` of [build.yaml](build.yaml) and
-[build.12.yaml](build.12.yaml).
+**The released line is 2.x for Jellyfin 12.4** (`net10.0`, `build.12.yaml`, built with `-p:JellyfinTarget=12`). The 1.x
+line for Jellyfin 10.11.5 (`net9.0`, `build.yaml`, the default build) still builds and is tested, but isn't released.
+Both lines are one source tree; the few differences are behind `#if JELLYFIN_12`.
+
+The plugin writes managed users' library access, enforces the settings locks, hides the locked settings in the web
+client, keeps the Dashboard's data and server calls from the non-admins whose role blocks them, and hardens the server for
+every non-admin (configuration reads, the restart, the public user list, and API answers that leaked items of libraries a
+user may not open). Its admin page has the tabs Overview, Roles, Users, Libraries, Audit, Settings, Data and Diagnostics;
+every change's preview is the dry run of the write itself. Every lock is enforced (`/Me`'s `NotEnforced` is empty). The
+release notes are in the `changelog` of [build.12.yaml](build.12.yaml).
 
 **Administrators and API keys are never restricted** by any lock or rule, so every enabled administrator can always reach
 the plugin's page and API. Only library roles apply to administrators (their library access is written like anyone's).
@@ -19,19 +21,15 @@ the plugin's page and API. Only library roles apply to administrators (their lib
 ## Installing, upgrading and going back
 
 The user README has the short version; this is the careful way for a server that already has users and libraries.
-Paths are Jellyfin's Windows defaults (`C:\ProgramData\Jellyfin\Server`); use your own.
 
 ### Installing
 
-1. **Jellyfin Enhanced**: 1.0 reviewed JE 12.14's actions. After step 4 the *Diagnostics* tab's *Rule table* should
-   read, in its *Jellyfin Enhanced* row, "Installed: 7 saves follow its lock, 46 actions not covered (0 not reviewed)".
-   With another JE version, look at anything not reviewed before step 7.
-2. **Back up**: Dashboard → *Backups*; stop Jellyfin; copy `plugins\configurations` aside.
-3. **Install**, Jellyfin stopped: extract the release zip into `plugins\Access Roles_<version>`, or from a clone run
-   `scripts\Install-RealServer.ps1 -Plugin AccessRoles -Version 1.0.3` (first with `-WhatIf`). It builds the tag in
-   Release, takes a cold backup under `$HOME\JellyfinBackups\<yyyyMMdd-HHmmss>-before-AccessRoles-<version>` (with
-   `RESTORE.txt`, the two ways back) and installs the folder checked by SHA-256 ([scripts/README.md,
-   "Install-RealServer.ps1"](../../scripts/README.md#install-realserverps1)).
+1. **Jellyfin Enhanced**: after step 4 the *Diagnostics* tab's *Rule table* shows, in its *Jellyfin Enhanced* row, how
+   many of JE's actions follow its lock and whether any is not reviewed. With anything not reviewed, look at it before
+   step 7.
+2. **Back up**: Dashboard → *Backups*; stop Jellyfin; copy `plugins/configurations` aside.
+3. **Install**, Jellyfin stopped: extract the release zip into `plugins/Access Roles_<version>` (one Access Roles folder
+   only).
 4. **Start Jellyfin**: the plugin is *Active*; nobody is managed, only the server-wide rules for every non-admin are on.
 5. **Enforcement off, at once**: *Settings* tab, untick *Enforce the roles*, save. While the server runs this only
    pauses; don't restart before step 7 (from the next start, off makes the plugin inert).
@@ -47,30 +45,24 @@ Paths are Jellyfin's Windows defaults (`C:\ProgramData\Jellyfin\Server`); use yo
 
 ### Upgrading
 
-1.0.0, 1.0.1 and 1.0.2 share one data format (schema 1), read as it is in either direction; nobody's access or locks
+The data file's format is schema 1 throughout the 2.x line, read as it is in either direction: nobody's access or locks
 change, and enforcement can stay on. Back up, stop Jellyfin, replace `Access Roles_<old>` with `Access Roles_<new>` (one
-Access Roles folder only, or the script, which prints "Removed Access Roles_<old>"), start, and check: the version
-*Active*, Diagnostics' data file *Ok* and *Rule table* as before, the same roles, users and snapshots, no `PolicySynced`
-since the start, nobody marked on *Libraries*. A sync held by a 1.0.0 restore is confirmed as before (a hold file without
-`Owner`). 1.0.0's *Remove references…* dropped a deleted library's exclusions, so after a 1.0.0 purge a library created
-again under the same name is granted by those *All except…* roles: check its card. **While 1.0.0 runs, don't use *Remove
-references…***: upgrade first.
+Access Roles folder only), start, and check: the version *Active*, Diagnostics' data file *Ok* and *Rule table* as
+before, the same roles, users and snapshots, no `PolicySynced` since the start, nobody marked on *Libraries*.
 
 ### Going back
 
-No data needs undoing between 1.0.x versions: stop Jellyfin, put `Access Roles_<old>` back in place of the new folder,
-start. **To pause**, untick *Enforce the roles* or use the emergency stop. **To remove**, while it is enabled: *Release
-all locks* with *Also restore each user's original library access* ticked, then *Uninstall*, then restart;
-`data\accessroles` and the settings file stay. **Never *Disable* it on 10.11.5** ([Lockout and
-recovery](#lockout-and-recovery)). To undo a scripted install, release the locks first, then `RESTORE.txt` with Jellyfin
-stopped (A: the plugin and its settings deleted, `data\accessroles` moved aside as
-`data\accessroles.removed-<yyyyMMdd-HHmmss>`, never deleted; B: the whole backup, losing what the server recorded since).
+Stop Jellyfin, put `Access Roles_<old>` back in place of the new folder, start. **To pause**, untick *Enforce the roles*
+or use the emergency stop. **To remove**, while it is enabled: *Release all locks* with *Also restore each user's original
+library access* ticked, then *Uninstall*, then restart; `data/accessroles` and the settings file stay. On Jellyfin 10.11
+(the 1.x line) never *Disable* it ([Lockout and recovery](#lockout-and-recovery)).
 
 ## Architecture
 
 - **Identity**: GUID `7cbc1019-49a5-4b97-8aa2-279de946ef88`, assembly `Jellyfin.Plugin.AccessRoles`, routes
-  `/AccessRoles`, web prefix `jfar`, schema prefix `AccessRoles`, data folder `data/accessroles`, `targetAbi` 10.11.5.0.
-  On 12.x the kit's ABI guard leaves it inert (endpoints 503 with the reason).
+  `/AccessRoles`, web prefix `jfar`, schema prefix `AccessRoles`, data folder `data/accessroles`, `targetAbi` 12.4.0.0
+  (2.x) or 10.11.5.0 (1.x). A build on the other line's server is left inert by the kit's ABI guard (endpoints 503 with
+  the reason).
 - **Components**: `Access/EffectiveRulesResolver` (the rules); `Policy/PolicyWriter` (the only code of the suite that
   writes a user's policy); `Sync/LibrarySyncService`, `Sync/LibraryStructureFilter`, `Access/LibraryLifecycle` (the
   library sync); `Policy/UserPolicyFilter` (the Dashboard save's pre-merge and the sign-in hook);
@@ -137,7 +129,7 @@ Every route under `/AccessRoles/Admin/` resolves every id (users through the ser
 - `?onUnmanage=Restore|Keep|GrantAll` and `?confirmNoFullAdmin=true` (below).
 
 They answer `AccessRolesChangeDto` (what was saved, the users affected, the per-user preview, the audit line numbers).
-Refusals are ProblemDetails with a `Code` and the `Users` concerned.
+Refusals are ProblemDetails with a `code` and the `Users` concerned.
 
 | Method | Route (`Admin/…`) | What |
 | --- | --- | --- |
@@ -230,7 +222,7 @@ snapshot** (`StoreRestored`). Then nothing is written until an admin has looked 
 with `POST Sync?confirmRestore=true&ifPlan=<its PlanToken>` (409 `DryRunRequired`, 400 `IfPlanRequired`). The hold
 lives in `library-sync-hold.json` with its restore's `Owner` nonce; a confirmation lifts only the hold its dry run saw.
 
-**The library lifecycle** (`Access/LibraryLifecycle`, measured on 10.11.5): existence only from `GetVirtualFolders()`,
+**The library lifecycle** (`Access/LibraryLifecycle`, measured on Jellyfin 10.11.5 on Windows): existence only from `GetVirtualFolders()`,
 ids from `GetNewItemId` of the library's folder, created times from the folder. A rename waits until the new name has its
 item, then re-points roles, overrides, the ledger and releases (`LibraryRenamed`); the backstop finds a rename by equal
 folders. A deleted library (`LibraryRemoved`) leaves managed users' access at the next run and becomes `Orphaned`; one
@@ -243,7 +235,7 @@ sync won't write.
 | POST | `Libraries/{id}/GrantAgain` | Clears a re-created library's mark; 409 when not re-created; `?dryRun=true`. |
 | POST | `Libraries/{id}/Purge` | Removes a deleted library's grants. Its exclusions stay (an `AllExcept` list, a user's `Remove`), and while one names it the library stays `Orphaned`; 409 while it exists or when only exclusions name it; `?dryRun=true`. |
 
-**Troubleshooting (10.11.5)**: "A sign-in failed with an error at the moment a policy changed" is a core race: the user
+**Troubleshooting (seen on Jellyfin 10.11.5)**: "A sign-in failed with an error at the moment a policy changed" is a core race: the user
 signs in again; the check about 5 s later writes the stored row back. "An admin's policy save failed while the sync
 wrote" is the same race between two saves: the loser answers 500 and the admin saves again; when Access Roles' save lost,
 it rewrites keeping the admin's fields.
@@ -308,7 +300,7 @@ controller and action name, so a route alias or BaseUrl changes nothing):
   state, item by item).
 - **Failure: fail closed.** A rule that throws, or a data file that can't be read, refuses with 403 "Settings changes are
   temporarily unavailable", counted (`FilterErrors`); administrators', API keys' and anonymous requests pass. Actions
-  without a rule (280 of Jellyfin.Api's 390) pass at the cost of one lookup.
+  without a rule (275 of Jellyfin.Api's 385 on 12.4, 280 of 390 on 10.11.5) pass at the cost of one lookup.
 - **Counted and audited**: every refusal and revert per user, rule (`Settings.<section>`), action and outcome
   (`Refused`, `Reverted`, `FailedClosed`) in 10-minute windows, each window one `RequestsBlocked` audit line.
 - **`GET /AccessRoles/Me`** (signed-in users; `no-store`): the caller's own locks, `AllSettingsLocked`, `NoLibraries`
@@ -436,6 +428,8 @@ write is disabled while the store is read-only.
 
 ## Lockout and recovery
 
+An admin's steps are in the README, [Lockout and recovery](README.md#lockout-and-recovery); this is how the code does it.
+
 Nothing here ever restricts an administrator or an API key, so every enabled administrator can always reach the page and
 API, also one whose library role gives it one library.
 
@@ -451,51 +445,41 @@ document).
 - A newer schema's file is read-only but its own assignments are enforced. An unreadable file with a readable snapshot or
   `.bak` is restored from it (the sync held).
 
-**The emergency stop**: with the server stopped, create `SAFE-MODE` in the data folder or set
-`<EnforcementEnabled>false</EnforcementEnabled>`, and start. The plugin is then inert: only its admin page (which says
-which is in effect), every other action 503. Inert, it doesn't put back what the mirror turned off. Delete the file (or
-set the setting back) and restart to end it.
-
-- Windows: `C:\ProgramData\Jellyfin\Server\data\accessroles\SAFE-MODE` and
-  `C:\ProgramData\Jellyfin\Server\plugins\configurations\Jellyfin.Plugin.AccessRoles.xml`
-- Linux packages: `/var/lib/jellyfin/data/accessroles/SAFE-MODE` and
-  `/var/lib/jellyfin/plugins/configurations/Jellyfin.Plugin.AccessRoles.xml`
-- Docker (the `/config` volume): `/config/data/accessroles/SAFE-MODE` and
-  `/config/plugins/configurations/Jellyfin.Plugin.AccessRoles.xml`
+**The emergency stop** (`SAFE-MODE` in `data/accessroles`, or `<EnforcementEnabled>false</EnforcementEnabled>` in the
+plugin's configuration file, read once at the start; `Hosting/AccessRolesInert`): the plugin is inert, registers nothing
+but its admin page and answers every other action 503 (`AccessRolesInertGateAttribute`; the stop's details only for an
+administrator or an API key). Inert, it doesn't put back what the mirror turned off. The steps and the files' places for
+each install are in the README, [Stopping Access Roles in an emergency](README.md#stopping-access-roles-in-an-emergency).
 
 **The optional native mirror** (`MirrorPreferenceLockToPolicy`, off by default because the flag also blocks the user's
 own watched states and favourites): Jellyfin's `EnableUserPreferenceAccess` is set false for a managed non-admin whose
 roles lock all five server-stored sections (`Profile`, `DisplayAccount`, `Home`, `Playback`, `Subtitles`), so other
 clients hide those settings too. The policy writer writes it, checks it at every sync, and puts it back on only where it
 turned it off. Each write is audited (`PreferenceAccessMirrored`, `PreferenceAccessRestored`) and recorded in
-`PreferenceMirror` **before** the flag is written. The flag has no Dashboard checkbox: read the recovery below before
+`PreferenceMirror` **before** the flag is written. The flag has no Dashboard checkbox: read the recovery further down before
 deleting the plugin with it on.
 
 **Release all locks** (`POST Admin/ReleaseLocks`, the Overview's *Before disabling or deleting Access Roles*): run it
-while the plugin is still enabled. On 10.11.5 *Disable* only marks the manifest (the plugin keeps running until the next
-restart), uninstalling a disabled plugin doesn't call it, and **10.11.5 deletes a disabled plugin's folder at the next
-start** (`PluginManager.DiscoverPlugins`; fixed upstream for 12.0 in `a272efb9a2`): its data and settings stay. Release
+while the plugin is still enabled. Uninstalling a disabled plugin doesn't call it, and on Jellyfin 10.11 (the 1.x line)
+*Disable* only marks the manifest (the plugin keeps running until the next restart) and **10.11 deletes a disabled
+plugin's folder at the next start** (`PluginManager.DiscoverPlugins`; Jellyfin 12 no longer does): its data and settings
+stay. Release
 all locks turns the mirror's flags back on and, with *Also restore each user's original library access*
 (`restoreLibraries=true`), writes each managed user's pre-Access Roles access (the lockout guard applying). Released
-users become *Excluded*. A dry run, then `ifPreview`; audited `LocksReleased`. Without it, deleting the folder stops the
+users become *Excluded*. A dry run, then `ifPreview`; audited `LocksReleased` (with `Incomplete` and the users done so
+far when it stops part-way, and `ConfirmedNoFullAdministrator` when the lockout guard was confirmed). Without it, deleting the folder stops the
 locks at the next start, leaving access as last synced and the flags off.
 
 **Uninstalling** an enabled plugin through the Dashboard calls it first: the mirror's flags are written back on (at most
 30 s; a failure never stops the uninstall). Library access stays as last synced.
 
-**Recovery after the plugin folder was deleted with the mirror on.** Nothing of the plugin runs any more, so put the flag
-back with an API key (Dashboard, *API Keys*). The users the mirror turned off are the keys of `PreferenceMirror` in the
-data file (`data\accessroles\accessroles.json`, or after `RESTORE.txt`'s way A
-`data\accessroles.removed-<yyyyMMdd-HHmmss>\accessroles.json`). The recovery line is below, kept in one place
-because Repo.Tests reads it from this file: it reads each user's whole policy and posts it back with the flag on, as
-UTF-8 bytes with the charset named (Windows PowerShell 5.1 would otherwise send ISO-8859-1 and break non-ASCII tags).
-Then delete the API key. Repo.Tests `AccessRolesRecoveryLineTests` runs the line against a loopback stand-in in Windows
-PowerShell 5.1 and, where installed, PowerShell 7.
-
-```powershell
-$server = 'http://localhost:8096'; $key = '<API key>'; $data = 'C:\ProgramData\Jellyfin\Server\data\accessroles\accessroles.json'
-$h = @{ Authorization = "MediaBrowser Token=`"$key`"" }; foreach ($id in (Get-Content $data -Raw -Encoding UTF8 | ConvertFrom-Json).PreferenceMirror.PSObject.Properties.Name) { $p = (Invoke-RestMethod "$server/Users/$id" -Headers $h).Policy; $p.EnableUserPreferenceAccess = $true; Invoke-RestMethod -Method Post "$server/Users/$id/Policy" -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($p | ConvertTo-Json -Depth 10))) }
-```
+**Recovery after the plugin folder was deleted with the mirror on** is an admin's job, so its steps and the PowerShell
+recovery line are in the README,
+[If Access Roles was deleted with preference access still off](README.md#if-access-roles-was-deleted-with-preference-access-still-off).
+The line reads each user named in the data file's `PreferenceMirror` keys and posts their whole policy back with the flag
+on, as UTF-8 bytes with the charset named (Windows PowerShell 5.1 would otherwise send ISO-8859-1 and break non-ASCII
+tags). Repo.Tests `AccessRolesRecoveryLineTests` reads it from the README and runs it against a loopback stand-in in
+Windows PowerShell 5.1 and, where installed, PowerShell 7.
 
 ## Export, import and restore
 
@@ -528,29 +512,32 @@ data"](../../kit/README.md#users-and-data-users-export-and-import-in-storage)).
 
 - `LibraryHardening` `Strict` isn't done (by-name filtering beyond search, the streams of invisible items); it behaves as
   `Standard`. Anonymous images, static and subtitle streams, collection and playlist names stay open.
-- The media's own paths still reach anyone who can see the item, as in stock 10.11.5.
+- The media's own paths still reach anyone who can see the item, as in stock Jellyfin.
 - JE's Hidden Content, Spoiler Guard marks, reviews and bookmarks aren't locked.
 - The web guard is cosmetic; native apps were not measured one by one.
 - A save without `ifPreview` is accepted unchecked.
-- On 10.11.5, *Disable* deletes the plugin's folder at the next start without releasing anything.
+- On Jellyfin 10.11 (the 1.x line), *Disable* deletes the plugin's folder at the next start without releasing anything.
+- Library folders are compared with letter case on Linux and without it on Windows and macOS (`Access/LibraryPaths`);
+  detecting a library deleted and created again rests on its folder's creation time, which is
+  stable on NTFS but not measured on Linux file systems (see "Testing on Linux and Docker").
 
 ## The action manifest
 
-`Jellyfin.Plugin.AccessRoles/Rules/Manifests/jellyfin-api-10.11.5.json` lists **every action of Jellyfin.Api 10.11.5**
-(390): its routes and verbs, `[Authorize]` policies, whether it is anonymous, every parameter MVC binds (`parentId`,
-`seriesId` and `seasonId` are scope parameters), the rules Access Roles applies (110 actions have one, 112 rules) and a
-review note saying why, also for the 280 without a rule. One action per line, sorted, so a Jellyfin update reads as a
-diff. It is embedded in the plugin; a 12.x build will carry its own.
+Each line has its manifest in `Jellyfin.Plugin.AccessRoles/Rules/Manifests`: `jellyfin-api-12.4.json` for the 2.x line,
+`jellyfin-api-10.11.5.json` for the 1.x line. Each lists **every action of that Jellyfin.Api**: its routes and verbs,
+`[Authorize]` policies, whether it is anonymous, every parameter MVC binds (`parentId`, `seriesId` and `seasonId` are
+scope parameters), the rules Access Roles applies and a review note saying why, also for the actions without a rule. One action per line, sorted, so a Jellyfin update reads as
+a diff. The build embeds its line's manifest.
 
 - **At runtime** Diagnostics compares it with the actions the server routes: any action missing, unreviewed, changed
   (routes, policies, `[AllowAnonymous]` or parameters) or doubled is listed. A renamed parameter shows as changed: the
   rewrite rules pass through when their argument is missing, so a rename must never be silent.
-- **In the tests** `ActionManifestTests` reads a `Jellyfin.Api.dll` and requires exactly the manifest's 390 actions with
-  the same shapes. The DLL is only parsed (System.Reflection.Metadata), never loaded; `JellyfinApiMetadataTests` checks
+- **In the tests** `ActionManifestTests` reads a `Jellyfin.Api.dll` and requires exactly the manifest's actions with the
+  same shapes. The DLL is only parsed (System.Reflection.Metadata), never loaded; `JellyfinApiMetadataTests` checks
   the reader against MVC's own application model. Other tests pin the rule rows and the arguments each rule reads.
-- **Which DLL:** `JELLYFIN_API_DLL` when set, else the installed server's `C:\ProgramData\Jellyfin\Server\Jellyfin.Api.dll`,
-  read only. Its informational version must name the manifest's commit (`1e27f460fe741429a1200b3ceb524d34e5d524ce`,
-  Jellyfin v10.11.5): another installed version skips the test, another `JELLYFIN_API_DLL` fails it. With `CI` set (to
+- **Which DLL:** `JELLYFIN_API_DLL` when set, else an installed server's `Jellyfin.Api.dll` at Jellyfin's default Windows
+  location, read only. Its informational version must name the manifest's commit (for the 1.x line
+  `1e27f460fe741429a1200b3ceb524d34e5d524ce`, Jellyfin v10.11.5): another installed version skips the test, another `JELLYFIN_API_DLL` fails it. With `CI` set (to
   anything but `false` or `0`), no DLL fails instead of skipping.
 - **For a new Jellyfin version:** point `JELLYFIN_API_DLL` at that version's DLL and write a candidate:
 
@@ -580,24 +567,53 @@ not run.
 
 ## Building and testing
 
-`dotnet build jellyfin-plugins.slnx` builds it with the rest; the tests are
-`plugins/AccessRoles/tests/Jellyfin.Plugin.AccessRoles.Tests` (and Repo.Tests over every plugin). They cover the
-resolver's combinations and property tests; the API over HTTP in the kit's harness, with the preview and plan tokens,
-export, import and restore; the writer against a double of 10.11.5's user manager (`TestSupport/FakeJellyfinUsers`:
-cache and database apart), the library lifecycle and the sync; the settings filter over every manifest action, the
-mergers, the counters and `/Me`; every hardening rule through the global filter with negative controls; the action
-manifest; and the web (`Web/head.test.mjs`, `Web/accessroles.test.mjs`, `Web/admin.test.mjs`) in the kit's fake DOM.
-
-**In a sandbox**: every probe, its options, what it writes and needs, and the order to run them on one `access` sandbox
-start are in [scripts/README.md, "Access Roles checks"](../../scripts/README.md#access-roles-checks). In short:
+Build and test each line from the repository root, one command at a time:
 
 ```powershell
-./scripts/dev-server.ps1 -Name access -Port 8103 -Plugins AccessRoles -Community FileTransformation,PluginPages -Background
-node scripts/accessroles-probe.mjs --sandbox access --webcheck      # first on a start
-# then the other probes in the order scripts/README.md gives
-./scripts/Stop-Sandbox.ps1 -Name access
+# 2.x for Jellyfin 12.4 (the released line)
+dotnet build plugins/AccessRoles/Jellyfin.Plugin.AccessRoles/Jellyfin.Plugin.AccessRoles.csproj -c Release -p:JellyfinTarget=12
+dotnet test plugins/AccessRoles/tests/Jellyfin.Plugin.AccessRoles.Tests/Jellyfin.Plugin.AccessRoles.Tests.csproj -c Release -p:JellyfinTarget=12
+
+# 1.x for Jellyfin 10.11.5 (builds, not released)
+dotnet build plugins/AccessRoles/Jellyfin.Plugin.AccessRoles/Jellyfin.Plugin.AccessRoles.csproj -c Release
+dotnet test plugins/AccessRoles/tests/Jellyfin.Plugin.AccessRoles.Tests/Jellyfin.Plugin.AccessRoles.Tests.csproj -c Release
+
+# the checks over every plugin
+dotnet test tests/Repo.Tests -c Release -p:JellyfinTarget=12
+dotnet test tests/Repo.Tests -c Release
 ```
 
-`accessroles-roles-probe.mjs` creates its own two synthetic users (`rolesprobe-guest`, `rolesprobe-solo`), pauses the
-sync for its run and leaves the store empty again; `accessroles-recovery-probe.mjs --scratch` uses a throwaway
-`access-scratch` sandbox for the emergency stop, Degraded mode and the uninstall.
+The tests cover the resolver's combinations and property tests; the API over HTTP in the kit's harness, with the preview
+and plan tokens, export, import and restore; the writer against a double of Jellyfin's user manager
+(`TestSupport/FakeJellyfinUsers`), the library lifecycle and the sync; the settings filter over every manifest action, the
+mergers, the counters and `/Me`; every hardening rule through the global filter with negative controls; the action
+manifest; and the web (`Web/head.test.mjs`, `Web/accessroles.test.mjs`, `Web/admin.test.mjs`, run by node) in the kit's
+fake DOM. The sandbox probes (`scripts/accessroles-*.mjs`) and their order are in
+[scripts/README.md, "Access Roles checks"](../../scripts/README.md#access-roles-checks).
+
+### Debug logging
+
+Every logger of the plugin is under `Jellyfin.Plugin.AccessRoles` (its own classes by type name, its kit parts under
+`Jellyfin.Plugin.AccessRoles.Kit.<Component>`). To see its Debug lines, add the prefix to Jellyfin's `logging.json` (in
+the configuration folder) and restart:
+
+```json
+{ "Serilog": { "MinimumLevel": { "Override": { "Jellyfin.Plugin.AccessRoles": "Debug" } } } }
+```
+
+Information lines say what was done and by whom (`{ActorKind} {ActorUserId}`: `Admin` and the user's id, `ApiKey`, or
+`System`); Warnings need a look; Debug adds each decision's reason (the policy hooks' `Why`, a failed core save).
+
+### Testing on Linux and Docker
+
+The tests run on Windows; these points rest on reading, not on a Linux run, and need a check on a Linux container:
+
+- **A library created again** is detected by its folder's creation time (`<DefaultUserViewsPath>/<Name>`). On a Linux file
+  system without a birth time, .NET reports the last status change instead, which moves when a media path is added or
+  removed (Jellyfin keeps them as `.mblink` files there). Check: record a library, add a second media path, run a sync,
+  expect no `LibraryRecreated`; on the default `/config` volume and on a bind mount.
+- **Letter case in library folders**: `/media/Kids` and `/media/kids` are two libraries (`LibraryPathsTests` pins the
+  rule with an injected comparer). Check a rename on the Dashboard (the library's folders kept) still re-points its grants.
+- **The emergency stop and the data file**: create `/config/data/accessroles/SAFE-MODE` with the container stopped, start,
+  expect the inert page; delete it, restart. Make `/config/data/accessroles` read-only and expect Degraded mode.
+- **The recovery line** above is PowerShell; on Linux run it in `pwsh` with `$data` set to the container's path.

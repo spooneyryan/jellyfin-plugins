@@ -3,7 +3,7 @@ using System;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// One video of a playlist export (since 1.5.0 / 2.3.0): its file, the streams taken from it, its length and what the
+/// One video of a playlist export: its file, the streams taken from it, its length and what the
 /// joined file's format is chosen from (<see cref="PlaylistExportFormat"/>).
 /// </summary>
 internal sealed record PlaylistExportItem

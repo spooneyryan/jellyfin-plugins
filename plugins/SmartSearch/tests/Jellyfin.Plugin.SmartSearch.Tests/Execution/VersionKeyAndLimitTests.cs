@@ -36,7 +36,7 @@ public sealed class VersionKeyAndLimitTests
     // ------------------------------------------------------------------------------------------- presentation keys
 
     // core's "Merge versions" of B and C, then of A and B: C still points at B and is keyed by it, so /Items shows two rows
-    // (A's key, and C). Both paths show those two, once each, whatever the page size; the auto-collections (no user) keep
+    // (A's key, and C). Both paths show those two, once each, whatever the page size; the dynamic collections (no user) keep
     // the whole set as one result.
     [Fact]
     public async Task AChainedSet_ShowsEachPresentationKeyOnce_OnBothPaths()
@@ -119,7 +119,7 @@ public sealed class VersionKeyAndLimitTests
     // 4K film: the film with more than one source becomes the primary. /Items for a user keeps whichever row of the key SQL
     // meets first, here the 4K secondary, so its row needn't be the primary. The search shows the primary for the pair
     // whichever version matched, one row on both paths (Resolution is re-checked, so Residual; Year is Fast), and the
-    // auto-collections (whole sets, with or without an evaluation user) hold the primary too; the local alternate never
+    // dynamic collections (whole sets, with or without an evaluation user) hold the primary too; the local alternate never
     // matches.
     [Fact]
     public async Task AMergedPair_ShowsItsPrimary_WhicheverVersionMatches_WhereItemsMayShowTheSecondary()

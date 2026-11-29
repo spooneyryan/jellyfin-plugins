@@ -17,9 +17,9 @@ namespace Jellyfin.Plugin.Kit.Library;
 /// waiting until then. <see cref="DuringPostScan"/> means it is dispatched inside the scan, while
 /// <c>ILibraryManager.IsScanRunning</c> is still true: a consumer or health guard must not take the running scan as a
 /// reason to defer or as "unhealthy" then.</para>
-/// <para><b>The full pass is not the end of the scan.</b> Jellyfin 10.11.5 runs the plugins' post-scan tasks before its
-/// own (the plugins' assemblies come first in <c>ApplicationHost.GetComposablePartAssemblies</c>,
-/// <c>ApplicationHost.cs:822-826</c>, and <c>LibraryManager.cs:263, 1220-1265</c> keep that order), so the full pass
+/// <para><b>The full pass is not the end of the scan.</b> Jellyfin (10.11 and 12) runs the plugins' post-scan tasks before its
+/// own (the plugins' assemblies come first in <c>ApplicationHost.GetComposablePartAssemblies</c>, and
+/// <c>LibraryManager</c> keeps that order), so the full pass
 /// covers the scan's validation of the library folders, not what core's post-scan tasks do after it: by-name music
 /// artists, genres, music genres and studios created and dead ones deleted (a removed by-name <c>MusicArtist</c> is a
 /// folder, so it is in <see cref="RemovedFolders"/>), box sets filled from the library's collection setting, items
@@ -79,8 +79,9 @@ internal sealed class LibraryChangeBatch
     public IReadOnlyList<ItemChange> Updated { get; }
 
     /// <summary>
-    /// Gets the items removed. A folder's removal is one change: its descendants went with it without an event of their own
-    /// (<c>LibraryManager.cs:409-466</c>), so records on them are found through container ids and the verify sweep.
+    /// Gets the items removed. On Jellyfin 10.11 a folder's removal is one change: its descendants went with it without
+    /// an event of their own (<c>LibraryManager.DeleteItem</c>), so records on them are found through container ids and the
+    /// verify sweep. Jellyfin 12 raises <c>ItemRemoved</c> for each descendant first, then for the folder.
     /// </summary>
     public IReadOnlyList<ItemChange> Removed { get; }
 

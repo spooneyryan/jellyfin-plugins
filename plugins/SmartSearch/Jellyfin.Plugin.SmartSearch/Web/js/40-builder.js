@@ -13,16 +13,8 @@ const SS_SUGGEST_LIMIT = 8;
 // The lookups' most (GET /SmartSearch/Values, /People: limit 1 to 100); past it the server answers 400.
 const SS_LOOKUP_LIMIT_MAX = 100;
 
-let ssIdCounter = 0;
-
-// An id for a label of our own, unique on the page (a page shown twice keeps both).
-function ssNextId(name) {
-    ssIdCounter += 1;
-    return 'jfss-' + name + '-' + ssIdCounter;
-}
-
 function ssErrorNode(field) {
-    return kit.h('div', { class: kit.cls('error') + ' jfss-field-error', 'data-jfss-error': field, role: 'alert' });
+    return kit.errorLine('jfss-field-error', { 'data-jfss-error': field });
 }
 
 // Enter in a field runs the search (outside an IME composition).
@@ -51,7 +43,7 @@ function ssBuildScopeBar(page) {
     });
     page.kindsNote = h('span', { class: 'jfss-kinds-note', role: 'status' });
     page.librarySelect = kit.select({ class: 'jfss-library' }, [{ value: '', text: SS_TEXT.allLibraries }].concat(page.libraries.map(function (library) {
-        return { value: ssId(library.Id), text: library.Name };
+        return { value: kit.id(library.Id), text: library.Name };
     })));
     ssSetLibraryValue(page, page.state.lib);
     page.librarySelect.addEventListener('change', function () {
@@ -59,8 +51,8 @@ function ssBuildScopeBar(page) {
     });
     page.missingBox = h('input', { type: 'checkbox', class: 'jfss-missing-box' });
     page.missingBox.checked = !!page.state.missing;
-    page.missingRow = h('label', { class: kit.cls('checkbox') + ' jfss-missing' }, [page.missingBox, h('span', { text: SS_TEXT.includeMissing })]);
-    const kindsId = ssNextId('kinds');
+    page.missingRow = kit.checkLabel(page.missingBox, SS_TEXT.includeMissing, 'jfss-missing');
+    const kindsId = kit.nextId('kinds');
     const libraryField = kit.field(SS_TEXT.libraryLabel, page.librarySelect);
     libraryField.classList.add('jfss-library-field');
     page.scopeBar = h('div', { class: 'jfss-scope' }, [
@@ -88,11 +80,11 @@ function ssSetLibraryValue(page, lib) {
     if (ids.length > 1) {
         const names = ids.map(function (id) {
             const library = page.libraries.filter(function (l) {
-                return ssId(l.Id) === id;
+                return kit.id(l.Id) === id;
             })[0];
             return ssIsolate(library ? library.Name : id);
         });
-        page.librarySelect.append(kit.h('option', { class: 'jfss-library-several', value: lib, text: ssText('librariesSeveral', { count: ids.length, names: names.join(', ') }) }));
+        page.librarySelect.append(kit.h('option', { class: 'jfss-library-several', value: lib, text: kit.t('librariesSeveral', { count: ids.length, names: names.join(', ') }) }));
     }
 
     page.librarySelect.value = lib || '';
@@ -143,7 +135,7 @@ function ssBuildBasicForm(page) {
     };
     page.fromInput = year('jfss-year-from', SS_TEXT.yearFrom, page.state.from);
     page.toInput = year('jfss-year-to', SS_TEXT.yearTo, page.state.to);
-    const yearsLabelId = ssNextId('years');
+    const yearsLabelId = kit.nextId('years');
     const titleField = kit.field(SS_TEXT.titleLabel, page.titleInput);
     titleField.classList.add('jfss-title-field');
     titleField.append(ssErrorNode('q'));
@@ -202,11 +194,11 @@ function ssBuildBasicForm(page) {
     page.shareToggle = h('button', { type: 'button', class: 'jfss-segment jfss-share-toggle', 'aria-pressed': 'false', text: SS_TEXT.shareToggle, onclick: function () {
         ssShareOpen(page);
     } });
-    // A manager's "Create auto-collection…" (65-collections.js): from the open saved query, or the search saved first.
+    // A manager's "Create dynamic collection…" (65-collections.js): from the open saved query, or the search saved first.
     page.createCollectionButton = ssCanManageCollections(page) ? kit.button(SS_TEXT.acCreateFromSearch, { className: 'jfss-create-collection', onClick: function () {
         ssCreateCollectionFromSearch(page);
     } }) : null;
-    page.formNote = h('div', { class: kit.cls('error') + ' jfss-form-error', role: 'alert' });
+    page.formNote = kit.errorLine('jfss-form-error');
     page.basicFields = h('div', { class: 'jfss-basic-fields' }, [titleField, yearsField, genreField]);
     return h('div', { class: 'jfss-basic' }, [
         ssBuildModeSwitch(page),
@@ -217,13 +209,13 @@ function ssBuildBasicForm(page) {
 }
 
 function ssRenderChips(page) {
-    page.chips.replaceChildren();
+    kit.clear(page.chips);
     page.genres.forEach(function (genre) {
         const chip = kit.h('button', {
             type: 'button',
             class: 'jfss-chip',
             'data-jfss-genre': genre,
-            'aria-label': ssText('genreRemove', { name: genre }),
+            'aria-label': kit.t('genreRemove', { name: genre }),
             onclick: function () {
                 const at = page.genres.indexOf(genre);
                 if (at >= 0) {
@@ -273,7 +265,7 @@ function ssRefreshSuggestions(page) {
     const abort = typeof AbortController === 'function' ? new AbortController() : null;
     page.suggestAbort = abort;
     const lib = page.librarySelect.value;
-    ssApi.values('Genres', String(page.genreInput.value || '').trim(), lib ? lib.split(',') : [], SS_SUGGEST_LIMIT + page.genres.length, abort ? abort.signal : undefined).then(function (values) {
+    ssApi.values('Genres', String(page.genreInput.value || '').trim(), lib ? lib.split(',') : [], Math.min(SS_LOOKUP_LIMIT_MAX, SS_SUGGEST_LIMIT + page.genres.length), abort ? abort.signal : undefined).then(function (values) {
         if (page.suggestAbort !== abort || !page.context.isShown()) {
             return;
         }
@@ -284,13 +276,13 @@ function ssRefreshSuggestions(page) {
         const fresh = (values || []).filter(function (v) {
             return chosen.indexOf(String(v.Value).toLowerCase()) < 0;
         }).slice(0, SS_SUGGEST_LIMIT);
-        page.suggestions.replaceChildren();
+        kit.clear(page.suggestions);
         fresh.forEach(function (v) {
             page.suggestions.append(kit.h('button', {
                 type: 'button',
                 class: 'jfss-suggestion',
                 'data-jfss-genre': v.Value,
-                text: ssText('genreCount', { name: v.Value, count: v.Count }),
+                text: kit.t('genreCount', { name: v.Value, count: v.Count }),
                 onclick: function () {
                     ssAddGenre(page, v.Value);
                 }

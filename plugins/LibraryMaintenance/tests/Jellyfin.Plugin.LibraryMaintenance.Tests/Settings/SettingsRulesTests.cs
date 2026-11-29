@@ -4,11 +4,19 @@ using Xunit;
 namespace Jellyfin.Plugin.LibraryMaintenance.Tests.Settings;
 
 /// <summary>
-/// The settings' path forms (as 1.0.0, 1.0.1 and 1.0.2 tightened them): which excluded folders are device or NT paths (refused, never opened)
-/// and which are network paths (kept, never opened before a save).
+/// The settings' path forms: which excluded folders are device or NT paths (refused, never opened) and which are network
+/// paths (kept, never opened before a save), and the example folder the refusals name.
 /// </summary>
 public sealed class SettingsRulesTests
 {
+    [Fact]
+    public void TheExampleFolder_IsAFullPathInThisServersForm()
+    {
+        // The refusals of an excluded folder show it: on a server that isn't Windows, D:\Clips is itself no full path.
+        Assert.True(System.IO.Path.IsPathFullyQualified(SettingsRules.ExampleFolder));
+        Assert.Equal(System.OperatingSystem.IsWindows() ? @"D:\Clips" : "/media/clips", SettingsRules.ExampleFolder);
+    }
+
     [Theory]
     [InlineData(@"\\?\C:\Clips")]
     [InlineData(@"\\.\pipe\clips")]
@@ -37,7 +45,7 @@ public sealed class SettingsRulesTests
     [InlineData("/??/C:/x")]
     [InlineData(@"\??/C:/x")]
     [InlineData(@"/??\UNC\x\y")]
-    // Any path whose second character is ?, as Move's PathRules (the 1.0.1 verifier): .NET takes \?\C:\x for fully
+    // Any path whose second character is ?, as Move's PathRules: .NET takes \?\C:\x for fully
     // qualified, and Win32 resolves it to C:\, so a save kept it.
     [InlineData(@"\?\C:\x")]
     [InlineData(@"\?\UNC\host\share")]

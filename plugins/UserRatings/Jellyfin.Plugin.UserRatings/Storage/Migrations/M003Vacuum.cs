@@ -5,7 +5,7 @@ namespace Jellyfin.Plugin.UserRatings.Storage.Migrations;
 /// <summary>
 /// <c>M003_Vacuum</c>, schema version 3 of <c>userratings.db</c>: no schema change, a
 /// <c>VACUUM</c> after the kit's upgrade transaction (<see cref="SqliteMigration.VacuumAfter"/>) that rebuilds the file, so
-/// what deletions before the kit's <c>secure_delete</c> (0.3.14.0) left in its free space, deleted reviews among it, is gone.
+/// what deletions before the kit's <c>secure_delete</c> left in its free space, deleted reviews among it, is gone.
 /// The kit's <c>migrate</c> pre-operation snapshot is taken first; it is the old file as it was, kept by age like every
 /// pre-operation snapshot (7 days, <c>RatingsUserDataOwner.PreOpKeepWithin</c>), then deleted.
 /// </summary>

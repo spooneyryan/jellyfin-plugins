@@ -6,7 +6,7 @@ using Jellyfin.Plugin.Bookmarks.Api.Models;
 namespace Jellyfin.Plugin.Bookmarks.Clips;
 
 /// <summary>
-/// One playlist export (since 1.5.0 / 2.3.0), kept in memory by <see cref="PlaylistExportService"/>: its plan, where it is,
+/// One playlist export, kept in memory by <see cref="PlaylistExportService"/>: its plan, where it is,
 /// and, while it runs, its ffmpeg job (progress and cancellation, as a clip job's).
 /// </summary>
 internal sealed class PlaylistExportJob

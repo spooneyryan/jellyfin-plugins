@@ -10,7 +10,7 @@ namespace Jellyfin.Plugin.SmartSearch.Tests.Planning;
 
 /// <summary>
 /// The planner's key test: about 2,000 random valid queries, each for no user, an administrator and a restricted user
-/// (searching, and evaluating for the auto-collections), over synthetic libraries on servers west of, at and east of UTC; the planner's
+/// (searching, and evaluating for the dynamic collections), over synthetic libraries on servers west of, at and east of UTC; the planner's
 /// pushdown through <see cref="FakeCore"/>'s SQL (every quirk the planner relies on) plus the re-check must equal the full in-memory
 /// evaluation of every row <c>/Items</c> would show (SQL's access, then <c>IsVisible</c>). Zero false negatives, no false
 /// positive that survives the re-check, and nothing shown or counted beyond what <c>/Items</c> shows and counts. The seed

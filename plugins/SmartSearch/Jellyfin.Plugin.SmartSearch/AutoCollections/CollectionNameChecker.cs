@@ -50,7 +50,7 @@ internal sealed class CollectionNameChecker
     /// <param name="collections">The collection manager.</param>
     /// <param name="fileSystem">The file system, for the server's folder names.</param>
     /// <param name="paths">The server's paths (the collections folder before the first collection exists).</param>
-    /// <param name="store">The auto-collection definitions.</param>
+    /// <param name="store">The dynamic collection definitions.</param>
     /// <param name="time">The clock; the system clock by default.</param>
     public CollectionNameChecker(ILibraryManager library, ICollectionManager collections, IFileSystem fileSystem, IServerApplicationPaths paths, AutoCollectionStore store, TimeProvider? time = null)
     {

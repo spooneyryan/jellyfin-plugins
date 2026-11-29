@@ -72,6 +72,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor, sandboxLine } from './plugin-build.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -119,7 +120,9 @@ const baseUrl = (state.BaseUrl || '').replace(/\/+$/, '');
 const credentials = readJson(path.join(sandboxRoot, 'credentials.json')).users || {};
 if (!credentials.admin || !credentials.admin.token) throw new Error('no admin in credentials.json; run Initialize-Sandbox.ps1');
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
+// The Jellyfin the sandbox's line runs (dev-server.ps1's -JellyfinDir): 12.4.0 for the 12 line, 10.11.5 for 10.11.
+const JELLYFIN = sandboxLine(sandboxRoot) === '12' ? '12.4.0' : '10.11.5';
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid'), version: scalar('version') };
 
@@ -166,7 +169,7 @@ function request(method, p, user = 'admin', body = null, headersExtra = {}) {
 // One admin request of the walkthrough, as curl would send it (the token as <admin>, never its value).
 async function step(label, method, p, body = null) {
     const r = await request(method, p, 'admin', body);
-    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<admin>"${body !== null ? ` -d '${JSON.stringify(body).slice(0, 300)}'` : ''}`, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<admin>"${body !== null ? ` -d '${JSON.stringify(body).slice(0, 300)}'` : ''}`, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 
@@ -282,10 +285,10 @@ let defaultRolesBefore = null;
 
 async function main() {
     const info = await request('GET', '/System/Info/Public', null);
-    check('the sandbox answers, Jellyfin 10.11.5', info.status === 200 && info.json && info.json.Version === '10.11.5', { status: info.status, version: info.json && info.json.Version });
+    check(`the sandbox answers, Jellyfin ${JELLYFIN}`, info.status === 200 && info.json && info.json.Version === JELLYFIN, { status: info.status, version: info.json && info.json.Version });
     const installed = (await request('GET', '/Plugins')).json || [];
     const ours = installed.find((p) => idN(p.Id) === idN(plugin.guid));
-    check('Access Roles is loaded and Active, at the build.yaml version', !!ours && ours.Version === plugin.version && ours.Status === 'Active', ours ? { version: ours.Version, status: ours.Status } : 'not listed');
+    check('Access Roles is loaded and Active, at the version its build file gives for the Jellyfin this sandbox runs', !!ours && ours.Version === plugin.version && ours.Status === 'Active', ours ? { version: ours.Version, status: ours.Status } : 'not listed');
     adminId = idN(((await request('GET', '/Users/Me')).json || {}).Id);
     await cleanup('earlier run');
 
@@ -415,9 +418,9 @@ async function main() {
     const bulkOther = await step(`another administrator: ${KID} gets a Playback lock of their own`, 'PUT', `/AccessRoles/Admin/Users/${kid.Id}`, { RoleIds: [], LockOverrides: { Playback: 'Lock' }, IfUpdatedAt: kidAtRace.UpdatedUtc || null });
     const bulkReal = await step('Users/Bulk with the dry run\'s IfUpdatedAt', 'POST', '/AccessRoles/Admin/Users/Bulk', bulkBody);
     const afterBulk = { kid: await rowOfUser(kid), teen: await rowOfUser(teen) };
-    evidence.bulkRace = { dryRun: bulkDry.status, other: bulkOther.status, real: { status: bulkReal.status, code: bulkReal.json && bulkReal.json.Code, users: names(bulkReal.json && bulkReal.json.Users) }, after: { kid: { State: afterBulk.kid.State, race: hasRace(afterBulk.kid) }, teen: { State: afterBulk.teen.State, race: hasRace(afterBulk.teen) } } };
+    evidence.bulkRace = { dryRun: bulkDry.status, other: bulkOther.status, real: { status: bulkReal.status, code: bulkReal.json && bulkReal.json.code, users: names(bulkReal.json && bulkReal.json.Users) }, after: { kid: { State: afterBulk.kid.State, race: hasRace(afterBulk.kid) }, teen: { State: afterBulk.teen.State, race: hasRace(afterBulk.teen) } } };
     check('Users/Bulk with its dry run\'s IfUpdatedAt, after another administrator changed one of its users: 409 Changed naming that user only, and nothing written (neither user has the role, the teen still unmanaged)',
-        bulkDry.status === 200 && bulkOther.status === 200 && bulkReal.status === 409 && bulkReal.json && bulkReal.json.Code === 'Changed' && stable(names(bulkReal.json.Users)) === stable([KID])
+        bulkDry.status === 200 && bulkOther.status === 200 && bulkReal.status === 409 && bulkReal.json && bulkReal.json.code === 'Changed' && stable(names(bulkReal.json.Users)) === stable([KID])
             && !hasRace(afterBulk.kid) && !hasRace(afterBulk.teen) && afterBulk.teen.State === 'NotManaged',
         evidence.bulkRace);
     const bulkControl = await step('the negative control: the same Users/Bulk without IfUpdatedAt', 'POST', '/AccessRoles/Admin/Users/Bulk', { UserIds: bulkBody.UserIds, AddRoleIds: bulkBody.AddRoleIds });
@@ -431,9 +434,9 @@ async function main() {
     const deleteOther = await step(`another administrator: ${TEEN} gets a Subtitles lock of their own (keeping the role)`, 'PUT', `/AccessRoles/Admin/Users/${teen.Id}`, { RoleIds: afterControl.teen.RoleIds, LockOverrides: { Subtitles: 'Lock' }, IfUpdatedAt: afterControl.teen.UpdatedUtc });
     const deleteReal = await step('DELETE Roles with the dry run\'s ifMembers', 'DELETE', `/AccessRoles/Admin/Roles/${raceId}?${members}`);
     const kept = (await rolesList()).some((r) => idN(r.Id) === idN(raceId));
-    evidence.deleteRace = { token: !!raceRole.MembersToken, dryRun: deleteDry.status, other: deleteOther.status, real: { status: deleteReal.status, code: deleteReal.json && deleteReal.json.Code, users: names(deleteReal.json && deleteReal.json.Users) }, kept };
+    evidence.deleteRace = { token: !!raceRole.MembersToken, dryRun: deleteDry.status, other: deleteOther.status, real: { status: deleteReal.status, code: deleteReal.json && deleteReal.json.code, users: names(deleteReal.json && deleteReal.json.Users) }, kept };
     check('DELETE Roles with its dry run\'s ifMembers, after another administrator changed a member: 409 Changed naming that member only, and the role is kept',
-        !!raceRole.MembersToken && deleteDry.status === 200 && deleteOther.status === 200 && deleteReal.status === 409 && deleteReal.json && deleteReal.json.Code === 'Changed' && stable(names(deleteReal.json.Users)) === stable([TEEN]) && kept,
+        !!raceRole.MembersToken && deleteDry.status === 200 && deleteOther.status === 200 && deleteReal.status === 409 && deleteReal.json && deleteReal.json.code === 'Changed' && stable(names(deleteReal.json.Users)) === stable([TEEN]) && kept,
         evidence.deleteRace);
     const deleteControl = await step('the negative control: the same DELETE without ifMembers', 'DELETE', `/AccessRoles/Admin/Roles/${raceId}?onUnmanage=Keep`);
     const gone = !(await rolesList()).some((r) => idN(r.Id) === idN(raceId));
@@ -472,12 +475,12 @@ async function main() {
     const kidSeesAfterEffect = await visible(kid);
     evidence.bulkEffect = {
         token: /^[0-9a-f]{32}$/.test(effectToken || ''), dryRun: effectDry.status, previewed: effectPreviewed && { librariesAdded: (effectPreviewed.LibrariesAdded || []).length, locksAdded: effectPreviewed.LocksAdded },
-        edit: effectEdit.status, real: { status: effectReal.status, code: effectReal.json && effectReal.json.Code, users: names(effectReal.json && effectReal.json.Users) },
+        edit: effectEdit.status, real: { status: effectReal.status, code: effectReal.json && effectReal.json.code, users: names(effectReal.json && effectReal.json.Users) },
         after: { roles: (kidAfterEffect.RoleIds || []).length, state: kidAfterEffect.State, sees: kidSeesAfterEffect }
     };
     check('A role changed after the dry run: Users/Bulk adding a lock-only role, after another administrator gave that role every library and two locks more: with the dry run\'s IfUpdatedAt and its PreviewToken as ifPreview, a 409 Changed naming the kid, and nothing written (no role, the kid still unmanaged)',
         effectDry.status === 200 && evidence.bulkEffect.token && effectPreviewed && (effectPreviewed.LibrariesAdded || []).length === 0 && effectEdit.status === 200
-            && effectReal.status === 409 && effectReal.json && effectReal.json.Code === 'Changed' && stable(names(effectReal.json.Users)) === stable([KID])
+            && effectReal.status === 409 && effectReal.json && effectReal.json.code === 'Changed' && stable(names(effectReal.json.Users)) === stable([KID])
             && (kidAfterEffect.RoleIds || []).length === 0 && kidAfterEffect.State === 'NotManaged',
         evidence.bulkEffect);
     const effectAgain = await step('the negative control: Users/Bulk\'s dry run again', 'POST', '/AccessRoles/Admin/Users/Bulk?dryRun=true', effectBody);
@@ -505,11 +508,11 @@ async function main() {
     const sourceKept = !!(await roleNow(source.Id));
     evidence.deleteEffect = {
         given: given.status, token: /^[0-9a-f]{32}$/.test(moveToken || ''), dryRun: moveDry.status, edit: moveEdit.status,
-        real: { status: moveReal.status, code: moveReal.json && moveReal.json.Code, users: names(moveReal.json && moveReal.json.Users) },
+        real: { status: moveReal.status, code: moveReal.json && moveReal.json.code, users: names(moveReal.json && moveReal.json.Users) },
         after: { sourceKept, teenRoles: (teenAfterMove.RoleIds || []).map((id) => (idN(id) === idN(source.Id) ? 'source' : (idN(id) === idN(target.Id) ? 'target' : 'other'))) }
     };
     check('A target role changed after the dry run: DELETE Roles reassigning its members to a role another administrator then gave every library and a Playback lock: with ifUpdatedAt, ifMembers and the dry run\'s PreviewToken, a 409 Changed naming the teen, the role kept and nobody moved',
-        given.status === 200 && moveDry.status === 200 && evidence.deleteEffect.token && moveEdit.status === 200 && moveReal.status === 409 && moveReal.json && moveReal.json.Code === 'Changed'
+        given.status === 200 && moveDry.status === 200 && evidence.deleteEffect.token && moveEdit.status === 200 && moveReal.status === 409 && moveReal.json && moveReal.json.code === 'Changed'
             && stable(names(moveReal.json.Users)) === stable([TEEN]) && sourceKept && stable(evidence.deleteEffect.after.teenRoles) === stable(['source']),
         evidence.deleteEffect);
     const sourceAgain = await roleNow(source.Id);

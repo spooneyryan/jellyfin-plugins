@@ -6,7 +6,7 @@ using Jellyfin.Plugin.SmartSearch.Api.Models;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// The auto-collections' entry in the administrator's Diagnostics (<c>AutoCollectionRuns</c>): how many there are by
+/// The dynamic collections' entry in the administrator's Diagnostics (<c>AutoCollectionRuns</c>): how many there are by
 /// status, the held removals waiting for a manager, and the collections carrying a definition's mark more than once (a
 /// restore or a copy of the collection folder): the oldest is used, the others are listed here and never deleted. Also
 /// the collections carrying the mark of a definition that isn't there (a definitions file restored from before it was
@@ -37,7 +37,7 @@ internal sealed class AutoCollectionDiagnostics
         _locator = locator;
     }
 
-    /// <summary>Describes the auto-collections now.</summary>
+    /// <summary>Describes the dynamic collections now.</summary>
     /// <returns>Dictionaries, lists, strings, numbers and dates.</returns>
     public IDictionary<string, object?> Describe()
     {

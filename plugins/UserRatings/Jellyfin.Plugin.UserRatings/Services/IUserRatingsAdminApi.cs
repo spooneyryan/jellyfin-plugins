@@ -35,7 +35,8 @@ public interface IUserRatingsAdminApi
     /// <param name="adminId">The admin's user id, or null for an API key.</param>
     /// <param name="cancellationToken">Cancels waiting for the database.</param>
     /// <returns>What was detached.</returns>
-    /// <exception cref="Kit.Api.PluginException">400 for no ids or too many; 503 while the data is read-only or busy.</exception>
+    /// <exception cref="Kit.Api.PluginException">403 <c>AllLibrariesNeeded</c> for an admin without every library, checked
+    /// first; 400 for no ids or too many; 503 while the data is read-only or busy.</exception>
     Task<UserRatingsHeldDetachDto> DetachHeldAsync(IReadOnlyCollection<Guid>? itemIds, Guid? adminId, CancellationToken cancellationToken);
 
     /// <summary>
@@ -78,7 +79,9 @@ public interface IUserRatingsAdminApi
     /// <summary>
     /// The plugin's Diagnostics as the caller may see them: for an admin without access to
     /// every library, <c>Users.OrphanUsers</c> (the unknown users' ids and last seen names) is empty, <c>Users.Message</c>
-    /// null and <c>Users.OrphanUsersHidden</c> is <c>AllLibrariesNeeded</c>; the counts stay.
+    /// null and <c>Users.OrphanUsersHidden</c> is <c>AllLibrariesNeeded</c>, and <c>Lifecycle.Held</c> (the ratings kept on
+    /// items that are gone, every library's) is empty with <c>Lifecycle.HeldHidden</c> <c>AllLibrariesNeeded</c>; the counts
+    /// stay.
     /// </summary>
     /// <param name="adminId">The admin's user id, or null for an API key.</param>
     /// <param name="described">The kit's Diagnostics.</param>
@@ -144,6 +147,7 @@ public interface IUserRatingsAdminApi
     /// Changes the settings: a dry run by default, which answers what changes, what that means for the
     /// members and the data, and whether a restart is needed; a save needs the version the change was made from.
     /// </summary>
+    /// <param name="adminId">The admin's user id, or null for an API key (the log's who).</param>
     /// <param name="change">The settings to change; one left out (or null) keeps its value.</param>
     /// <param name="version">The settings' version the change was made from; required for a save.</param>
     /// <param name="dryRun">Whether nothing is saved; true when null.</param>
@@ -152,7 +156,7 @@ public interface IUserRatingsAdminApi
     /// <exception cref="Kit.Api.PluginException">400 a key that names no setting (<c>UnknownSetting</c>), a value it can't
     /// use (<c>InvalidSetting:</c> and the setting's name), a save without a version (<c>VersionNeeded</c>); 409
     /// <c>SettingsChanged</c>, the settings saved since the version (nothing saved); 503 the plugin isn't loaded.</exception>
-    Task<UserRatingsSettingsReportDto> ChangeSettingsAsync(UserRatingsSettingsDto? change, string? version, bool? dryRun, CancellationToken cancellationToken);
+    Task<UserRatingsSettingsReportDto> ChangeSettingsAsync(Guid? adminId, UserRatingsSettingsDto? change, string? version, bool? dryRun, CancellationToken cancellationToken);
 
     /// <summary>Builds the export at once, as a download.</summary>
     /// <param name="adminId">The admin; null for an API key.</param>
@@ -167,7 +171,7 @@ public interface IUserRatingsAdminApi
     /// <param name="adminId">The admin; null for an API key.</param>
     /// <param name="context">The request.</param>
     /// <param name="leaveOutRestricted">Whether the ratings of titles not every member can open are left out (true when left
-    /// out of the request; 0.3.24).</param>
+    /// out of the request).</param>
     /// <returns>The file.</returns>
     IActionResult ExportJellyfinEnhanced(Guid? adminId, HttpContext context, bool? leaveOutRestricted = null);
 

@@ -9,9 +9,11 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Kit.TestSupport.Api;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.SmartSearch.Api;
+using Jellyfin.Plugin.SmartSearch.AutoCollections;
 using Jellyfin.Plugin.SmartSearch.Services;
 using Jellyfin.Plugin.SmartSearch.Storage;
 using Jellyfin.Plugin.SmartSearch.Tests.Api;
+using Jellyfin.Plugin.SmartSearch.Tests.AutoCollections;
 using Xunit;
 using static Jellyfin.Plugin.SmartSearch.Tests.SavedQueries.SavedQueryTestData;
 
@@ -119,7 +121,7 @@ public sealed class SavedQueriesAdminApiTests
         Assert.Equal(HttpStatusCode.BadRequest, (await host.SendAsync("POST", path, host.Admin, "{\"UserId\":\"" + host.Kid.Id + "\",\"Name\":\"x\"}")).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await host.SendAsync("POST", "/SmartSearch/Admin/Queries/" + Guid.NewGuid() + "/Owner", host.Admin, "{\"UserId\":\"" + host.Kid.Id + "\"}")).Status);
 
-        // A query an auto-collection uses moves with it, alone only when forced.
+        // A query a dynamic collection uses moves with it, alone only when forced.
         guard.Referenced.Add(kids.Id);
         (problemStatus, problem, problemText) = await host.SendAsync("POST", path, host.Admin, "{\"UserId\":\"" + host.Kid.Id + "\"}");
         Assert.True(problemStatus == HttpStatusCode.Conflict, problemText);
@@ -128,6 +130,34 @@ public sealed class SavedQueriesAdminApiTests
         Assert.Equal(host.Twin.Id, host.Store.Find(kids.Id)!.OwnerUserId);
         Assert.Equal(HttpStatusCode.NoContent, (await host.SendAsync("POST", path + "?force=true", host.Admin, "{\"UserId\":\"" + host.Kid.Id + "\"}")).Status);
         Assert.Equal(host.Kid.Id, host.Store.Find(kids.Id)!.OwnerUserId);
+    }
+
+    [Fact]
+    public async Task AnExportSentAsAForm_ReachesTheImportAsTheBytesItIs()
+    {
+        // curl -d @export.json sends a form content type; without [RawBody] MVC reads the body as a form and answers its own 400.
+        await using var host = await new SearchApiHost().StartAsync();
+        await host.SavedQueries.CreateAsync(host.Kid, false, Request("Kept", description: new string('x', 400)), Ct);
+        string export;
+        using (var response = await host.SendRawAsync("GET", "/SmartSearch/Admin/Export", "apikey"))
+        {
+            export = await response.Content.ReadAsStringAsync(Ct) + new string(' ', 4096);
+        }
+
+        await host.Store.UpdateAsync(d => SavedQueryStore.WithQueries(d, []), Ct);
+
+        using var imported = await host.Web!.SendAsync(HttpMethod.Post, "/SmartSearch/Admin/Import", request =>
+        {
+            request.Headers.Add(JellyfinAuth.CallerHeader, "apikey");
+            request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(export));
+            request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/x-www-form-urlencoded");
+        });
+        var text = await imported.Content.ReadAsStringAsync(Ct);
+
+        Assert.True(imported.StatusCode == HttpStatusCode.OK, $"{imported.StatusCode} {text}");
+        using var report = JsonDocument.Parse(text);
+        Assert.True(report.RootElement.GetProperty("DryRun").GetBoolean());
+        Assert.Equal(1, report.RootElement.GetProperty("Records").GetProperty("Added").GetInt32());
     }
 
     [Fact]
@@ -261,7 +291,7 @@ public sealed class SavedQueriesAdminApiTests
     {
         await using var host = await new SearchApiHost().StartAsync();
         await host.SavedQueries.CreateAsync(host.Kid, false, Request("Before"), Ct);
-        var snapshot = await host.Store.Documents.SnapshotAsync(host.Store.SnapshotDirectory, 7, Ct);
+        var snapshot = await host.Store.Documents.SnapshotAsync(7, Ct);
         Assert.NotNull(snapshot);
         await host.SavedQueries.CreateAsync(host.Kid, false, Request("After"), Ct);
 
@@ -273,5 +303,38 @@ public sealed class SavedQueriesAdminApiTests
         Assert.Equal(1, restored.GetProperty("Queries").GetInt32());
         Assert.Equal("Before", Assert.Single(host.Store.Current.Queries).Name);
         Assert.Equal(HttpStatusCode.BadRequest, (await host.SendAsync("POST", "/SmartSearch/Admin/Snapshots/Restore", host.Admin)).Status);
+    }
+
+    [Fact]
+    public async Task ASnapshotOfTheDynamicCollectionDefinitions_IsListedBesideTheQueries_AndRestoresTheDefinitionsAlone()
+    {
+        var host = new SearchApiHost();
+        var auto = host.UseAutoCollections();
+        await using var started = await host.StartAsync();
+        await host.SavedQueries.CreateAsync(host.Kid, false, Request("Kept"), Ct);
+        var before = AutoCollectionTestData.Definition(host.Admin.Id, null, "Before");
+        await auto.Store.UpdateAsync(d => AutoCollectionStore.WithDefinitions(d, [before]), Ct);
+        var snapshot = await auto.Store.Documents.SnapshotAsync(7, Ct);
+        Assert.NotNull(snapshot);
+        var name = System.IO.Path.GetFileName(snapshot);
+        await auto.Store.UpdateAsync(d => AutoCollectionStore.WithDefinitions(d, [before, AutoCollectionTestData.Definition(host.Admin.Id, null, "After")]), Ct);
+
+        var listed = await host.OkAsync("GET", "/SmartSearch/Admin/Snapshots", host.Admin);
+        Assert.DoesNotContain(name, listed.GetProperty("Snapshots").GetRawText(), StringComparison.Ordinal);
+        var definitions = listed.GetProperty("AutoCollections");
+        Assert.Equal(name, Assert.Single(definitions.GetProperty("Snapshots").EnumerateArray()).GetProperty("Name").GetString());
+        Assert.True(definitions.TryGetProperty("Store", out _));
+
+        var checkedOnly = await host.OkAsync("POST", "/SmartSearch/Admin/Snapshots/Restore?dryRun=true&name=" + Uri.EscapeDataString(name), host.Admin);
+        Assert.True(checkedOnly.GetProperty("DryRun").GetBoolean());
+        Assert.Equal(1, checkedOnly.GetProperty("AutoCollections").GetInt32());
+        Assert.Equal(2, auto.Store.Current.Definitions.Count);
+
+        var restored = await host.OkAsync("POST", "/SmartSearch/Admin/Snapshots/Restore?dryRun=false&name=" + Uri.EscapeDataString(name), host.Admin);
+        Assert.False(restored.GetProperty("DryRun").GetBoolean());
+        Assert.Equal(1, restored.GetProperty("AutoCollections").GetInt32());
+        Assert.NotNull(restored.GetProperty("SafetySnapshot").GetString());
+        Assert.Equal(["Before"], auto.Store.Current.Definitions.Select(d => d.Name));
+        Assert.Equal("Kept", Assert.Single(host.Store.Current.Queries).Name);
     }
 }

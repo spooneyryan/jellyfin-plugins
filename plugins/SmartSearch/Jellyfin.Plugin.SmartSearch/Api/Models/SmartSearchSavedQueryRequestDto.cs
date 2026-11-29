@@ -30,11 +30,11 @@ public sealed class SmartSearchSavedQueryRequestDto
     /// <summary>Gets or sets, on a change (required there), the <c>UpdatedUtc</c> the caller last read: a query changed since is refused (409).</summary>
     public DateTime? IfUpdatedAt { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether the caller confirms, on a change, the warnings of the auto-collections that use the query.</summary>
+    /// <summary>Gets or sets a value indicating whether the caller confirms, on a change, the warnings of the dynamic collections that use the query.</summary>
     public bool AcknowledgeAutoCollectionWarnings { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether, on a change, the auto-collections that use the query are detached first:
+    /// Gets or sets a value indicating whether, on a change, the dynamic collections that use the query are detached first:
     /// each keeps a copy of the query as it is stored now, and the change then touches none of them.
     /// </summary>
     public bool DetachAutoCollections { get; set; }

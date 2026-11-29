@@ -1,14 +1,21 @@
 // The Tag Cloud page, #/jftc-cloud: the toolbar (source, scope, libraries, words, settings), the saved
 // clouds, the cloud with its summary and narrowing, the selected word's titles, the held word's cloud of titles, and the
-// read-only full-screen view (show=1). What the cloud counts lives in the hash (source, scope, libs, narrow, sel, cloud),
-// so a reload, a deep link and Back show the same cloud; its look lives on this device (jftc:look) and in saved clouds.
+// read-only full-screen view (show=1; the view itself is 65-show-view.js). What the cloud counts lives in the hash
+// (source, scope, libs, narrow, sel, cloud), so a reload, a deep link and Back show the same cloud; its look lives on
+// this device (jftc:look) and in saved clouds.
 // The titles list's sort and filters live on this device per user (jftc:titles:<user id>), the text typed in its
 // filter box only as long as the list.
 
 const TC_TITLES_PAGE = 50;
 const TC_SPOTLIGHT_MAX = 200;
-const TC_SHOW_IDLE_MS = 2500;
+// While the index is being counted, the cloud asks again after TC_RETRY_MS, twice as long each time up to TC_RETRY_MAX_MS.
+// After a Recount, the status is asked for as often until the count is done, for at most TC_RECOUNT_MAX_MS.
 const TC_RETRY_MS = 3000;
+const TC_RETRY_MAX_MS = 30000;
+const TC_RECOUNT_MAX_MS = 10 * 60 * 1000;
+// The server's code for a 503 while the first count of the index has failed: asking again won't help.
+const TC_INDEX_FAILED = 'IndexFailed';
+const TC_MAX_NARROW = 10;
 const TC_WORDS_DEBOUNCE_MS = 250;
 const TC_PEEK_WIDTH = 320;
 const TC_PEOPLE = Object.freeze(['Actors', 'Directors', 'Writers']);
@@ -34,7 +41,7 @@ function tcCloudFromParams(params, caps) {
         const parsed = params.narrow ? JSON.parse(params.narrow) : [];
         narrow = Array.isArray(parsed) ? parsed.filter(function (k) {
             return typeof k === 'string' && k;
-        }).slice(0, 10) : [];
+        }).slice(0, TC_MAX_NARROW) : [];
     } catch (e) {
         narrow = [];
     }
@@ -105,7 +112,7 @@ async function renderTcPage(body, params, context) {
         }
 
         body.textContent = '';
-        body.append(kit.notice({ kind: 'error', text: error.message, action: { label: 'Retry', onClick: function () { context.render(); } } }));
+        body.append(kit.notice({ kind: 'error', text: error.message, action: { label: 'Retry', onClick: function () { context.reload(); } } }));
         return;
     }
 
@@ -130,11 +137,17 @@ function tcPage(body, params, context, caps) {
     let items = [];
     let error = null;
     let libraries = null;
+    let librariesError = null;
     let saved = [];
+    let savedError = null;
     let spotlight = null;
     let retryTimer = null;
+    let retryDelay = TC_RETRY_MS;
+    let recountTimer = null;
     let wordsTimer = null;
     let loadVersion = 0;
+    // The titles' filter button had the focus when it was pressed: the cloud read again puts it on the new one.
+    let refocusNarrow = false;
 
     const toolbar = h('div', { class: 'jftc-toolbar' });
     const savedRow = h('div', { class: 'jftc-saved', role: 'group', 'aria-label': 'Saved clouds' });
@@ -176,7 +189,6 @@ function tcPage(body, params, context, caps) {
         const backdrop = tcChoice(TC_BACKGROUNDS, look.Background);
         canvas.style.backgroundColor = backdrop.color || '';
         canvas.style.color = backdrop.ink || '';
-        canvas.classList.toggle('jftc-canvas-backdrop', !!backdrop.color);
     }
 
     function libraryNames() {
@@ -202,7 +214,7 @@ function tcPage(body, params, context, caps) {
             return { value: s, text: TC_SCOPES[s].label };
         });
         const picked = libraryNames();
-        const libraryButton = kit.button(picked.length ? 'Libraries (' + picked.length + ')' : 'All libraries', { icon: 'video_library', onClick: openLibraries });
+        const libraryButton = kit.button(picked.length ? 'Libraries (' + picked.length + ')' : (cloud.libraries.length ? 'Libraries' : 'All libraries'), { icon: 'video_library', onClick: openLibraries });
         const chips = h('div', { class: 'jftc-chips' }, (libraries || []).filter(function (l) {
             return cloud.libraries.indexOf(l.Id) >= 0;
         }).map(function (l) {
@@ -257,6 +269,7 @@ function tcPage(body, params, context, caps) {
                 loadLibraries().then(reload);
             }),
             h('div', { class: 'jftc-libraries' }, [libraryButton, chips]),
+            librariesError && !isIndexUnready(librariesError) ? kit.notice({ kind: 'error', text: 'The libraries couldn\'t be read: ' + librariesError.message, action: { label: 'Retry', onClick: retryLibraries } }) : null,
             h('label', { class: 'jftc-words-field' }, [h('span', { class: 'jftc-words-label', text: 'Words' }), wordsInput, wordsValue]),
             kit.button('Settings', { icon: 'tune', onClick: function () { openTcSettings(function () { return look; }, setLook, caps.MaxWordsLimit); } }));
     }
@@ -278,7 +291,7 @@ function tcPage(body, params, context, caps) {
             list.append(h('label', { class: 'jftc-library' }, [box, h('span', { class: 'jftc-library-name', text: l.Name }), h('span', { class: 'jftc-library-count', text: tcCount(l.TitleCount, scope()) })]));
         });
         kit.append(dialog.body,
-            h('p', { class: 'jftc-note', text: libraries && libraries.length ? 'Count only the titles in the libraries ticked; none ticked counts them all.' : 'Reading the libraries…' }),
+            h('p', { class: 'jftc-note', text: librariesError ? 'The libraries couldn\'t be read: ' + librariesError.message : !libraries ? 'Reading the libraries…' : libraries.length ? 'Count only the titles in the libraries ticked; none ticked counts them all.' : 'No library holds any ' + scope().many + ' you can open.' }),
             list,
             h('div', { class: 'jftc-settings-actions' }, [
                 kit.button('All libraries', { onClick: function () { dialog.close(); setLibraries([]); } }),
@@ -295,23 +308,46 @@ function tcPage(body, params, context, caps) {
         reload();
     }
 
+    // A failure keeps the libraries the cloud counts over (the server checks them anyway) and says so with a Retry.
     async function loadLibraries() {
         try {
             libraries = await tcLibraries(cloud.scope);
+            librariesError = null;
         } catch (e) {
-            libraries = [];
+            libraries = null;
+            librariesError = e;
         }
 
         // Libraries the scope doesn't have are let go, so a cloud never counts over a library it can't show.
-        const known = libraries.map(function (l) {
-            return l.Id;
-        });
-        cloud.libraries = cloud.libraries.filter(function (id) {
-            return known.indexOf(id) >= 0;
-        });
+        if (libraries) {
+            const known = libraries.map(function (l) {
+                return l.Id;
+            });
+            cloud.libraries = cloud.libraries.filter(function (id) {
+                return known.indexOf(id) >= 0;
+            });
+        }
+
         if (context.isCurrent()) {
             renderToolbar();
         }
+    }
+
+    // A 503 of the index being counted: the cloud's own notice says so, and asks again.
+    function isCounting(e) {
+        return e.status === 503 && e.code !== TC_INDEX_FAILED;
+    }
+
+    // A 503 of the index not being ready, counted now or failed: the cloud's own notice says which, so the toolbar
+    // doesn't say it again for the libraries.
+    function isIndexUnready(e) {
+        return e.status === 503;
+    }
+
+    function retryLibraries() {
+        loadLibraries().then(function () {
+            renderSummary();
+        });
     }
 
     // ---- saved clouds ---------------------------------------------------------------------------------------------
@@ -319,6 +355,12 @@ function tcPage(body, params, context, caps) {
     function renderSaved() {
         savedRow.textContent = '';
         savedRow.append(h('span', { class: 'jftc-saved-label', text: 'Saved clouds' }));
+        if (savedError) {
+            // Never "None yet": the clouds may all be there once the server can read them.
+            savedRow.append(kit.notice({ kind: 'error', text: 'The saved clouds couldn\'t be read: ' + savedError.message, action: { label: 'Retry', onClick: loadSaved } }));
+            return;
+        }
+
         if (saved.length === 0) {
             savedRow.append(h('span', { class: 'jftc-saved-none', text: 'None yet. Save a cloud to open it again, or show it full screen.' }));
         }
@@ -347,8 +389,10 @@ function tcPage(body, params, context, caps) {
     async function loadSaved() {
         try {
             saved = await tcListClouds();
+            savedError = null;
         } catch (e) {
             saved = [];
+            savedError = e;
         }
 
         if (context.isCurrent()) {
@@ -356,22 +400,21 @@ function tcPage(body, params, context, caps) {
         }
     }
 
-    function openSaved(c, showIt) {
-        const next = savedCloud(c);
-        Object.assign(cloud, next);
+    // Opens a saved cloud: its settings and its look. A click adds a history entry; a deep link (fromLink) only says
+    // which cloud it opened, so Back leaves the page as it came.
+    function openSaved(c, showIt, fromLink) {
+        Object.assign(cloud, savedCloud(c));
         look = tcNormalizeLook(c.Look, caps.MaxWordsLimit);
         kit.storage.set('look', look);
         applyBackdrop();
-        pushParams(false);
+        pushParams(!!fromLink);
         renderSaved();
         if (showIt) {
             // In the click's own turn, so the browser lets the view go full screen.
             enterShow(true);
-            loadLibraries().then(reload);
-            return;
         }
 
-        loadLibraries().then(reload);
+        return loadLibraries().then(reload);
     }
 
     function savedMenu(c) {
@@ -410,15 +453,15 @@ function tcPage(body, params, context, caps) {
         }));
         buttons.push(kit.button('Copy link', {
             onClick: run(function () {
-                const link = window.location.href.split('#')[0] + kit.pages.href(TC_PAGE.key, { cloud: c.Id });
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    return navigator.clipboard.writeText(link).then(function () {
+                // Where the browser has no clipboard for the page, or refuses, the link is shown to copy by hand.
+                const link = kit.pages.absoluteHref(TC_PAGE.key, { cloud: c.Id });
+                return kit.copyText(link).then(function (copied) {
+                    if (copied) {
                         kit.toast('Copied the link.');
-                    });
-                }
-
-                kit.toast(link, { timeout: 15000 });
-                return Promise.resolve();
+                    } else {
+                        kit.toast(link, { timeout: 15000 });
+                    }
+                });
             })
         }));
         if (c.IsMine || (caps.IsAdmin && c.Shared)) {
@@ -527,14 +570,16 @@ function tcPage(body, params, context, caps) {
     // ---- the cloud ------------------------------------------------------------------------------------------------
 
     function reload() {
-        cloud.selected = cloud.selected || null;
         closeSpotlight();
         return loadWords();
     }
 
+    // A 503 while the index is being counted shows the server's progress and asks again, less often each time; one that
+    // says the count failed, or any other failure, waits for Retry.
     async function loadWords() {
         const version = ++loadVersion;
         clearTimeout(retryTimer);
+        retryTimer = null;
         status.textContent = '';
         error = null;
         let result;
@@ -546,15 +591,20 @@ function tcPage(body, params, context, caps) {
             }
 
             error = e;
+            refocusNarrow = false;
             words = null;
             items = [];
-            status.append(kit.notice({ kind: e.status === 503 ? 'info' : 'error', text: e.message }));
-            if (e.status === 503) {
+            const counting = isCounting(e);
+            status.append(kit.notice(counting
+                ? { kind: 'info', text: e.message }
+                : { kind: 'error', text: e.message, action: { label: 'Retry', onClick: function () { retryDelay = TC_RETRY_MS; loadWords(); } } }));
+            if (counting) {
                 retryTimer = setTimeout(function () {
                     if (context.isShown()) {
                         loadWords();
                     }
-                }, TC_RETRY_MS);
+                }, retryDelay);
+                retryDelay = Math.min(retryDelay * 2, TC_RETRY_MAX_MS);
             }
 
             renderSummary();
@@ -567,6 +617,14 @@ function tcPage(body, params, context, caps) {
         }
 
         words = result;
+        retryDelay = TC_RETRY_MS;
+        if (librariesError && isIndexUnready(librariesError)) {
+            // Read while the index was still being counted (or had failed), which the words just read show is over.
+            // Another failure waits for its own Retry, so a library list that keeps failing isn't asked for at every
+            // move of the slider.
+            retryLibraries();
+        }
+
         // The narrowing the server applied: words the titles no longer carry drop out.
         cloud.narrow = result.Narrow || [];
         items = result.Words.map(function (w) {
@@ -580,6 +638,13 @@ function tcPage(body, params, context, caps) {
         renderSummary();
         drawCloud();
         renderTitles();
+        if (refocusNarrow) {
+            // The panel was drawn again: the focus goes to its new filter button; with no word listed any more, to the
+            // filters left or the cloud's buttons, never to the page's body.
+            refocusNarrow = false;
+            kit.focus.to(titlesBox.querySelector('.jftc-titles-narrow')) || kit.focus.to(narrowRow.querySelector('button')) || kit.focus.to(headerActions.querySelector('button'));
+        }
+
         if (tcShowView) {
             tcShowView.update(items, look, titleOf);
         }
@@ -613,6 +678,21 @@ function tcPage(body, params, context, caps) {
         };
     }
 
+    // What a word does, said for the device in hand: a remote selects, a finger taps and holds, and a mouse right-clicks
+    // as well; without a right-click the word's list has the button that adds it to the filters.
+    function wordHint() {
+        const many = scope().many;
+        if (kit.layout.isTv()) {
+            return 'Select a word to list its ' + many + ', where you can add it to the filters.';
+        }
+
+        if (kit.layout.isMobile()) {
+            return 'Tap a word to list its ' + many + ', where you can add it to the filters, or hold it down to see them as a cloud.';
+        }
+
+        return 'Click a word to list its ' + many + ', hold it down to see them as a cloud, or right-click it to add it to the filters.';
+    }
+
     function renderSummary() {
         summary.textContent = '';
         headerActions.textContent = '';
@@ -636,7 +716,7 @@ function tcPage(body, params, context, caps) {
             text += ' Showing the ' + look.MaxWords.toLocaleString() + ' most common.';
         }
 
-        text += ' Click a word to list its ' + scope().many + ', hold it down to see them as a cloud, or right-click it to add it to the filters.';
+        text += ' ' + wordHint();
         summary.textContent = text;
 
         narrowRow.textContent = '';
@@ -687,20 +767,49 @@ function tcPage(body, params, context, caps) {
             headerActions.append(kit.button('Recount', {
                 icon: 'refresh',
                 title: 'Count the library again (administrators)',
-                onClick: function () {
-                    tcRebuild().then(function () {
-                        kit.toast('Counting the library again; the cloud updates in a moment.');
-                        setTimeout(function () {
-                            if (context.isShown()) {
-                                loadWords();
-                            }
-                        }, TC_RETRY_MS);
+                onClick: recount
+            }));
+        }
+    }
+
+    // Asks for a full count, then for the status until the build it asked for is over, and only then draws the cloud
+    // again. The rebuild request answers with the status read just before it, so that build is the first whose number
+    // passes its BuildsStarted; a patch of the index in between doesn't count.
+    function recount() {
+        clearTimeout(recountTimer);
+        tcRebuild().then(function (before) {
+            kit.toast('Counting the library again; the cloud updates when it is done.');
+            const started = Date.now();
+            let delay = TC_RETRY_MS;
+            const poll = function () {
+                recountTimer = setTimeout(function () {
+                    if (!context.isCurrent()) {
+                        return;
+                    }
+
+                    tcStatus().then(function (now) {
+                        if (now.BuildsFinished > before.BuildsStarted && now.State === 'Failed') {
+                            kit.toast('Counting the library failed. The plugin\'s settings page says why.');
+                        } else if (now.BuildsFinished > before.BuildsStarted) {
+                            loadWords();
+                        } else if (Date.now() - started < TC_RECOUNT_MAX_MS) {
+                            delay = Math.min(delay * 2, TC_RETRY_MAX_MS);
+                            poll();
+                        } else {
+                            // The count goes on in the server; this page stops waiting for it and says so above the
+                            // cloud it still shows, until the next load.
+                            status.textContent = '';
+                            status.append(kit.notice({ kind: 'info', text: 'The library is still being counted, so this is the cloud from before. Open this page again later to see the new one; the plugin\'s settings page shows the progress.' }));
+                        }
                     }, function (e) {
                         kit.toast(e.message);
                     });
-                }
-            }));
-        }
+                }, delay);
+            };
+            poll();
+        }, function (e) {
+            kit.toast(e.message);
+        });
     }
 
     function textOf(key) {
@@ -722,7 +831,7 @@ function tcPage(body, params, context, caps) {
         const at = cloud.narrow.indexOf(item.key);
         if (at >= 0) {
             cloud.narrow.splice(at, 1);
-        } else if (cloud.narrow.length < 10) {
+        } else if (cloud.narrow.length < TC_MAX_NARROW) {
             cloud.narrow.push(item.key);
         }
 
@@ -761,6 +870,15 @@ function tcPage(body, params, context, caps) {
             return k !== key;
         }).map(textOf);
         const heading = h('h3', { class: 'jftc-titles-title', text: (word ? word.text : textOf(key)) + (word ? ' · ' + tcCount(word.weight, scope()) : '') + (others.length ? ' with ' + others.join(', ') : '') });
+        // Narrowing without a right-click (a finger, a pen, a remote): the word added to the filters, or taken out.
+        const filtered = cloud.narrow.indexOf(key) >= 0;
+        const filterButton = kit.button(filtered ? 'Remove from the filters' : 'Add to the filters', {
+            className: 'jftc-titles-narrow',
+            onClick: function () {
+                refocusNarrow = document.activeElement === filterButton;
+                narrow(word || { key: key, text: textOf(key) });
+            }
+        });
         const unit = scope();
         let view = tcTitleView.normalize(kit.storage.get(titleViewName(), null));
         let text = '';
@@ -896,7 +1014,7 @@ function tcPage(body, params, context, caps) {
             }
         }
 
-        kit.append(titlesBox, h('div', { class: 'jftc-card' }, [heading, controls, empty, list, pager.element]));
+        kit.append(titlesBox, h('div', { class: 'jftc-card' }, [h('div', { class: 'jftc-titles-head' }, [heading, filterButton]), controls, empty, list, pager.element]));
         sync();
         more();
     }
@@ -982,12 +1100,16 @@ function tcPage(body, params, context, caps) {
             tcShowView.close(false);
         }
 
-        tcShowView = createTcShowView(look, fromClick, function () {
-            tcShowView = null;
-            if (context.isCurrent()) {
+        const shown = createTcShowView(look, fromClick, function (byUser) {
+            if (tcShowView === shown) {
+                tcShowView = null;
+            }
+
+            if (byUser && context.isCurrent()) {
                 kit.pages.setParams(TC_PAGE.key, tcParamsOf(cloud), { replace: true });
             }
         }, context);
+        tcShowView = shown;
         if (words) {
             tcShowView.update(items, look, titleOf);
         }
@@ -1005,13 +1127,15 @@ function tcPage(body, params, context, caps) {
                 return;
             }
 
-            // A deep link to a saved cloud opens it (its own settings, its look).
-            if (params.cloud && !params.source) {
+            // A deep link to a saved cloud opens it (its own settings, its look). While the saved clouds can't be read,
+            // their row says so and the link's own settings are counted.
+            let opening = null;
+            if (params.cloud && !params.source && !savedError) {
                 const c = saved.filter(function (s) {
                     return s.Id === params.cloud;
                 })[0];
                 if (c) {
-                    openSaved(c, params.show === '1' ? false : undefined);
+                    opening = openSaved(c, false, true);
                 } else {
                     status.append(kit.notice({ kind: 'info', text: 'That saved cloud isn\'t there any more.' }));
                     cloud.savedId = null;
@@ -1022,128 +1146,7 @@ function tcPage(body, params, context, caps) {
                 enterShow(false);
             }
 
-            await loadWords();
+            await (opening || loadWords());
         }
-    };
-}
-
-// ---- The full-screen view ------------------------------------------------------------------------------------------
-
-// The page's own background for the Theme backdrop: the first opaque one of the body and the document, as the theme
-// painted it (the kit never reads the theme's background variables); a dark grey without one.
-function tcPageBackground() {
-    const nodes = [document.body, document.documentElement];
-    for (let i = 0; i < nodes.length; i++) {
-        const color = nodes[i] ? getComputedStyle(nodes[i]).backgroundColor : '';
-        if (color && color !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(color)) {
-            return color;
-        }
-    }
-
-    return '#101010';
-}
-
-// Just the cloud, over the whole window (and, when the browser allows, the whole screen): no toolbar, settings, saved
-// clouds or selection, only tooltips. Esc, Back, the exit button (which shows while the pointer moves) and leaving full
-// screen close it. onClosed runs once it has closed.
-function createTcShowView(look, fromClick, onClosed, context) {
-    const backdrop = tcChoice(TC_BACKGROUNDS, look.Background);
-    const view = createTcCloud({ label: 'Tag Cloud', arrangingText: 'Arranging…' });
-    // Until the words are in; the cloud's first drawing replaces it.
-    view.element.append(h('div', { class: 'jftc-cloud-note', role: 'status', text: 'Loading…' }));
-    const exit =kit.button('Exit full screen', { icon: 'fullscreen_exit', className: 'jftc-show-exit', onClick: function () { close(true); } });
-    const goFull = kit.button('Go full screen', { icon: 'fullscreen', className: 'jftc-show-full', onClick: requestFull });
-    const overlay = h('div', { class: 'jftc-show', role: 'region', 'aria-label': 'Tag Cloud, full screen', tabindex: '-1' }, [view.element, exit, goFull]);
-    overlay.style.backgroundColor = backdrop.color || tcPageBackground();
-    overlay.style.color = backdrop.ink || '';
-    let idleTimer = null;
-    let closed = false;
-    let wasFull = false;
-
-    function requestFull() {
-        const element = document.documentElement;
-        if (element.requestFullscreen && !document.fullscreenElement) {
-            element.requestFullscreen().then(function () {
-                wasFull = true;
-                kit.setHidden(goFull, true);
-            }, function () {
-                // Refused (no gesture, or not allowed): the overlay alone fills the window.
-            });
-        }
-    }
-
-    function wake() {
-        overlay.classList.remove('jftc-show-idle');
-        clearTimeout(idleTimer);
-        idleTimer = setTimeout(function () {
-            overlay.classList.add('jftc-show-idle');
-        }, TC_SHOW_IDLE_MS);
-    }
-
-    function onKey(event) {
-        if (event.key === 'Escape' || kit.shortcuts.isBackKey(event)) {
-            event.preventDefault();
-            event.stopPropagation();
-            close(true);
-        }
-    }
-
-    function onFullscreenChange() {
-        if (wasFull && !document.fullscreenElement) {
-            close(true);
-        }
-    }
-
-    function onNavigate() {
-        if (!context.isCurrent()) {
-            close(false);
-        }
-    }
-
-    function close(byUser) {
-        if (closed) {
-            return;
-        }
-
-        closed = true;
-        clearTimeout(idleTimer);
-        document.removeEventListener('keydown', onKey, true);
-        document.removeEventListener('fullscreenchange', onFullscreenChange);
-        window.removeEventListener('hashchange', onNavigate);
-        window.removeEventListener('popstate', onNavigate);
-        if (document.fullscreenElement && document.exitFullscreen) {
-            document.exitFullscreen().catch(function () {
-                // Already left.
-            });
-        }
-
-        view.destroy();
-        overlay.remove();
-        document.documentElement.classList.remove('jftc-showing');
-        if (byUser) {
-            onClosed();
-        }
-    }
-
-    overlay.addEventListener('pointermove', wake);
-    document.addEventListener('keydown', onKey, true);
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    window.addEventListener('hashchange', onNavigate);
-    window.addEventListener('popstate', onNavigate);
-    document.documentElement.classList.add('jftc-showing');
-    document.body.append(overlay);
-    kit.setHidden(goFull, fromClick || !document.documentElement.requestFullscreen);
-    if (fromClick) {
-        requestFull();
-    }
-
-    overlay.focus();
-    wake();
-
-    return {
-        update: function (items, nextLook, title) {
-            view.update({ items: items, look: nextLook, title: title });
-        },
-        close: close
     };
 }

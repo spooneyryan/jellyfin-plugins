@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Jellyfin.Plugin.SmartSearch.AutoCollections;
 
 /// <summary>
-/// An item someone added to or removed from an auto-collection outside the plugin (the server's own collection editor,
+/// An item someone added to or removed from a dynamic collection outside the plugin (the server's own collection editor,
 /// another plugin, the server's automatic adds after a scan), kept until the definition's next run sorts it into a pin,
 /// an exclude or nothing.
 /// </summary>

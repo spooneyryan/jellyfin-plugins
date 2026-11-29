@@ -168,6 +168,7 @@ public sealed class SqliteRecoveryTests : IDisposable
     [Fact]
     public async Task SnapshotsThatCantBeReadAtOpen_AreTriedAgainLater_NeverAReasonToStartEmpty()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that SQLite can't open or copy it is Windows' share mode.");
         var database = _fx.Open();
         SqliteFixture.AddBulk(database);
         SqliteFixture.AddFamilies(database, 3);
@@ -202,6 +203,7 @@ public sealed class SqliteRecoveryTests : IDisposable
     [Fact]
     public async Task AtRunTime_ASnapshotThatCantBeRead_Answers503_AndNothingIsMoved()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that SQLite can't open or copy it is Windows' share mode.");
         var database = _fx.Open();
         SqliteFixture.AddBulk(database);
         var snapshot = (await database.SnapshotAsync(7, Ct))!;
@@ -449,6 +451,7 @@ public sealed class SqliteRecoveryTests : IDisposable
     [Fact]
     public async Task AMissingDatabase_WhoseOnlySnapshotIsInUse_IsUnavailable_NotStartedEmpty()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that SQLite can't open or copy it is Windows' share mode.");
         var database = _fx.Open();
         SqliteFixture.AddFamilies(database, 5);
         var snapshot = (await database.SnapshotAsync(3, Ct))!;

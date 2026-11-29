@@ -1,6 +1,6 @@
 // Start-up (90-main.js). The kit waits for window.ApiClient (polled every 25 ms) and for the signed-in user
 // before it runs any scanner; each scanner runs after DOM changes, on viewshow and on hash changes. It
-// starts the details page's section (40-details.js): its scanner, the restored view that reads the item again, the user
+// starts the details page's section (40- to 46-details*.js): its scanner, the restored view that reads the item again, the user
 // change that unmounts it (and removes the drafts of a member who signed out), and the health check of the
 // anchors it needs on each viewshow of the details page (10-selectors.js). An open review
 // form's draft is written at once when the page is hidden or left. Drafts older than 30 days go

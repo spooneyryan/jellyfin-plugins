@@ -58,7 +58,7 @@ public sealed partial class SettingsTests
     }
 
     [Fact]
-    public void TheDefaults_AreThePlans()
+    public void TheDefaults_AreTheDocumentedOnes()
     {
         var defaults = new PluginConfiguration();
 

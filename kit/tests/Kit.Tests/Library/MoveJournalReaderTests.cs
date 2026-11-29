@@ -93,6 +93,7 @@ public sealed class MoveJournalReaderTests : IDisposable
     [Fact]
     public void AFileThatCantBeRead_IsUnreadable_LoggedOnce_AndReadAgainLater()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that it can't be read is Windows' share mode.");
         Write(Header(), Line(1, A, B));
         var reader = CreateReader();
 

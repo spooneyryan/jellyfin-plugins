@@ -8,8 +8,7 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// <see cref="ClipFileNaming.MakeUnique"/> produce, <c>&lt;stem&gt; [hh.mm.ss-hh.mm.ss]</c>, then optionally
 /// <c> (2)</c> (any number) or <c> (&lt;32 hex digits&gt;)</c>, then <c>.mp4</c> or <c>.mkv</c>, and, while the clip is
 /// being written, <c>.partial</c>. The <c>.partial</c> janitor deletes only files whose names match it, so a clip
-/// folder pointed at a library, or another tool's <c>*.partial</c> files, are never touched; the untracked-file scan
-/// planned for 1.3.0 is to use it too.
+/// folder pointed at a library, or another tool's <c>*.partial</c> files, are never touched.
 /// </summary>
 /// <remarks>
 /// The expression, made exact: ASCII digits only (<c>[0-9]</c>, where .NET's <c>\d</c> would take any Unicode digit),

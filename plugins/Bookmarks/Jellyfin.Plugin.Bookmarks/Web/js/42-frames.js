@@ -1,4 +1,4 @@
-// Frame stepping in the player (since 1.4.0 / 2.2.0): Back one frame and Forward one frame, as two buttons in the
+// Frame stepping in the player: Back one frame and Forward one frame, as two buttons in the
 // player's button row while the server's ShowPlayerButtons is on (PLAYER_BUTTONS, 40-player.js) and as the , and . keys
 // either way, as YouTube has them; and the Adjust bar, which moves an existing bookmark's start or end frame by frame.
 //
@@ -439,7 +439,7 @@ function buildAdjustBar(session) {
     session.endText = session.isRange ? h('span', { class: 'jfbm-adjust-end' }) : null;
     session.nowText = h('span', { class: 'jfbm-adjust-now' });
     session.hint = h('div', { class: kit.cls('hint') + ' jfbm-adjust-hint' });
-    session.error = h('div', { class: kit.cls('error') + ' jfbm-adjust-error', role: 'alert' });
+    session.error = kit.errorLine('jfbm-adjust-error');
     session.backButton = adjustButton('', 'Back one frame (,)', function () {
         stepFrames(-1, false);
     }, { icon: 'navigate_before', className: 'jfbm-adjust-back' });

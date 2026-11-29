@@ -8,8 +8,9 @@ namespace Jellyfin.Plugin.AccessRoles.Services;
 
 /// <summary>
 /// An expected refusal of the roles API that carries a code (400 <c>EmptyOnlyRole</c>, 400
-/// <c>UnmanageChoiceRequired</c>, 409 <c>NoLibraries</c>, …) and the users it concerns. <see cref="AccessRolesProblemFilterAttribute"/>
-/// adds both to the kit's ProblemDetails body as <c>Code</c> and <c>Users</c>, and a refused dry run's <c>Preview</c>.
+/// <c>UnmanageChoiceRequired</c>, 409 <c>NoLibraries</c>, …) and the users it concerns. The kit's
+/// <see cref="PluginExceptionFilterAttribute"/> writes the code as the ProblemDetails body's <c>code</c>, and the users and a
+/// refused dry run's preview as its <c>Users</c> and <c>Preview</c> members (<see cref="PluginException.Extensions"/>).
 /// </summary>
 [SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "Every refusal has a kind and a code.")]
 [SuppressMessage("Design", "CA1064:Exceptions should be public", Justification = "Plugin types are internal; the controller-level filter maps it.")]
@@ -46,7 +47,7 @@ internal sealed class AccessRolesException : PluginException
 
     /// <summary>
     /// <c>Sync?confirmRestore=true</c> before the sync's dry run was seen since it was held after a restore (409),
-    /// or once a restore began since that dry run, or while one is in progress (1.0.1).
+    /// or once a restore began since that dry run, or while one is in progress.
     /// </summary>
     public const string DryRunRequired = "DryRunRequired";
 
@@ -87,16 +88,22 @@ internal sealed class AccessRolesException : PluginException
     public const string InvalidData = "InvalidData";
 
     /// <summary>
-    /// <c>Sync?confirmRestore=true</c> without <c>ifPlan</c> while the sync is held after a restore (400; since 0.9.16):
+    /// <c>Sync?confirmRestore=true</c> without <c>ifPlan</c> while the sync is held after a restore (400):
     /// the confirmation names the plan the admin saw, the dry run's <c>PlanToken</c>.
     /// </summary>
     public const string IfPlanRequired = "IfPlanRequired";
 
     /// <summary>
-    /// A <i>Restore snapshot</i> while another restore is in progress (409; since 1.0.1): restores run one
+    /// A <i>Restore snapshot</i> while another restore is in progress (409): restores run one
     /// at a time, and nothing was changed.
     /// </summary>
     public const string RestoreInProgress = "RestoreInProgress";
+
+    /// <summary>The ProblemDetails member that names the users a refusal concerns.</summary>
+    public const string UsersMember = "Users";
+
+    /// <summary>The ProblemDetails member that carries a refused dry run's preview.</summary>
+    public const string PreviewMember = "Preview";
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AccessRolesException"/> class.
@@ -106,18 +113,30 @@ internal sealed class AccessRolesException : PluginException
     /// <param name="message">The message shown to the admin.</param>
     /// <param name="users">The users it concerns.</param>
     public AccessRolesException(PluginErrorKind kind, string code, string message, IReadOnlyList<AccessRolesUserRefDto>? users = null)
+        : this(kind, code, message, users, null)
+    {
+    }
+
+    private AccessRolesException(PluginErrorKind kind, string code, string message, IReadOnlyList<AccessRolesUserRefDto>? users, AccessRolesPreviewDto? preview)
         : base(kind, message)
     {
         ArgumentException.ThrowIfNullOrEmpty(code);
         Code = code;
         Users = users ?? [];
-    }
+        Preview = preview;
+        var members = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (Users.Count > 0)
+        {
+            members[UsersMember] = Users;
+        }
 
-    /// <summary>
-    /// Gets the code. It hides the kit's <see cref="PluginException.Code"/>, which stays <c>null</c>: the
-    /// <see cref="AccessRolesProblemFilterAttribute"/> writes this one as the <c>Code</c> extension, as before the kit had it.
-    /// </summary>
-    public new string Code { get; }
+        if (preview is not null)
+        {
+            members[PreviewMember] = preview;
+        }
+
+        Extensions = members;
+    }
 
     /// <summary>Gets the users it concerns.</summary>
     public IReadOnlyList<AccessRolesUserRefDto> Users { get; }
@@ -126,12 +145,12 @@ internal sealed class AccessRolesException : PluginException
     /// Gets, for a refused dry run, the preview of what the change would do: the admin page shows it with
     /// the refusal, from the very request it would save.
     /// </summary>
-    public AccessRolesPreviewDto? Preview { get; init; }
+    public AccessRolesPreviewDto? Preview { get; }
 
     /// <summary>
     /// Gets the same refusal with the preview of what the change would do.
     /// </summary>
     /// <param name="preview">The preview.</param>
     /// <returns>The refusal.</returns>
-    public AccessRolesException WithPreview(AccessRolesPreviewDto preview) => new(Kind, Code, Message, Users) { Preview = preview };
+    public AccessRolesException WithPreview(AccessRolesPreviewDto preview) => new(Kind, Code!, Message, Users, preview);
 }

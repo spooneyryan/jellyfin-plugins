@@ -7,7 +7,7 @@ using Xunit;
 namespace Jellyfin.Plugin.Bookmarks.Tests.Clips;
 
 /// <summary>
-/// A playlist export's format, estimate and names (since 1.5.0 / 2.3.0): the largest video's picture fitted into
+/// A playlist export's format, estimate and names: the largest video's picture fitted into
 /// 1920x1080 (or the clip settings' maximum height at 16:9), the frame rate most of the running time has, the size and time
 /// estimates, the warning over 3 hours or 20 GiB, the file name from the playlist's name with the clip rules, the
 /// <c>.partial</c> the janitor knows and the poster beside it.

@@ -8,7 +8,7 @@ public sealed class SmartSearchAutoCollectionNameCheckDto
     /// <summary>Gets or sets the name as checked (trimmed).</summary>
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets a value indicating whether the name is free (or already the auto-collection's own).</summary>
+    /// <summary>Gets or sets a value indicating whether the name is free (or already the dynamic collection's own).</summary>
     public bool Available { get; set; }
 
     /// <summary>Gets or sets what is in the way; empty when the name is free.</summary>

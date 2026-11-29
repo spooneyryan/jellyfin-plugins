@@ -17,7 +17,7 @@ const MOVE_CODE_TITLES = Object.freeze({
     'move.foreign-media': 'The folder holds other videos',
     'move.reparse-point': 'A junction or symbolic link is in the way',
     'move.extras-folder-name': 'Jellyfin would read that folder as extras',
-    'move.cross-volume-later': 'Moving to another drive comes later',
+    'move.cross-volume-later': 'That is on another drive',
     'move.not-writable': 'The server can\'t write there',
     'move.insufficient-space': 'Not enough free space',
     // Checks that change.
@@ -37,7 +37,7 @@ const MOVE_CODE_TITLES = Object.freeze({
     'move.new-series': 'This makes a new series',
     'move.episode-other-series': 'The episode moves to another series',
     'move.episode-other-season': 'The episode moves to another season',
-    'move.episode-season-from-name': 'The season will come from the folder\'s name',
+    'move.episode-season-from-name': 'The season comes from the file name',
     'move.sidecar-left-behind': 'A file that looks related stays behind',
     'move.images-refetched': 'Some images will be fetched again'
 });
@@ -55,7 +55,7 @@ const MOVE_FOLDER_BADGES = Object.freeze({
 
 // Why a library folder can't be chosen (GET /Move/Destinations Locations[].Reason).
 const MOVE_LOCATION_REASONS = Object.freeze({
-    'cross-volume-later': 'It is on another drive. Moving between drives comes with series and season moves, in a later version.',
+    'cross-volume-later': 'It is on another drive. Move doesn\'t move between drives.',
     'network-location': 'It is a network folder. Move works on the server\'s own drives only.',
     'device-path': 'It is a device path. Move works on drive folders only.',
     'not-a-local-path': 'It isn\'t a folder on one of the server\'s drives.',
@@ -81,10 +81,6 @@ function moveLocationReason(reason) {
     return Object.prototype.hasOwnProperty.call(MOVE_LOCATION_REASONS, reason)
         ? MOVE_LOCATION_REASONS[reason]
         : 'It can\'t be chosen (' + String(reason) + ').';
-}
-
-function movePlural(count, one, many) {
-    return count + ' ' + (count === 1 ? one : many);
 }
 
 // An error of one of the routes as { title, detail, retry }: the server's sentence as the detail, and whether asking

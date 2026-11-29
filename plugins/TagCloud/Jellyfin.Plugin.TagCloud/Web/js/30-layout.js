@@ -18,7 +18,7 @@ const tcLayout = (function () {
         return Math.sqrt(weight);
     }
 
-    // FNV-1a over the key's UTF-16 code units, as the C# StableHash: the same words always land in the same places.
+    // FNV-1a over the key's UTF-16 code units: the same words always land in the same places.
     function stableHash(key) {
         let hash = 2166136261;
         const text = String(key);

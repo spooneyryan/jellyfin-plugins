@@ -30,7 +30,7 @@ namespace Jellyfin.Plugin.Bookmarks.Clips;
 /// kept file stays; and a job that finishes anyway has its new file deleted while the tombstone keeps the old one. The one
 /// exception is a job whose output has the very path the tombstone keeps (possible only when that file was gone when the
 /// job was planned): that file is then the clip, and the tombstone records it.</para>
-/// <para>Clip folders (since 1.2.0): a job never creates or writes into a recorded clip folder that
+/// <para>Clip folders: a job never creates or writes into a recorded clip folder that
 /// holds clips recorded in Bookmarks while that folder isn't there (an unplugged drive: the folder made again would look like
 /// one whose clips are all gone, and the missing-clip sweep would mark them), nor into one that is there without its marker
 /// file (<see cref="ClipRootMarker"/>, naming the token recorded for it) unless its clips are there, none of them gone, which
@@ -73,7 +73,7 @@ internal sealed class ClipExtractionService : KitBackgroundService, IClipExtract
 
     /// <summary>
     /// The error of a job whose clip folder holds clips recorded in Bookmarks and is there without its marker file, with some
-    /// of those clips but not all: not proven to be the folder they were made in. Since 1.2.0 the My Clips page offers no
+    /// of those clips but not all: not proven to be the folder they were made in. The My Clips page offers no
     /// Forget in such a folder (its clips read as their folder offline), so the remedy is the admin's confirmation, after
     /// which the gone clips can be forgotten.
     /// </summary>
@@ -254,7 +254,7 @@ internal sealed class ClipExtractionService : KitBackgroundService, IClipExtract
             // The gate: while the data is read-only no job could record its state, so nothing below
             // runs: no startup clean-up, no resumed job and no worker. A newer Bookmarks' file or an upgrade that failed
             // stays so until the server restarts; data that is missing or unreadable, until an admin recovers it on the
-            // settings page (Bookmarks 1.2), and then all of it starts, as at a start, so clips asked for after that are made.
+            // settings page, and then all of it starts, as at a start, so clips asked for after that are made.
             if (!_gate.MayWrite(BackgroundWriter.ClipWorker))
             {
                 await _gate.WaitUntilOpenAsync(stoppingToken).ConfigureAwait(false);
@@ -437,7 +437,7 @@ internal sealed class ClipExtractionService : KitBackgroundService, IClipExtract
             var plan = reserved.Plan!;
 
             // The file name holds the bookmark's name or note: its path is logged at Debug only (ClipFiles).
-            _logger.LogInformation("Extracting {Mode} clip {Duration} long for bookmark {BookmarkId}", clip.Mode, plan.Duration, bookmark.Id);
+            _logger.LogInformation("Extracting {Mode} clip {Duration} long for bookmark {BookmarkId} (user {UserId}, item {ItemId})", clip.Mode, plan.Duration, bookmark.Id, bookmark.UserId, bookmark.ItemId);
             _logger.LogDebug("Clip for bookmark {BookmarkId} goes to {Path}", bookmark.Id, plan.OutputPath);
 
             var arguments = FfmpegClipCommandBuilder.Build(plan.Command);
@@ -448,7 +448,7 @@ internal sealed class ClipExtractionService : KitBackgroundService, IClipExtract
                 var watchdog = _guard.WatchAsync(plan.OutputFolder, job, bookmark.Id, watch.Token);
                 try
                 {
-                    await _runner.RunAsync(plan.EncoderPath, arguments, plan.Duration, job, job.Token).ConfigureAwait(false);
+                    await _runner.RunAsync(_logger, FfmpegRunLog.Clip, bookmark.Id, plan.EncoderPath, arguments, plan.Duration, job, job.Token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -458,7 +458,7 @@ internal sealed class ClipExtractionService : KitBackgroundService, IClipExtract
             }
 
             // Into place, never over another file: the name was free when it was planned, and its .partial kept it
-            // from other jobs since. A remake that keeps its file's name (since 1.2.1) replaces its own file instead, while
+            // from other jobs since. A remake that keeps its file's name replaces its own file instead, while
             // the record still names it; when it can't (the file in use), the clip takes a fresh name after all.
             var outputPath = plan.OutputPath;
             ClipFileResult moved;
@@ -884,7 +884,7 @@ internal sealed class ClipExtractionService : KitBackgroundService, IClipExtract
             CancellationToken.None).ConfigureAwait(false);
 
         // At Information the id and the size only: the file name holds the bookmark's name or note, so the path is logged at
-        // Debug (the completion line's path too, since 1.2.0).
+        // Debug (the completion line's path too).
         if (keptByTombstone)
         {
             _logger.LogInformation(
@@ -910,13 +910,14 @@ internal sealed class ClipExtractionService : KitBackgroundService, IClipExtract
         // use (watched, downloaded), waits in PendingFileDeletes.
         if (replaced is not null && !ClipPlanner.PathsEqual(replaced, outputPath))
         {
-            await _files.DeleteOrQueueAsync(replaced, bookmarkId, BackgroundWriter.ClipWorker, CancellationToken.None).ConfigureAwait(false);
+            var previous = await _files.DeleteOrQueueAsync(replaced, bookmarkId, BackgroundWriter.ClipWorker, CancellationToken.None).ConfigureAwait(false);
+            _logger.LogInformation("The previous clip file of bookmark {BookmarkId} after its remake: {Outcome}{Queued}", bookmarkId, previous.Outcome, previous.Queued ? ", waiting to be deleted" : string.Empty);
         }
 
         _logger.LogInformation("Clip for bookmark {BookmarkId} written ({Size} bytes)", bookmarkId, size);
         _logger.LogDebug("Clip for bookmark {BookmarkId} written to {Path}", bookmarkId, outputPath);
 
-        // Since 1.3.0: the video's artwork beside the clip, once it is in place and recorded (never failing the clip), and
+        // The video's artwork beside the clip, once it is in place and recorded (never failing the clip), and
         // the artwork of a remake's previous file once that file is gone.
         await _files.ArtworkForClipAsync(bookmarkId).ConfigureAwait(false);
         if (replaced is not null && !ClipPlanner.PathsEqual(replaced, outputPath))

@@ -9,8 +9,8 @@ namespace Jellyfin.Plugin.Kit.Users;
 /// <summary>
 /// Applies the plugin's <c>DeletedUserPolicy</c> when Jellyfin deletes a user. Registered scoped by
 /// <c>AddKitUsers</c>; Jellyfin's <c>EventManager</c> resolves every <see cref="IEventConsumer{T}"/> from a new scope and
-/// awaits it after the user is gone (<c>v10.11.5:Jellyfin.Server.Implementations/Users/UserManager.cs:282</c>,
-/// <c>Events/EventManager.cs:43-63</c>), and logs what escapes. The work is <see cref="UserReconciler.HandleUserDeletedAsync"/>.
+/// awaits it after the user is gone (<c>UserManager.DeleteUserAsync</c> and <c>EventManager.PublishAsync</c>, on 10.11 and 12),
+/// and logs what escapes. The work is <see cref="UserReconciler.HandleUserDeletedAsync"/>.
 /// </summary>
 internal sealed class KitUserDeletedConsumer : IEventConsumer<UserDeletedEventArgs>
 {

@@ -41,8 +41,8 @@ public class UserRatingsAdminController : ControllerBase
 
     /// <summary>
     /// The import route's request limit (<c>[RequestSizeLimit]</c>): <see cref="ExportEnvelope.MaxImportBytes"/> and 1 MiB
-    /// more, since Kestrel counts a chunked body's framing toward it (found while verifying 0.3.19: an export of
-    /// exactly 100 MiB sent chunked was a 413). The import counts the body's own bytes against the 100 MiB exactly, so
+    /// more, since Kestrel counts a chunked body's framing toward it (an export of exactly
+    /// 100 MiB sent chunked would otherwise be a 413). The import counts the body's own bytes against the 100 MiB exactly, so
     /// 100 MiB passes however it is sent and one byte more is a 413 <c>TooLarge</c>. A declared <c>Content-Length</c> over
     /// this limit Kestrel refuses before the import sees it, with the connection closed unread (on Windows the client sees
     /// a reset, not the 413).
@@ -105,6 +105,7 @@ public class UserRatingsAdminController : ControllerBase
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <response code="200">What was detached.</response>
     /// <response code="400">No item ids, or more than 1000.</response>
+    /// <response code="403">A signed-in admin without every library (<c>AllLibrariesNeeded</c>).</response>
     /// <response code="413">The body is larger than 64 KiB.</response>
     /// <response code="503">The ratings data is read-only or busy; nothing changed.</response>
     /// <returns>The counts.</returns>
@@ -112,15 +113,14 @@ public class UserRatingsAdminController : ControllerBase
     [RequestSizeLimit(UserRatingsController.MaxBodyBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<UserRatingsHeldDetachDto>> PostUserRatingsHeldDetach(
         [FromBody, Required] UserRatingsHeldDetachRequest request,
         CancellationToken cancellationToken)
     {
-        // An API key has no user: the moderation log's actor is then empty, as for the server's own actions.
-        var caller = User.GetUserId();
-        return await _api.DetachHeldAsync(request.ItemIds, caller == Guid.Empty ? null : caller, cancellationToken).ConfigureAwait(false);
+        return await _api.DetachHeldAsync(request.ItemIds, Caller(), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -318,7 +318,7 @@ public class UserRatingsAdminController : ControllerBase
         [FromQuery] string? version,
         [FromQuery] bool? dryRun,
         CancellationToken cancellationToken)
-        => await _api.ChangeSettingsAsync(request, version, dryRun, cancellationToken).ConfigureAwait(false);
+        => await _api.ChangeSettingsAsync(Caller(), request, version, dryRun, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// The export, at once: every rating with its identity, the former members, the moderation log, the import
@@ -422,14 +422,17 @@ public class UserRatingsAdminController : ControllerBase
     /// <response code="403">A signed-in admin without every library.</response>
     /// <response code="404">Jellyfin Enhanced has no reviews here (<c>JeDataNotFound</c>).</response>
     /// <response code="409">Another data job is running.</response>
+    /// <response code="413">The body is larger than 64 KiB.</response>
     /// <returns>The job as it starts.</returns>
     [HttpPost("Import/JellyfinEnhanced")]
     [NoStore]
+    [RequestSizeLimit(UserRatingsController.MaxBodyBytes)]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     public ActionResult<UserRatingsJobDto> PostUserRatingsJellyfinEnhancedImport(
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] UserRatingsJeImportRequest? request,
         [FromQuery] bool? dryRun,
@@ -480,7 +483,7 @@ public class UserRatingsAdminController : ControllerBase
     {
         var (path, name) = _api.GetExportFile(Caller(), jobId);
 
-        // Opened with delete sharing (found while verifying 0.3.19): DELETE Jobs/{id} and the hour's expiry delete the file
+        // Opened with delete sharing: DELETE Jobs/{id} and the hour's expiry delete the file
         // while a download reads it, the download finishing from its open handle. PhysicalFile opens it without.
         FileStream stream;
         try
@@ -520,7 +523,7 @@ public class UserRatingsAdminController : ControllerBase
             return NoContent();
         }
 
-        // The delete didn't happen yet: never a 204 for it (found while verifying 0.3.19).
+        // The delete didn't happen yet: never a 204 for it.
         return Accepted(new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["Deleted"] = false,
@@ -619,12 +622,15 @@ public class UserRatingsAdminController : ControllerBase
     /// <response code="400">No item, one that can't be rated, or one the member can't open.</response>
     /// <response code="404">No detached rating the caller can change has that id.</response>
     /// <response code="409">The member already rates that item (<c>AlreadyRated</c>), or the data is read-only.</response>
+    /// <response code="413">The body is larger than 64 KiB.</response>
     /// <returns>Nothing.</returns>
     [HttpPost("Detached/{ratingId:guid}/Relink")]
+    [RequestSizeLimit(UserRatingsController.MaxBodyBytes)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     public async Task<ActionResult> PostUserRatingsDetachedRelink([FromRoute, Required] Guid ratingId, [FromBody] UserRatingsRelinkRequest? request, CancellationToken cancellationToken)
     {
         await _api.RelinkDetachedAsync(Caller(), ratingId, request?.ItemId, cancellationToken).ConfigureAwait(false);

@@ -19,10 +19,17 @@ public sealed class SmartSearchAutoCollectionPendingGuardDto
     public int HiddenCount { get; set; }
 
     /// <summary>
+    /// Gets or sets how many of <see cref="WouldRemoveCount"/> are dead links (links to items no longer in the library).
+    /// <c>Guard/Keep</c> can't keep them: it lets them go with the next run.
+    /// </summary>
+    public int DeadLinks { get; set; }
+
+    /// <summary>
     /// Gets or sets why they are held: <c>Empty</c> (the collection would be emptied), <c>ScanRunning</c> (the run started
     /// during a library scan), <c>LocationUnreachable</c> (a library folder can't be reached), <c>CandidateDrop</c> (the
-    /// query found less than half as many candidates as last time) or <c>StartupPass</c> (the pass after the server
-    /// started).
+    /// query found less than half as many candidates as last time), <c>StartupPass</c> (the pass after the server
+    /// started) or <c>NoBaseline</c> (no earlier run to compare with: the run state was lost, or the collection was
+    /// bound by its mark).
     /// </summary>
     public IReadOnlyList<string> Reasons { get; set; } = [];
 

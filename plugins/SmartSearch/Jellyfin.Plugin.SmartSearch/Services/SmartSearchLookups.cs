@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using Jellyfin.Plugin.Kit.Library;
 using Jellyfin.Plugin.SmartSearch.Api.Models;
 using Jellyfin.Plugin.SmartSearch.Query.Evaluation;
 using Jellyfin.Plugin.SmartSearch.Query.Fields;
+using Jellyfin.Plugin.SmartSearch.Query.Validation;
 using Jellyfin.Plugin.SmartSearch.Search;
 
 namespace Jellyfin.Plugin.SmartSearch.Services;
@@ -80,7 +82,7 @@ internal sealed class SmartSearchLookups : ISmartSearchLookups
         if (field?.ValueSource is not { } source || !source.StartsWith(ValuesSource, StringComparison.Ordinal)
             || !ValueIndexService.Fields.Contains(field.Id, StringComparer.Ordinal))
         {
-            throw PluginException.Invalid("This field has no values to suggest.");
+            throw SavedQueryErrors.Invalid("fieldId", QueryErrorCodes.InvalidValue, "This field has no values to suggest.");
         }
 
         CheckLimit(limit);
@@ -131,7 +133,7 @@ internal sealed class SmartSearchLookups : ISmartSearchLookups
     {
         if (limit < 1 || limit > SmartSearchRequestLimits.MaxLookupLimit)
         {
-            throw PluginException.Invalid("Limit must be from 1 to 100.");
+            throw SavedQueryErrors.Invalid("limit", QueryErrorCodes.OutOfRange, "Limit must be from 1 to " + SmartSearchRequestLimits.MaxLookupLimit.ToString(CultureInfo.InvariantCulture) + ".");
         }
     }
 
@@ -140,12 +142,12 @@ internal sealed class SmartSearchLookups : ISmartSearchLookups
         var text = (prefix ?? string.Empty).Trim();
         if (text.Length > SmartSearchRequestLimits.MaxPrefix)
         {
-            throw PluginException.Invalid("The text is longer than 200 characters.");
+            throw SavedQueryErrors.Invalid("prefix", QueryErrorCodes.OutOfRange, "The text is longer than " + SmartSearchRequestLimits.MaxPrefix.ToString(CultureInfo.InvariantCulture) + " characters.");
         }
 
         if (text.Length < minLength)
         {
-            throw PluginException.Invalid("Type at least 2 characters.");
+            throw SavedQueryErrors.Invalid("prefix", QueryErrorCodes.OutOfRange, "Type at least " + minLength.ToString(CultureInfo.InvariantCulture) + " characters.");
         }
 
         return text;

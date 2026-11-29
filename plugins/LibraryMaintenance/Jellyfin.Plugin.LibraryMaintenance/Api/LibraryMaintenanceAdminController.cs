@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Net.Mime;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +16,7 @@ using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.LibraryMaintenance.Api;
 
@@ -32,7 +34,7 @@ public class LibraryMaintenanceAdminController : ControllerBase
     /// <summary>The largest settings body: 64 KB.</summary>
     internal const long MaxSettingsBytes = 64 * 1024;
 
-    /// <summary>The largest import file: 1 MB (the third review; the kit's default is 100 MB, and 1.0's settings are a few KB).</summary>
+    /// <summary>The largest import file: 1 MB (the kit's default is 100 MB, and the settings are a few KB).</summary>
     internal const long MaxImportBytes = 1024 * 1024;
 
     /// <summary>The Diagnostics entries whose numbers cover every library the movie index read.</summary>
@@ -42,6 +44,7 @@ public class LibraryMaintenanceAdminController : ControllerBase
     private readonly IDuplicatesIndex _index;
     private readonly IUserManager _users;
     private readonly ILibraryMaintenanceSettings _settings;
+    private readonly ILogger<LibraryMaintenanceAdminController> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LibraryMaintenanceAdminController"/> class.
@@ -50,8 +53,10 @@ public class LibraryMaintenanceAdminController : ControllerBase
     /// <param name="index">The movie index, for whether the caller can see every library it read.</param>
     /// <param name="users">The user manager, for the caller's library access.</param>
     /// <param name="settings">The settings, their export and import.</param>
-    public LibraryMaintenanceAdminController(IKitDiagnostics diagnostics, IDuplicatesIndex index, IUserManager users, ILibraryMaintenanceSettings settings)
+    /// <param name="logger">The logger (this class's own).</param>
+    public LibraryMaintenanceAdminController(IKitDiagnostics diagnostics, IDuplicatesIndex index, IUserManager users, ILibraryMaintenanceSettings settings, ILogger<LibraryMaintenanceAdminController> logger)
     {
+        _logger = logger;
         _diagnostics = diagnostics;
         _index = index;
         _users = users;
@@ -89,7 +94,7 @@ public class LibraryMaintenanceAdminController : ControllerBase
     }
 
     /// <summary>
-    /// Gets the settings: the 1.0 fields, their version (a save sends it back), the server's movie and
+    /// Gets the settings: the Settings tab's fields, their version (a save sends it back), the server's movie and
     /// mixed libraries, the article languages this version knows and the default edition phrases.
     /// </summary>
     /// <response code="200">The settings.</response>
@@ -131,7 +136,7 @@ public class LibraryMaintenanceAdminController : ControllerBase
 
     /// <summary>
     /// Exports the settings: the kit's envelope, as an attachment
-    /// <c>librarymaintenance-export-&lt;time&gt;.json</c>, with the settings in <c>Settings</c> and no data (1.0 keeps none).
+    /// <c>librarymaintenance-export-&lt;time&gt;.json</c>, with the settings in <c>Settings</c> and no data (the plugin keeps none).
     /// It holds the excluded folders' paths: admin-only and <c>no-store</c>.
     /// </summary>
     /// <response code="200">The file.</response>
@@ -141,15 +146,16 @@ public class LibraryMaintenanceAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     public IActionResult ExportLibraryMaintenance()
     {
-        _ = Caller();
+        // The file holds the excluded folders' paths, so the export leaves a line.
+        _logger.LogInformation("Library Maintenance's settings were exported by {UserId}", Caller()?.Id.ToString("N", CultureInfo.InvariantCulture) ?? "an API key");
         return _settings.Export(HttpContext);
     }
 
     /// <summary>
     /// Imports the settings of an export: the body is the file, <c>application/json</c>. A dry run (the
     /// default) reports what would change, with the preview of a change to the index's scope and what the file holds that
-    /// this server can't use (libraries not on it, folders that aren't full paths here, values this version doesn't know),
-    /// which is left out. With <c>dryRun=false</c> the 1.0 settings are saved.
+    /// this server can't use (libraries not on it, folders that aren't full paths here, values this build doesn't know),
+    /// which is left out. With <c>dryRun=false</c> the settings are saved.
     /// </summary>
     /// <param name="version">The version of the settings the dry run was checked against; a save needs it, and is refused
     /// when they were saved since.</param>
@@ -162,6 +168,7 @@ public class LibraryMaintenanceAdminController : ControllerBase
     /// <response code="413">Over 1 MB.</response>
     /// <returns>What changes, and whether it was saved.</returns>
     [HttpPost("Import")]
+    [RawBody]
     [RequestSizeLimit(MaxImportBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

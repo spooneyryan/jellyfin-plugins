@@ -13,6 +13,7 @@ using Jellyfin.Plugin.AccessRoles.Policy;
 using Jellyfin.Plugin.AccessRoles.Storage;
 using Jellyfin.Plugin.AccessRoles.Sync;
 using Jellyfin.Plugin.Kit.TestSupport;
+using Jellyfin.Plugin.Kit.TestSupport.Logging;
 using Jellyfin.Plugin.Kit.TestSupport.Time;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -37,7 +38,7 @@ internal sealed class SyncHarness : IDisposable
         Writer = new PolicyWriter(Server.Manager.Object, Locks, NullLogger.Instance, Clock, TimeSpan.FromMilliseconds(50), TimeSpan.Zero, Server.Committed, TimeSpan.Zero);
         var configuration = new FakeConfigurationProvider(() => Configuration);
         Mirror = new PreferenceMirrorSync(Store, Catalog, new JellyfinServerUsers(Server.Manager.Object), Writer, Audit, configuration, Paths, NullLogger.Instance, Clock);
-        Sync = new LibrarySync(Store, Catalog, new JellyfinServerUsers(Server.Manager.Object), Writer, Audit, configuration, Paths, Status, NullLogger.Instance, Clock, Mirror);
+        Sync = new LibrarySync(Store, Catalog, new JellyfinServerUsers(Server.Manager.Object), Writer, Audit, configuration, Paths, Status, Log, Clock, Mirror);
     }
 
     public ManualTimerProvider Clock { get; } = new(new DateTimeOffset(2026, 10, 19, 12, 0, 0, TimeSpan.Zero));
@@ -51,6 +52,9 @@ internal sealed class SyncHarness : IDisposable
     public PluginConfiguration Configuration { get; } = new();
 
     public LibrarySyncStatus Status { get; } = new();
+
+    /// <summary>Gets what the library sync logged.</summary>
+    public ListLogger Log { get; } = new();
 
     public AccessRolesStore Store { get; }
 

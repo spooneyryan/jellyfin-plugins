@@ -218,8 +218,9 @@ function panel(page, title) {
 test('the page is registered as the server declares it and linked first in "Library tools"; the demo pages, off, have no link', { skip }, async () => {
     const page = await start();
     const kit = page.context.__jfkit.jfbm.instance;
-    // The demo registers at load (60-pagedemo.js), the page from 90-main.js; the nav goes by order, not by this.
-    assert.deepEqual(plain(kit.pages.state().keys), ['demo-a', 'demo-b', 'bookmarks']);
+    // The page registers from 90-main.js; a build with the developer demos also registers the demo's pages at load
+    // (60-pagedemo.js), which are left out here. The nav goes by order, not by this.
+    assert.deepEqual(plain(kit.pages.state().keys).filter((key) => !key.startsWith('demo-')), ['bookmarks']);
     assert.equal(kit.pages.href('bookmarks', { item: HEAT }), '#/jfbm-bookmarks?item=' + HEAT);
     const container = drawer(page);
     await page.advance(400);
@@ -622,6 +623,34 @@ test('a clip\'s progress tick redraws its row in place (no reload of the pages s
     assert.ok(page.document.body.textContent.includes('Clip ready: Heat - Bank job.mp4'));
     assert.equal(renders(page), 1);
     assert.equal(page.errors.length, 0, page.errors.join('\n'));
+});
+
+test('a clip\'s poll that fails is tried again, so the clip-ready toast still comes; a bookmark that is gone ends it', { skip }, async () => {
+    const running = () => ({ Status: 'Running', Progress: 10, FileName: null, FileSize: null, Error: null });
+    const data = fixtures();
+    data.groups[0].Bookmarks[0].Clip = running();
+    const page = await opened({ data });
+
+    page.respond('GET', '/Bookmarks/b1', { title: 'Unavailable', status: 503, detail: 'The server is starting.' }, 503, { contentType: 'application/problem+json' });
+    await page.advance(2100);
+    assert.equal(requests(page, '/Bookmarks/b1').length, 1);
+    await page.advance(2100);
+    assert.equal(requests(page, '/Bookmarks/b1').length, 2, 'tried again at the same interval');
+
+    const done = Object.assign({}, data.flat[0], { Clip: { Status: 'Completed', Progress: 100, FileName: 'Heat - Bank job.mp4', FileSize: 2048, Error: null } });
+    data.groups[0].Bookmarks[0] = done;
+    data.flat[0] = done;
+    page.respond('GET', '/Bookmarks/b1', done);
+    await page.advance(2400);
+    assert.ok(page.document.body.textContent.includes('Clip ready: Heat - Bank job.mp4'), 'the toast comes after the failures');
+
+    const goneData = fixtures();
+    goneData.groups[0].Bookmarks[0].Clip = running();
+    const gone = await opened({ data: goneData });
+    gone.respond('GET', '/Bookmarks/b1', { title: 'Not found', status: 404, detail: 'No such bookmark.' }, 404, { contentType: 'application/problem+json' });
+    await gone.advance(2100);
+    await gone.advance(10000);
+    assert.equal(requests(gone, '/Bookmarks/b1').length, 1, 'a 404 ends the watch');
 });
 
 test('paging: 50 rows (25 groups) a page, Load more appends the next and counts it in the hash in place; Back renders the shorter list again', { skip }, async () => {
@@ -2049,7 +2078,7 @@ test('a read-only store is said above the toolbar, each reason in a plain senten
     const others = [];
     for (const [reason, sentence] of Object.entries(sentences)) {
         const admin = await opened({ capabilities: { StoreReadOnly: true, StoreReadOnlyReason: reason, IsAdmin: true } });
-        assert.equal(root(admin).querySelector('.jfbm-page-readonly .jfbm-notice-text').textContent, sentence + ' The plugin\'s settings page (Dashboard, Plugins, Bookmarks) says what to do.');
+        assert.equal(root(admin).querySelector('.jfbm-page-readonly .jfbm-notice-text').textContent, sentence + ' The plugin\'s settings page (Dashboard, Plugins, Bookmarks And Clips) says what to do.');
         const user = await opened({ capabilities: { StoreReadOnly: true, StoreReadOnlyReason: reason } });
         assert.equal(root(user).querySelector('.jfbm-page-readonly .jfbm-notice-text').textContent, sentence + ' Ask your server\'s administrator.');
         assert.ok(!root(user).textContent.includes(reason), 'the reason\'s name isn\'t shown: ' + reason);

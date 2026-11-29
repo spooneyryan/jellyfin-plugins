@@ -115,7 +115,7 @@ $previous = $sandbox.State
 
 # --- Settings: explicit parameters, else the standard sandbox table, else (a sandbox of another name) what its last run
 # recorded in sandbox.json, so a probe's restart (-Name x -Port n -Background -NoBuild) keeps its port, its community plugins
-# and its BaseUrl (the JSON store hardening's review, finding 8).
+# and its BaseUrl.
 if (-not $PSBoundParameters.ContainsKey('Port')) {
     if ($standard) { $Port = $standard.Port }
     elseif ($previous -and $previous.PSObject.Properties['Port']) { $Port = [int]$previous.Port }
@@ -365,6 +365,11 @@ foreach ($key in $communityTable.Keys) {
 
         Write-JsonFile -Path $metaPath -Value $meta
     }
+}
+
+# --- The plugins' own log lines at Debug (config\logging.json), before every start: a logging.json there keeps what it has.
+foreach ($category in @(Set-SandboxPluginLogLevel -ConfigDir $configDir)) {
+    Write-Host "$category logs at Debug here: config\logging.json"
 }
 
 # --- Scheduled tasks that would download from the internet: no triggers in the sandbox, before every start

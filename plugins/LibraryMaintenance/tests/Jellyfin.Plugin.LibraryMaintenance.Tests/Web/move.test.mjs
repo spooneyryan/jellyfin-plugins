@@ -322,7 +322,7 @@ test('the rule: a movie, episode or music video that isn\'t a folder; never a se
 
     assert.deepEqual(seen, { episode: true, video: true, series: false, boxset: false, season: false, folderMovie: false });
 
-    // The selection bar's bulk menu: never (one item at a time in this version).
+    // The selection bar's bulk menu: never (Move takes one item at a time).
     const panel = page.element('div', { class: 'selectionCommandsPanel' }, [page.element('button', { class: 'btnSelectionPanelOptions' })]);
     page.document.body.append(panel);
     page.dispatch(panel.firstChild, 'click');
@@ -513,7 +513,7 @@ test('choosing the entry opens the dialog after the sheet closed: its Source and
     assert.equal(fetches(page, '/Move/Destinations')[0].query.itemId, MOVIE);
     assert.ok(text(dialog.querySelector('.jflm-move-preview-only')).includes('only previews'));
     assert.equal(dialog.querySelector('.jflm-move-preview-only').classList.contains('hide'), false);
-    assert.equal(dialog.querySelector('.jflm-move-run').classList.contains('hide'), true, 'no Move button while CanMove is false');
+    assert.equal(dialog.querySelector('.jflm-move-run'), null, 'no Move button');
     // Preview only: the intro says it first, and the footer with the note is the dialog's last row, outside
     // the scrolling content, so it never scrolls away.
     assert.equal(text(dialog.querySelector('.jflm-move-intro')), 'Preview only: nothing is moved.Choose where it goes; the preview below shows what the move would do.');
@@ -652,7 +652,7 @@ test('the picker: its own library first; another drive\'s folder can\'t be chose
     assert.equal(fetches(page, '/Move/Folders').length, 1);
     select(page, library, '2');
     await page.advance(500);
-    assert.match(text(dialog.querySelector('.jflm-move-location-note')), /Movies 2 \(C:\\media\\Movies 2\) can't be chosen\. It is on another drive\. Moving between drives comes with series and season moves/);
+    assert.match(text(dialog.querySelector('.jflm-move-location-note')), /Movies 2 \(C:\\media\\Movies 2\) can't be chosen\. It is on another drive\. Move doesn't move between drives\.$/);
     assert.equal(dialog.querySelector('.jflm-move-folders').classList.contains('hide'), true);
     assert.equal(fetches(page, '/Move/Folders').length, 1, 'not browsed');
     assert.equal(fetches(page, '/Move/Plan').length, 0, 'not planned');
@@ -766,7 +766,8 @@ test('blockers and warnings: each with its title, the server\'s sentence and its
         ],
         Warnings: [
             { Code: 'move.episode-other-season', Message: 'Season 1 to Season 2.', Paths: null },
-            { Code: 'move.sidecar-left-behind', Message: 'One file stays.', Paths: Array.from({ length: 25 }, (_, i) => 'C:\\f' + i) }
+            { Code: 'move.sidecar-left-behind', Message: 'One file stays.', Paths: Array.from({ length: 25 }, (_, i) => 'C:\\f' + i) },
+            { Code: 'move.episode-season-from-name', Message: 'The file name says season 1, and the season comes from the file name.', Paths: null }
         ]
     };
     const { page, dialog } = await openDialog({ plan: () => plan(issues) });
@@ -776,13 +777,13 @@ test('blockers and warnings: each with its title, the server\'s sentence and its
     assert.deepEqual(blockers.map((b) => text(b.querySelector('.jflm-move-issue-title'))), [
         'Someone is playing it', 'A file is in use', 'A junction or symbolic link is in the way', 'Something of that name is there already',
         'That is another movie\'s own folder', 'An episode needs a series folder', 'The folder holds other videos',
-        'Jellyfin would read that folder as extras', 'This destination can\'t be used', 'Moving to another drive comes later', 'Move can\'t do this'
+        'Jellyfin would read that folder as extras', 'This destination can\'t be used', 'That is on another drive', 'Move can\'t do this'
     ]);
     assert.equal(text(blockers[2].querySelector('.jflm-move-issue-message')), '<i>Linked</i> is a link.');
     assert.equal(blockers[2].querySelector('i'), null);
     assert.deepEqual(blockers[1].querySelectorAll('.jflm-move-names li').map(text), ['C:\\media\\Movies\\Plain Loose (2005).mkv']);
     const warnings = dialog.querySelectorAll('li.jflm-move-warning');
-    assert.deepEqual(warnings.map((w) => text(w.querySelector('.jflm-move-issue-title'))), ['The episode moves to another season', 'A file that looks related stays behind']);
+    assert.deepEqual(warnings.map((w) => text(w.querySelector('.jflm-move-issue-title'))), ['The episode moves to another season', 'A file that looks related stays behind', 'The season comes from the file name']);
     assert.equal(warnings[1].querySelectorAll('.jflm-move-names li').length, 21, '20 paths and "and 5 more"');
     assert.equal(text(dialog.querySelector('.jflm-move-preview-status')), '11 blockers: it can\'t move there now.');
     const again = dialog.querySelector('.jflm-move-preview-again');
@@ -1038,20 +1039,13 @@ test('keys: Escape empties Filter folders or New folder first, the next closes; 
     assert.equal(page.errors.length, 0, page.errors.join('\n'));
 });
 
-test('with CanMove the Move button shows, disabled while planning or blocked, and the preview-only note goes', { skip }, async () => {
-    const { page, dialog } = await openDialog({ caps: { CanMove: true }, plan: () => plan({ Blockers: [{ Code: 'move.playing', Message: 'Playing.' }] }) });
-    const button = dialog.querySelector('.jflm-move-run');
-    assert.equal(button.classList.contains('hide'), false);
+test('with CanMove the preview-only notes go and the preview says it can, still with no Move button', { skip }, async () => {
+    const { page, dialog } = await openDialog({ caps: { CanMove: true } });
+    assert.equal(dialog.querySelector('.jflm-move-run'), null);
     assert.equal(dialog.querySelector('.jflm-move-preview-only').classList.contains('hide'), true);
     assert.equal(dialog.querySelector('.jflm-move-preview-only-lead').classList.contains('hide'), true, 'no "Preview only" in the intro');
-    assert.equal(button.disabled, true);
-    page.dispatch(dialog.querySelector('.jflm-move-preview-again'), 'click');
-    await page.advance(50);
-    assert.equal(button.disabled, true, 'blocked');
-    assert.equal(text(button), 'Move 3 files');
     page.respond('POST', '/LibraryMaintenance/Move/Plan', () => plan());
     page.dispatch(dialog.querySelector('.jflm-move-preview-again'), 'click');
     await page.advance(50);
-    assert.equal(button.disabled, false);
-    assert.equal(text(dialog.querySelector('.jflm-move-preview-status')), 'It can move there: nothing stands in the way.', 'can: a build that moves');
+    assert.equal(text(dialog.querySelector('.jflm-move-preview-status')), 'It can move there: nothing stands in the way.', 'can: a server that moves');
 });

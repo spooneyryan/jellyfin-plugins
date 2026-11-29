@@ -22,7 +22,7 @@ using Xunit;
 namespace Jellyfin.Plugin.SmartSearch.Tests.AutoCollections;
 
 /// <summary>
-/// Edits made to an auto-collection outside the plugin (the server's collection editor, the server's own adds, other
+/// Edits made to a dynamic collection outside the plugin (the server's collection editor, the server's own adds, other
 /// plugins): pins and excludes in Respect mode, reverts in Overwrite mode, edits during a scan, the limit, the plugin's
 /// own writes ignored; pins and excludes on removed items detached, and on moved items followed through the journal.
 /// </summary>

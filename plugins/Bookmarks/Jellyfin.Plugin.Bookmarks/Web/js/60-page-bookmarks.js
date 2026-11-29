@@ -110,15 +110,10 @@ function pageType(value) {
     })[0] || PAGE_TYPES[0];
 }
 
-// A video id as the page keys it (the N format, as the kit's data-id).
-function pageItemKey(id) {
-    return String(id || '').replace(/-/g, '').toLowerCase();
-}
-
 // A video id as a hash parameter (item, group): its key when it is a GUID in any form, else '' (a malformed deep link
 // asks the server for nothing and looks nothing up in the DOM).
 function pageIdParam(value) {
-    const key = pageItemKey(String(value || '').trim());
+    const key = kit.id(String(value || '').trim());
     return /^[0-9a-f]{32}$/.test(key) ? key : '';
 }
 
@@ -216,10 +211,6 @@ function pageHasFilters(s) {
     }));
 }
 
-function plural(count, noun) {
-    return count + ' ' + noun + (count === 1 ? '' : 's');
-}
-
 // The page shown now, for the change listener below; a render makes a new one.
 let currentBookmarksPage = null;
 
@@ -240,7 +231,7 @@ state.changeListeners.add(function (itemId, detail) {
         return;
     }
 
-    page.pending.add(pageItemKey(itemId));
+    page.pending.add(kit.id(itemId));
     clearTimeout(page.reloadTimer);
     page.reloadTimer = setTimeout(function () {
         applyPendingChanges(page);
@@ -313,10 +304,10 @@ const READ_ONLY_REASONS = {
 function readOnlyNoticeText(capabilities) {
     const reason = Object.prototype.hasOwnProperty.call(READ_ONLY_REASONS, capabilities.StoreReadOnlyReason) ? READ_ONLY_REASONS[capabilities.StoreReadOnlyReason] : null;
     return 'Bookmarks are read-only right now' + (reason ? ': ' + reason + '.' : '.')
-        + (capabilities.IsAdmin === true ? ' The plugin\'s settings page (Dashboard, Plugins, Bookmarks) says what to do.' : ' Ask your server\'s administrator.');
+        + (capabilities.IsAdmin === true ? ' The plugin\'s settings page (Dashboard, Plugins, Bookmarks And Clips) says what to do.' : ' Ask your server\'s administrator.');
 }
 
-// The header's right side (its links): My Clips only once the server offers that page (1.2.0), and the
+// The header's right side (its links): My Clips only once the server offers that page, and the
 // Player options dialog (below). A read-only store (a newer plugin version wrote it, its upgrade failed, it is missing or
 // can't be read) is said above the toolbar (readOnlyNoticeText); the rows' writes then show the server's sentence.
 function buildPageHeader(page) {
@@ -417,7 +408,7 @@ function buildPageToolbar(page) {
     }) : null;
     page.filtersRow = h('div', { class: 'jfbm-page-filters', role: 'group', 'aria-label': 'Filters' },
         PAGE_FILTERS.map(function (filter, index) {
-            return h('label', { class: kit.cls('checkbox') + ' jfbm-page-filter' }, [page.filterBoxes[index], h('span', { text: filter.label })]);
+            return kit.checkLabel(page.filterBoxes[index], filter.label, 'jfbm-page-filter');
         }));
     page.toolbar = h('div', { class: 'jfbm-page-toolbar' }, [
         page.search,
@@ -441,7 +432,7 @@ function syncPageToolbar(page) {
     page.viewButtons.forEach(function (button) {
         button.setAttribute('aria-pressed', button.getAttribute('data-jfbm-view') === s.view ? 'true' : 'false');
     });
-    page.sortSelect.replaceChildren.apply(page.sortSelect, pageSorts(s.view).map(function (sort) {
+    kit.clear(page.sortSelect).append(...pageSorts(s.view).map(function (sort) {
         return h('option', { value: sort[s.view], text: sort.label });
     }));
     page.sortSelect.value = s.sort;
@@ -504,7 +495,7 @@ async function loadPageContent(page) {
     clearTimeout(page.reloadTimer);
     // The focus in the list it replaces (a row's button): back on a row once it is read (restoreListFocus).
     page.listFocus = page.listFocus || page.content.contains(document.activeElement);
-    page.content.replaceChildren();
+    kit.clear(page.content);
     page.content.removeAttribute('role');
     page.content.setAttribute('aria-busy', 'true');
     page.count.textContent = '';
@@ -673,7 +664,7 @@ function finishPageLoad(page) {
 // first sentence with the shortcut in effect on this device.
 function showPageEmpty(page) {
     page.content.removeAttribute('role');
-    page.content.replaceChildren(pageHasFilters(page.state)
+    kit.clear(page.content).append(pageHasFilters(page.state)
         ? kit.notice({
             text: 'No bookmarks match these filters.',
             action: {
@@ -707,16 +698,16 @@ function updatePageCount(page) {
     const titles = s.view === 'flat' ? page.otherTotal : page.total;
     const parts = [];
     if (typeof bookmarks === 'number') {
-        parts.push(plural(bookmarks, 'bookmark'));
+        parts.push(kit.format.count(bookmarks, 'bookmark'));
     }
 
     if (typeof titles === 'number') {
-        parts.push((parts.length ? 'on ' : '') + plural(titles, 'title'));
+        parts.push((parts.length ? 'on ' : '') + kit.format.count(titles, 'title'));
     }
 
-    page.count.replaceChildren(h('span', { text: parts.join(' ') }));
+    kit.clear(page.count).append(h('span', { text: parts.join(' ') }));
     if (s.item) {
-        page.count.append(' ', linkButton('Show every video', function () {
+        page.count.append(' ', kit.linkButton('Show every video', function () {
             changePageState(page, { item: '' });
         }, { class: kit.cls('link') + ' jfbm-page-all-videos' }));
     }
@@ -724,7 +715,7 @@ function updatePageCount(page) {
 
 function showPageError(page, error) {
     page.content.removeAttribute('aria-busy');
-    page.content.replaceChildren(kit.notice({
+    kit.clear(page.content).append(kit.notice({
         kind: 'error',
         text: error && error.message ? error.message : 'The bookmarks could not be loaded.',
         action: {
@@ -772,7 +763,7 @@ function pageRowList(page) {
 
 // The group opened from the page (Open title, or a row's video): kept in the hash in place, so Back finds it again.
 function rememberPageGroup(page, itemId) {
-    page.state.group = pageItemKey(itemId);
+    page.state.group = kit.id(itemId);
     kit.pages.setParams(BOOKMARKS_PAGE.key, writePageState(page.state), { replace: true });
 }
 
@@ -780,7 +771,7 @@ function rememberPageGroup(page, itemId) {
 // a video the viewer can open (ItemAvailable): core serves images unchecked.
 function posterUrl(itemId, fillHeight) {
     const client = kit.client();
-    return client ? client.getUrl('Items/' + pageItemKey(itemId) + '/Images/Primary', { fillHeight: fillHeight || 120, quality: 90 }) : null;
+    return client ? client.getUrl('Items/' + kit.id(itemId) + '/Images/Primary', { fillHeight: fillHeight || 120, quality: 90 }) : null;
 }
 
 // A group's own badge when the viewer can't open its video: Not in library when every bookmark is detached, else
@@ -807,7 +798,7 @@ function renderPageGroup(page, group, list) {
         id: group.ItemId,
         type: group.ItemType || null,
         title: group.ItemName || '',
-        subtitle: plural(group.Count, 'bookmark') + ' · changed ' + kit.format.ago(group.LatestUpdatedAt),
+        subtitle: kit.format.count(group.Count, 'bookmark') + ' · changed ' + kit.format.ago(group.LatestUpdatedAt),
         imageUrl: available ? posterUrl(group.ItemId) : null,
         icon: group.ItemType === 'Episode' ? 'tv' : 'movie',
         href: available ? kit.itemHref(group.ItemId) : false
@@ -846,13 +837,13 @@ function renderPageGroup(page, group, list) {
         return renderRow(bookmark, list);
     });
     if (group.BookmarksTruncated) {
-        rows.push(h('div', { class: 'jfbm-page-truncated', role: 'listitem' }, linkButton('Show all ' + plural(group.Count, 'bookmark') + ' of this title', function () {
+        rows.push(h('div', { class: 'jfbm-page-truncated', role: 'listitem' }, kit.linkButton('Show all ' + kit.format.count(group.Count, 'bookmark') + ' of this title', function () {
             changePageState(page, { view: 'flat', item: group.ItemId, sort: 'Position' });
         })));
     }
 
     // One item of the page's list, holding the header and its own list of rows.
-    return h('div', { class: 'jfbm-group', 'data-jfbm-group': pageItemKey(group.ItemId), role: 'listitem' }, [header, h('div', { class: 'jfbm-list jfbm-group-rows', role: 'list' }, rows)]);
+    return h('div', { class: 'jfbm-group', 'data-jfbm-group': kit.id(group.ItemId), role: 'listitem' }, [header, h('div', { class: 'jfbm-list jfbm-group-rows', role: 'list' }, rows)]);
 }
 
 // One bookmark in the flat view: the row with its video named under the title (a link while the viewer can open it).
@@ -870,7 +861,7 @@ function renderPageRow(page, bookmark, list) {
             })
             : h('span', { text: bookmark.ItemName || '' }))
     });
-    row.setAttribute('data-jfbm-item', pageItemKey(bookmark.ItemId));
+    row.setAttribute('data-jfbm-item', kit.id(bookmark.ItemId));
     return row;
 }
 
@@ -896,27 +887,14 @@ function highlightPageGroup(page, itemKey) {
     }, PAGE_HIGHLIGHT_MS);
 }
 
-// Whether a control can take the focus now: in the page, not disabled, and shown (the browser gives an element under
-// display:none, such as the row buttons a phone keeps behind More, no box, and won't focus it).
-function pageCanFocus(el) {
-    return !!el && el.isConnected === true && !el.disabled && typeof el.focus === 'function' && el.getClientRects().length > 0;
-}
-
-// The first of some controls that can take the focus, or null.
-function pageFirstFocusable(candidates) {
-    for (let i = 0; i < candidates.length; i++) {
-        if (pageCanFocus(candidates[i])) {
-            return candidates[i];
-        }
-    }
-
-    return null;
-}
+// The focus goes only to a control that can take it now (kit.focus.can, kit.focus.first): in the page, not disabled, and
+// shown. The browser gives an element under display:none, such as the row buttons a phone keeps behind More, no box,
+// and won't focus it.
 
 // A My Bookmarks row's control for the focus, as keepFocus picks it: its Rename button, else its time button, else its
 // first button that can take it.
 function pageRowFocusTarget(row) {
-    return pageFirstFocusable([row.querySelector('button[title="Rename"]'), row.querySelector('.jfbm-time-button')].concat(Array.prototype.slice.call(row.querySelectorAll('button'))));
+    return kit.focus.first([row.querySelector('button[title="Rename"]'), row.querySelector('.jfbm-time-button')].concat(Array.prototype.slice.call(row.querySelectorAll('button'))));
 }
 
 // A group's: its first row's, else its header's first control.
@@ -929,14 +907,14 @@ function pageGroupFocusTarget(group) {
         }
     }
 
-    return pageFirstFocusable(Array.prototype.slice.call(group.querySelectorAll('a[href], button')));
+    return kit.focus.first(Array.prototype.slice.call(group.querySelectorAll('a[href], button')));
 }
 
 // Where the focus goes on a page when what had it is gone and no row can take it (both pages): Load more, else the
 // toolbar's first control that isn't a text field (a TV opens no on-screen keyboard for it), else its search box.
 function pageFallbackFocus(page) {
     const toolbar = page.toolbar ? Array.prototype.slice.call(page.toolbar.querySelectorAll('button, select')) : [];
-    return pageFirstFocusable([page.pager ? page.pager.element.querySelector('button') : null].concat(toolbar, [page.search || null]));
+    return kit.focus.first([page.pager ? page.pager.element.querySelector('button') : null].concat(toolbar, [page.search || null]));
 }
 
 // The focus out of a node about to leave a page's list (a row or a group deleted, or no longer matching the filters),
@@ -1278,7 +1256,7 @@ async function refreshPageCounts(page, generation) {
 
 // ------------------------------------------------------------------------------------------ bulk select and delete
 
-// The bulk bar under a page's list (since 1.2.0 the My Clips page's too): how many are selected, Select all
+// The bulk bar under a page's list (the My Clips page's too): how many are selected, Select all
 // (every item shown that may be selected), Clear and Delete…; hidden while nothing is selected. On a TV it shows only while
 // Select is on. options (My Bookmarks' by default): noun (what the count names), label (the bar's), rowSelector (a row of
 // the page, holding its .jfbm-row-select-box), keyOf(row) (the row's key in page.shown and page.selected), selectable(item)
@@ -1333,7 +1311,7 @@ function buildBulkBar(page, options) {
 
 function updateBulkBar(page) {
     const n = page.selected.size;
-    page.bulkCount.textContent = n > 0 ? plural(n, page.bulkOptions.noun) + ' selected' : '';
+    page.bulkCount.textContent = n > 0 ? kit.format.count(n, page.bulkOptions.noun) + ' selected' : '';
     kit.setHidden(page.bulkBar, n === 0);
 }
 
@@ -1393,12 +1371,12 @@ async function confirmBulkDelete(page) {
     const deleted = new Set();
     const returnTarget = function () {
         const rows = Array.prototype.slice.call(page.content.querySelectorAll('.jfbm-row')).filter(function (row) {
-            return !deleted.has(pageItemKey(row.getAttribute('data-id')));
+            return !deleted.has(kit.id(row.getAttribute('data-id')));
         });
-        return pageFirstFocusable(rows.map(pageRowFocusTarget)) || pageFallbackFocus(page);
+        return kit.focus.first(rows.map(pageRowFocusTarget)) || pageFallbackFocus(page);
     };
     const dialog = kit.dialog({
-        title: 'Delete ' + plural(bookmarks.length, 'bookmark') + '?',
+        title: 'Delete ' + kit.format.count(bookmarks.length, 'bookmark') + '?',
         modal: true,
         scopedKeys: true,
         initialFocus: function () {
@@ -1413,21 +1391,21 @@ async function confirmBulkDelete(page) {
     const withClips = bookmarks.filter(function (bookmark) {
         return !!(bookmark.Clip && bookmark.Clip.FileName);
     });
-    const choice = withClips.length > 0 ? clipDeleteChoice(capabilities, 'Also delete their clips (' + plural(withClips.length, 'clip file') + ')') : null;
+    const choice = withClips.length > 0 ? clipDeleteChoice(capabilities, 'Also delete their clips (' + kit.format.count(withClips.length, 'clip file') + ')') : null;
     const alsoDeleteClips = function () {
         return choice ? choice.checked() : !offeredPages(capabilities).clips;
     };
     const describe = function () {
         const titles = new Set(bookmarks.map(function (bookmark) {
-            return pageItemKey(bookmark.ItemId);
+            return kit.id(bookmark.ItemId);
         })).size;
         return bookmarks.length === 1
             ? '"' + displayTitle(bookmarks[0]) + '" will be deleted.'
-            : plural(bookmarks.length, 'bookmark') + ' on ' + plural(titles, 'title') + ' will be deleted.';
+            : kit.format.count(bookmarks.length, 'bookmark') + ' on ' + kit.format.count(titles, 'title') + ' will be deleted.';
     };
     const description = h('p', { class: 'jfbm-bulk-description', text: describe() });
     const progress = h('p', { class: 'jfbm-bulk-progress ' + kit.cls('hint'), role: 'status' });
-    const error = h('div', { class: kit.cls('error'), role: 'alert' });
+    const error = kit.errorLine();
     const deleteButton = kit.button('Delete', {
         variant: 'primary',
         onClick: async function () {
@@ -1436,22 +1414,22 @@ async function confirmBulkDelete(page) {
             const result = await bulkDeleteInBatches(bookmarks, alsoDeleteClips(), progress, function () {
                 return closed;
             });
-            const gone = new Set([].concat(result.Deleted, result.Tombstoned, result.NotFound).map(pageItemKey));
-            const inUse = new Set(result.InUse.map(pageItemKey));
-            const failed = new Set(result.Failed.map(pageItemKey));
+            const gone = new Set([].concat(result.Deleted, result.Tombstoned, result.NotFound).map(kit.id));
+            const inUse = new Set(result.InUse.map(kit.id));
+            const failed = new Set(result.Failed.map(kit.id));
             const kept = bookmarks.filter(function (bookmark) {
-                return !gone.has(pageItemKey(bookmark.Id));
+                return !gone.has(kit.id(bookmark.Id));
             });
             const removed = bookmarks.filter(function (bookmark) {
-                return gone.has(pageItemKey(bookmark.Id));
+                return gone.has(kit.id(bookmark.Id));
             });
             removed.forEach(function (bookmark) {
-                deleted.add(pageItemKey(bookmark.Id));
+                deleted.add(kit.id(bookmark.Id));
                 page.selected.delete(bookmark.Id);
                 notifyChanged(bookmark.ItemId);
             });
             updateBulkBar(page);
-            if (closed && !pageCanFocus(document.activeElement)) {
+            if (closed && !kit.focus.can(document.activeElement)) {
                 // Closed while the request went: the bar's Delete… it went back to is hidden now.
                 const back = returnTarget();
                 if (back) {
@@ -1461,7 +1439,7 @@ async function confirmBulkDelete(page) {
 
             if (kept.length === 0 && !result.error) {
                 dialog.close();
-                toast(removed.length === 1 ? 'Bookmark deleted.' : plural(removed.length, 'bookmark') + ' deleted.');
+                toast(removed.length === 1 ? 'Bookmark deleted.' : kit.format.count(removed.length, 'bookmark') + ' deleted.');
                 return;
             }
 
@@ -1470,12 +1448,12 @@ async function confirmBulkDelete(page) {
             bookmarks = kept;
             const parts = [];
             if (removed.length > 0) {
-                parts.push(plural(removed.length, 'bookmark') + ' deleted.');
+                parts.push(kit.format.count(removed.length, 'bookmark') + ' deleted.');
             }
 
             const count = function (ids) {
                 return kept.filter(function (bookmark) {
-                    return ids.has(pageItemKey(bookmark.Id));
+                    return ids.has(kit.id(bookmark.Id));
                 }).length;
             };
             const couldNot = function (n, why) {
@@ -1495,7 +1473,7 @@ async function confirmBulkDelete(page) {
             if (result.error) {
                 parts.push((unanswered > 0 ? couldNot(unanswered, '') + ' ' : '') + result.error.message);
             } else if (result.stopped && unanswered > 0) {
-                parts.push('Stopped: ' + plural(unanswered, 'bookmark') + (unanswered === 1 ? ' was' : ' were') + ' not deleted.');
+                parts.push('Stopped: ' + kit.format.count(unanswered, 'bookmark') + (unanswered === 1 ? ' was' : ' were') + ' not deleted.');
             } else if (unanswered > 0) {
                 parts.push(couldNot(unanswered, ''));
             }
@@ -1522,7 +1500,7 @@ async function confirmBulkDelete(page) {
         choice ? choice.node : null,
         progress,
         error,
-        h('div', { class: kit.cls('actions') }, [
+        kit.actions([
             cancel,
             deleteButton
         ]));
@@ -1546,7 +1524,7 @@ function bulkDeleteInBatches(bookmarks, deleteClips, progress, stop) {
     }, ['Deleted', 'Tombstoned', 'NotFound', 'InUse', 'Failed'], progress, stop);
 }
 
-// The batches themselves, for any bulk delete (the bookmarks' above; since 1.2.0 the clips' of My Clips, whose
+// The batches themselves, for any bulk delete (the bookmarks' above; the clips' of My Clips, whose
 // POST /Bookmarks/Clips/BulkDelete takes 200 too): send(batch) answers one batch's result, whose `lists` (each a list of
 // ids) are merged; `error` and `stopped` as above.
 async function deleteInBatches(items, send, lists, progress, stop) {
@@ -1608,7 +1586,7 @@ async function openPlayerOptions(page) {
     preferences = preferences || {};
     const shortcuts = capabilities.Shortcuts || {};
     const serverCombo = kit.shortcuts.normalize(typeof shortcuts.BookmarkNow === 'string' ? shortcuts.BookmarkNow : BOOKMARK_NOW_DEFAULT) || '';
-    // The server's default, named in the third choice whatever the user chose: AskForNameDefault since 1.1.0;
+    // The server's default, named in the third choice whatever the user chose: AskForNameDefault;
     // a server without it (an older build) only tells it while the user has no choice of their own (AskForName is the
     // default then), else the choice is plain.
     const serverDefault = typeof capabilities.AskForNameDefault === 'boolean'
@@ -1630,10 +1608,10 @@ async function openPlayerOptions(page) {
         spellcheck: 'false'
     });
     const offBox = h('input', { type: 'checkbox', class: 'jfbm-options-off', checked: override === '' });
-    const shortcutError = h('div', { class: kit.cls('error') + ' jfbm-options-shortcut-error', role: 'alert' });
-    const error = h('div', { class: kit.cls('error'), role: 'alert' });
+    const shortcutError = kit.errorLine('jfbm-options-shortcut-error');
+    const error = kit.errorLine();
     const saveButton = kit.button('Save', { variant: 'primary', type: 'submit' });
-    const resetLink = linkButton('Reset to default', function () {
+    const resetLink = kit.linkButton('Reset to default', function () {
         shortcutInput.value = '';
         offBox.checked = false;
         validate();
@@ -1720,13 +1698,13 @@ async function openPlayerOptions(page) {
         }
     }, [
         kit.field('Ask for a name when bookmarking', askSelect),
-        h('label', { class: kit.cls('checkbox') + ' jfbm-options-pause-label' }, [pauseBox, h('span', { text: 'Pause while naming' })]),
+        kit.checkLabel(pauseBox, 'Pause while naming', 'jfbm-options-pause-label'),
         kit.field('Bookmark shortcut on this device', shortcutInput, resetLink),
-        h('div', { class: kit.cls('hint') + ' jfbm-options-shortcut-hint', text: 'A key with optional modifiers, such as Shift+B. Empty uses the server\'s key' + (serverCombo ? ' (' + serverCombo + ')' : '') + '.' }),
+        kit.hint('A key with optional modifiers, such as Shift+B. Empty uses the server\'s key' + (serverCombo ? ' (' + serverCombo + ')' : '') + '.', 'jfbm-options-shortcut-hint'),
         shortcutError,
-        h('label', { class: kit.cls('checkbox') + ' jfbm-options-off-label' }, [offBox, h('span', { text: 'Turn the shortcut off on this device' })]),
+        kit.checkLabel(offBox, 'Turn the shortcut off on this device', 'jfbm-options-off-label'),
         error,
-        h('div', { class: kit.cls('actions') }, [
+        kit.actions([
             kit.button('Cancel', { onClick: dialog.close }),
             saveButton
         ])

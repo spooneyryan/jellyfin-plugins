@@ -7,6 +7,7 @@ using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Kit.Api;
 using Jellyfin.Plugin.Kit.Library;
+using Jellyfin.Plugin.Kit.Storage;
 using Jellyfin.Plugin.Kit.Users;
 using Jellyfin.Plugin.UserRatings.Configuration;
 using Jellyfin.Plugin.UserRatings.Domain;
@@ -260,7 +261,7 @@ internal sealed class RatingsService
 
         // The time is read inside the unit of work, under the writer lock, so UpdatedUtc follows the commits' order: of two
         // clicks, the one that commits last has the later time as well as the last word, also within one millisecond.
-        return await _store.WriteAsync(
+        var write = await _store.WriteAsync(
             w =>
             {
                 // The member's last seen name, for Remap by name after a restore onto a rebuilt server.
@@ -268,6 +269,8 @@ internal sealed class RatingsService
                 return new RatingWrite(w.SaveStars(user.Id, identity, value.Stars2, WriteTime(w.GetAttached(user.Id, item.Id))), w.Generation);
             },
             cancellationToken).ConfigureAwait(false);
+        LogWrite("SetStars", user.Id, item.Id, write.Mine?.Id);
+        return write;
     }
 
     /// <summary>
@@ -352,6 +355,7 @@ internal sealed class RatingsService
                 return new RatingWrite(w.SaveReview(user.Id, identity, normalized, spoiler, WriteTime(existing)), w.Generation);
             },
             cancellationToken).ConfigureAwait(false);
+        LogWrite("SetReview", user.Id, item.Id, write.Mine?.Id);
         if (replaced is { } ratingId)
         {
             await PurgeArchivedLinesAsync(recorded).ConfigureAwait(false);
@@ -417,6 +421,7 @@ internal sealed class RatingsService
         await PurgeArchivedLinesAsync(recorded).ConfigureAwait(false);
         if (deleted is { } ratingId)
         {
+            LogWrite("Delete", user.Id, item.Id, ratingId);
             RequestCheckpointAfter("the member's delete of rating", ratingId);
         }
 
@@ -452,6 +457,7 @@ internal sealed class RatingsService
             },
             cancellationToken).ConfigureAwait(false);
         await PurgeArchivedLinesAsync(recorded).ConfigureAwait(false);
+        LogWrite("Delete", user.Id, null, ratingId);
         RequestCheckpointAfter("the member's delete of rating", ratingId);
         return generation;
     }
@@ -461,16 +467,7 @@ internal sealed class RatingsService
     /// </summary>
     /// <param name="value">The time.</param>
     /// <returns>The UTC time, to the millisecond.</returns>
-    internal static DateTime ToMilliseconds(DateTime value)
-    {
-        var utc = value.Kind switch
-        {
-            DateTimeKind.Utc => value,
-            DateTimeKind.Local => value.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-        };
-        return new DateTime(utc.Ticks - (utc.Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
-    }
+    internal static DateTime ToMilliseconds(DateTime value) => KitTime.ToMilliseconds(value);
 
     private static bool IsRateableKind(RatingRecord row, RatingsSettings settings)
         => Enum.TryParse<BaseItemKind>(row.Identity.Kind, ignoreCase: false, out var kind) && settings.IsRateable(kind);
@@ -604,6 +601,10 @@ internal sealed class RatingsService
         {
             _logger.LogDebug("Nothing to clear on item {ItemId} for user {UserId}", item.Id, user.Id);
         }
+        else
+        {
+            LogWrite(stars ? "ClearStars" : "ClearReview", user.Id, item.Id, write.Mine?.Id ?? removed);
+        }
 
         await PurgeArchivedLinesAsync(recorded).ConfigureAwait(false);
         if (removed is { } ratingId)
@@ -619,6 +620,10 @@ internal sealed class RatingsService
     private void RequestCheckpointAfter(string what, Guid ratingId)
         => RatingsCheckpoint.RequestAfter(_store, _logger, what + " " + ratingId.ToString("N"));
 
+    // A member's committed write, at Debug, ids only (never the text), so "my review disappeared" can be followed in a log.
+    private void LogWrite(string operation, Guid userId, Guid? itemId, Guid? ratingId)
+        => _logger.LogDebug("User {UserId} {Operation} rating {RatingId} on item {ItemId}", userId, operation, ratingId, itemId);
+
     private ArchivedLinePurges.ArchiveView LookAtArchive() => _archivedLines?.Look() ?? ArchivedLinePurges.ArchiveView.None;
 
     // After the commit: the archive's earlier lines of the rating the write recorded. The member's write is done, so
@@ -626,18 +631,9 @@ internal sealed class RatingsService
     // client that goes away doesn't stop it.
     private async Task PurgeArchivedLinesAsync(int recorded)
     {
-        if (recorded == 0 || _archivedLines is null)
+        if (_archivedLines is not null)
         {
-            return;
-        }
-
-        try
-        {
-            await _archivedLines.RunAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(ex, "A removed review's archive lines stay pending; the daily maintenance takes them out");
+            await _archivedLines.RunAfterCommitAsync(recorded, "a member's removed review").ConfigureAwait(false);
         }
     }
 }

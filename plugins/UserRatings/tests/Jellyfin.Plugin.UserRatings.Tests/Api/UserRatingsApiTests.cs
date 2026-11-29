@@ -119,7 +119,7 @@ public sealed class UserRatingsApiTests : IAsyncLifetime
         var posters = display.GetProperty("Posters");
         Assert.Equal((false, "Average", "top-start"), (posters.GetProperty("Enabled").GetBoolean(), posters.GetProperty("Content").GetString(), posters.GetProperty("Position").GetString()));
 
-        // No Top Rated page is registered before 1.1, so there is nothing to link to whatever the setting says.
+        // There is no Top Rated page (the setting is reserved), so there is nothing to link to whatever the setting says.
         Assert.False(admin.GetProperty("TopRatedPageEnabled").GetBoolean());
         Assert.False(admin.GetProperty("StoreReadOnly").GetBoolean());
 
@@ -638,6 +638,25 @@ public sealed class UserRatingsApiTests : IAsyncLifetime
         }
 
         Assert.Equal(65536, UserRatingsController.MaxBodyBytes);
+    }
+
+    [Fact]
+    public void TheAdminJsonBodies_ReadAt64KBAtMost()
+    {
+        // As above: the in-process server doesn't enforce [RequestSizeLimit], so each admin route that reads a JSON body
+        // is checked for the attribute and its 64 KiB here (the Jellyfin Enhanced import's user map, a relink's one id,
+        // Detach now's item ids, the settings).
+        foreach (var name in new[]
+        {
+            nameof(UserRatingsAdminController.PostUserRatingsJellyfinEnhancedImport),
+            nameof(UserRatingsAdminController.PostUserRatingsDetachedRelink),
+            nameof(UserRatingsAdminController.PostUserRatingsHeldDetach),
+            nameof(UserRatingsAdminController.UpdateUserRatingsSettings)
+        })
+        {
+            var attribute = Assert.Single(typeof(UserRatingsAdminController).GetMethod(name)!.GetCustomAttributes(typeof(Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute), false));
+            Assert.Equal(65536L, ((Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata)attribute).MaxRequestBodySize);
+        }
     }
 
     [Fact]

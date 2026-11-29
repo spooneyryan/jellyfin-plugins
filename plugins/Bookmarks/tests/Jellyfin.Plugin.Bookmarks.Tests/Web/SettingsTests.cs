@@ -18,12 +18,14 @@ namespace Jellyfin.Plugin.Bookmarks.Tests.Web;
 /// </summary>
 public sealed partial class SettingsTests
 {
-    // The developer demos and clock: never on the page, never turned on on a real server.
+    // The developer demos and clock (a build with IncludeKitDemos only): never on the page.
     private static readonly string[] DeveloperOnly =
     [
+#if KIT_DEMOS
         nameof(PluginConfiguration.EnablePageDemo), nameof(PluginConfiguration.EnableDemoPageB), nameof(PluginConfiguration.EnableIdentityDemo),
         nameof(PluginConfiguration.EnableUserDataDemo), nameof(PluginConfiguration.EnableLibraryChangeDemo), nameof(PluginConfiguration.EnableLibraryDemo),
         nameof(PluginConfiguration.DeveloperClockOffsetDays)
+#endif
     ];
 
     private static readonly PropertyInfo[] Settings = typeof(PluginConfiguration)
@@ -48,6 +50,17 @@ public sealed partial class SettingsTests
     }
 
     [Fact]
+    public void ThePlayerButtonsAndClipNames_AreDescribedAsTheyAreNow()
+    {
+        // The player has six buttons (40-player.js' PLAYER_BUTTONS), and a new clip's file name never takes the note.
+        var page = ReadPage();
+        Assert.DoesNotContain("three buttons", page, StringComparison.Ordinal);
+        Assert.Contains("bookmark this moment, mark a range, set the end, this video's bookmarks, and back or forward one frame.", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("has the start of its note in its file name", page, StringComparison.Ordinal);
+        Assert.Equal(6, Regex.Matches(File.ReadAllText(Path.Combine(Jellyfin.Plugin.Kit.TestSupport.PluginIdentity.PluginIdentityChecks.FindRepositoryRoot(), "plugins", "Bookmarks", "Jellyfin.Plugin.Bookmarks", "Web", "js", "40-player.js")), "\\{ className: 'btn(Bookmark|Frame)").Count);
+    }
+
+    [Fact]
     public void EverySetting_SurvivesTheServersXml_WithValuesThatArentItsDefaults()
     {
         // Jellyfin keeps plugin settings with System.Xml.Serialization (its MyXmlSerializer), so a property it can't write or
@@ -55,8 +68,11 @@ public sealed partial class SettingsTests
         var changed = new PluginConfiguration
         {
             EnableWebUi = false, RegisterPluginPages = false, PageHostMode = "Auto", ShowFallbackNav = false, ReportWebAnchorProblems = false,
+#if KIT_DEMOS
             EnablePageDemo = true, EnableDemoPageB = false, EnableIdentityDemo = true, EnableUserDataDemo = true, EnableLibraryChangeDemo = true,
-            EnableLibraryDemo = true, DetachedRetentionDays = 120, SnapshotsToKeep = 14, DeveloperClockOffsetDays = 3, DeletedUserPolicy = "Delete",
+            EnableLibraryDemo = true, DeveloperClockOffsetDays = 3,
+#endif
+            DetachedRetentionDays = 120, SnapshotsToKeep = 14, DeletedUserPolicy = "Delete",
             EnableBookmarksPage = false, EnableClipsPage = false, BookmarkNowShortcut = "Ctrl+Alt+K", ShowPlayerButtons = false, AskForNameDefault = true, SuggestChapterNames = false,
             ShowJellyfinEnhancedBanner = false, EnableClips = false, AdminsCanManageAllClips = false, ClipOutputPath = @"E:\Jellyfin Clips", OrganizeClipsByUser = false, GiveClipsVideoArtwork = false,
             UseClipFirstFrameAsThumbnail = false, DefaultClipMode = BookmarkClipMode.Fast, MaxClipDurationSeconds = 900, MaxConcurrentClips = 2, CleanUpPartialFilesOnStartup = false,
@@ -73,6 +89,31 @@ public sealed partial class SettingsTests
         var read = (PluginConfiguration)serializer.Deserialize(buffer)!;
 
         Assert.All(Settings, p => Assert.Equal(p.GetValue(changed), p.GetValue(read)));
+    }
+
+    [Fact]
+    public void ASettingsFileWithTheDevelopersDemoSettings_Loads_AndKeepsEveryOtherSetting()
+    {
+        // A file saved by a build with the developer demos holds their elements. A build without them skips those and
+        // reads the rest.
+        var xml = "<?xml version=\"1.0\"?><PluginConfiguration xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">"
+            + "<EnableWebUi>false</EnableWebUi>"
+            + "<EnablePageDemo>true</EnablePageDemo><EnableDemoPageB>false</EnableDemoPageB><EnableIdentityDemo>true</EnableIdentityDemo>"
+            + "<EnableUserDataDemo>true</EnableUserDataDemo><EnableLibraryChangeDemo>true</EnableLibraryChangeDemo><EnableLibraryDemo>true</EnableLibraryDemo>"
+            + "<DetachedRetentionDays>120</DetachedRetentionDays><SnapshotsToKeep>14</SnapshotsToKeep>"
+            + "<DeveloperClockOffsetDays>3</DeveloperClockOffsetDays>"
+            + "<DeletedUserPolicy>Delete</DeletedUserPolicy><ClipOutputPath>E:\\Jellyfin Clips</ClipOutputPath><MaxVideoHeight>1080</MaxVideoHeight>"
+            + "</PluginConfiguration>";
+        using var reader = new StringReader(xml);
+
+        var read = (PluginConfiguration)new XmlSerializer(typeof(PluginConfiguration)).Deserialize(reader)!;
+
+        Assert.Equal((false, 120, 14, "Delete", @"E:\Jellyfin Clips", 1080), (read.EnableWebUi, read.DetachedRetentionDays, read.SnapshotsToKeep, read.DeletedUserPolicy, read.ClipOutputPath, read.MaxVideoHeight));
+#if KIT_DEMOS
+        Assert.Equal((true, false, 3), (read.EnablePageDemo, read.EnableDemoPageB, read.DeveloperClockOffsetDays));
+#else
+        Assert.DoesNotContain(typeof(PluginConfiguration).GetProperties(), p => p.Name.Contains("Demo", StringComparison.Ordinal) || p.Name.StartsWith("Developer", StringComparison.Ordinal));
+#endif
     }
 
     [Theory]
@@ -95,6 +136,30 @@ public sealed partial class SettingsTests
         var read = (PluginConfiguration)new XmlSerializer(typeof(PluginConfiguration)).Deserialize(reader)!;
         Assert.Equal(expected, read.MissingClipRetentionDays);
         Assert.Equal(36_500, MissingClipSweep.MaxRetentionDays);
+    }
+
+    [Theory]
+    [InlineData("DetachedRetentionDays", 9_999_999, 36_500)]
+    [InlineData("DetachedRetentionDays", -1, 0)]
+    [InlineData("SnapshotsToKeep", 100_000, 365)]
+    [InlineData("SnapshotsToKeep", -3, 0)]
+    [InlineData("MaxClipDurationSeconds", -1, 0)]
+    [InlineData("MinFreeSpaceMegabytes", -1, 0)]
+    [InlineData("MaxVideoHeight", -720, 0)]
+    public void ANumberOutsideItsRange_IsStoredAsTheNearestOneItTakes_FromTheServersXmlToo(string name, int stored, int expected)
+    {
+        // A hand-edited file or another client skips the page's min and max: a retention of 9999999 days made the daily
+        // retention step throw every night (UtcNow minus that many days is before year 1).
+        var property = typeof(PluginConfiguration).GetProperty(name)!;
+        var set = new PluginConfiguration();
+        property.SetValue(set, stored);
+        Assert.Equal(expected, property.GetValue(set));
+
+        var xml = "<?xml version=\"1.0\"?><PluginConfiguration xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">"
+            + "<" + name + ">" + stored.ToString(System.Globalization.CultureInfo.InvariantCulture) + "</" + name + "></PluginConfiguration>";
+        using var reader = new StringReader(xml);
+        var read = (PluginConfiguration)new XmlSerializer(typeof(PluginConfiguration)).Deserialize(reader)!;
+        Assert.Equal(expected, property.GetValue(read));
     }
 
     [Fact]
@@ -125,7 +190,9 @@ public sealed partial class SettingsTests
         Assert.True(defaults.OrganizeClipsByUser);
         Assert.True(defaults.GiveClipsVideoArtwork);
         Assert.True(defaults.UseClipFirstFrameAsThumbnail);
+#if KIT_DEMOS
         Assert.False(defaults.EnablePageDemo || defaults.EnableIdentityDemo || defaults.EnableUserDataDemo || defaults.EnableLibraryChangeDemo || defaults.EnableLibraryDemo);
+#endif
     }
 
     private static string ReadPage()

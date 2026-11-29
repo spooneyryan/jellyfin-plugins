@@ -2,7 +2,8 @@
 // Access Roles in a running sandbox (the check that it loads in the access sandbox): the plugin is
 // loaded and Active, its dashboard page is listed in the main menu and served, its data folder and schema 1 file exist,
 // its Diagnostics say the store is Ok, the library sync is active (since 0.9.3) and the action manifest matches the
-// running server's Jellyfin.Api actions (390, none missing, none unreviewed, none changed), the settings locks are enforced
+// running server's Jellyfin.Api actions (390 on 10.11.5, 385 on 12.4.0; none missing, none unreviewed, none changed),
+// the settings locks are enforced
 // (since 0.9.5) with the rule table's self-check bound, the server's users come
 // through the kit's KitUsers, Diagnostics is for
 // admins only, the ClientScript is anonymous and index.html carries its tag once, the daily maintenance task exists, and
@@ -22,11 +23,15 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor, sandboxLine } from './plugin-build.mjs';
+
+// The probes change Access Roles' settings through Jellyfin's plugin configuration endpoint on purpose; the plugin logs each
+// such change (a Warning when it switches a protection off), which is expected here, not a finding.
+const SETTINGS_WATCH_LINE = /AccessRolesSettingsWatch: Access Roles' settings were changed outside its Settings tab/;
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
 const PLUGIN = 'AccessRoles';
-const MANIFEST_ACTIONS = 390;
 // 99 rule rows until 0.9.7, which gave rules to the eleven actions a review had found without one.
 const MANIFEST_RULES = 110;
 // Access Roles' own actions: 3 in 0.9.1, 20 since the roles API (0.9.2), 23 since the library sync's Sync,
@@ -66,7 +71,16 @@ for (const name of ['admin', 'viewer']) {
     if (!users[name] || !users[name].token) throw new Error(`no ${name} in credentials.json; run Initialize-Sandbox.ps1`);
 }
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
+// The Jellyfin the sandbox's line runs (dev-server.ps1's -JellyfinDir): 12.4.0 for the 12 line, 10.11.5 for 10.11.
+const JELLYFIN = sandboxLine(sandboxRoot) === '12' ? '12.4.0' : '10.11.5';
+// What Access Roles reports on each line: the ABI it was built for, the reviewed manifest's Jellyfin.Api actions
+// (Rules/Manifests/jellyfin-api-<version>.json: 12.4 routes five fewer, none of them with a rule), and how the kit
+// lists the users (KitUsers: 10.11.5's Users property; Jellyfin 12 has only GetUsers()).
+const LINE = JELLYFIN === '12.4.0'
+    ? { target: '12', manifestActions: 385, listedThrough: 'GetUsers', usersMember: 'the GetUsers method' }
+    : { target: '10.11', manifestActions: 390, listedThrough: 'Users', usersMember: 'the Users property' };
+const MANIFEST_ACTIONS = LINE.manifestActions;
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid'), version: scalar('version') };
 
@@ -130,12 +144,12 @@ function logSinceStart() {
 async function main() {
     // The server, and the plugin as Jellyfin loaded it.
     const info = await request('GET', '/System/Info/Public');
-    check('the sandbox answers, Jellyfin 10.11.5', info.status === 200 && info.json && info.json.Version === '10.11.5', { status: info.status, version: info.json && info.json.Version });
+    check(`the sandbox answers, Jellyfin ${JELLYFIN}`, info.status === 200 && info.json && info.json.Version === JELLYFIN, { status: info.status, version: info.json && info.json.Version });
 
     const plugins = await request('GET', '/Plugins', 'admin');
     const ours = (plugins.json || []).find((p) => (p.Id || '').replace(/-/g, '').toLowerCase() === plugin.guid.replace(/-/g, '').toLowerCase());
     evidence.plugins = (plugins.json || []).map((p) => `${p.Name} ${p.Version} ${p.Status}`);
-    check('Access Roles is loaded and Active, at the build.yaml version', !!ours && ours.Name === plugin.name && ours.Version === plugin.version && ours.Status === 'Active',
+    check('Access Roles is loaded and Active, at the version its build file gives for the Jellyfin this sandbox runs', !!ours && ours.Name === plugin.name && ours.Version === plugin.version && ours.Status === 'Active',
         ours ? { name: ours.Name, version: ours.Version, status: ours.Status } : 'not listed');
 
     // The dashboard page: in the main menu, and served (anonymously, as Jellyfin serves dashboard pages).
@@ -169,7 +183,7 @@ async function main() {
     check('Diagnostics is 401 anonymously and 403 for a non-admin', anonymous.status === 401 && viewer.status === 403, { anonymous: anonymous.status, viewer: viewer.status });
     const body = d.json || {};
     evidence.diagnostics = { PluginVersion: body.PluginVersion, KitVersion: body.KitVersion, Abi: body.Abi, Store: body.Store, Records: body.Records, Enforcement: body.Enforcement, ServerUsers: body.ServerUsers };
-    check('Diagnostics answers the admin: this build, active on Jellyfin 10.11.5', d.status === 200 && body.PluginVersion === plugin.version && body.Abi && body.Abi.Active === true && body.Abi.Target === '10.11' && body.Abi.Server === '10.11.5',
+    check(`Diagnostics answers the admin: this build, built for ${LINE.target} and active on Jellyfin ${JELLYFIN}`, d.status === 200 && body.PluginVersion === plugin.version && body.Abi && body.Abi.Active === true && body.Abi.Target === LINE.target && body.Abi.Server === JELLYFIN,
         { status: d.status, abi: body.Abi });
     const store = body.Store || {};
     check('the store is Ok, schema 1, at the data folder\'s file', store.Status === 'Ok' && store.Version === 1 && store.ReadOnly === false && path.resolve(store.File || '') === path.resolve(storeFile), store);
@@ -184,7 +198,7 @@ async function main() {
     const server = manifest.Server || {};
     evidence.actionManifest = { JellyfinVersion: manifest.JellyfinVersion, Source: manifest.Source, Actions: manifest.Actions, WithRules: manifest.WithRules, Rules: manifest.Rules,
         Server: { Matches: server.Matches, Actions: server.Actions, Missing: server.Missing, Unreviewed: server.Unreviewed, Changed: server.Changed, Duplicates: server.Duplicates, ByAssembly: server.ByAssembly } };
-    check(`the action manifest reviews Jellyfin 10.11.5's ${MANIFEST_ACTIONS} actions, ${MANIFEST_RULES} with rules`, manifest.JellyfinVersion === '10.11.5' && manifest.Actions === MANIFEST_ACTIONS && manifest.WithRules === MANIFEST_RULES,
+    check(`the action manifest reviews Jellyfin ${JELLYFIN}'s ${MANIFEST_ACTIONS} actions, ${MANIFEST_RULES} with rules`, manifest.JellyfinVersion === JELLYFIN &&manifest.Actions === MANIFEST_ACTIONS && manifest.WithRules === MANIFEST_RULES,
         { version: manifest.JellyfinVersion, actions: manifest.Actions, withRules: manifest.WithRules });
     check('the running server\'s Jellyfin.Api actions match the manifest: none missing, unreviewed, changed or doubled',
         server.Matches === true && server.Actions === MANIFEST_ACTIONS && [server.Missing, server.Unreviewed, server.Changed, server.Duplicates].every((l) => Array.isArray(l) && l.length === 0),
@@ -204,8 +218,8 @@ async function main() {
     const list = await request('GET', '/Users', 'admin');
     const apiUsers = list.json || [];
     const su = body.ServerUsers || {};
-    check('the server\'s users come through KitUsers (10.11.5: the Users property), as many as GET /Users lists',
-        su.ListedThrough === 'Users' && su.Users === apiUsers.length && su.Administrators === apiUsers.filter((u) => u.Policy && u.Policy.IsAdministrator).length
+    check(`the server's users come through KitUsers (${JELLYFIN}: ${LINE.usersMember}), as many as GET /Users lists`,
+        su.ListedThrough === LINE.listedThrough &&su.Users === apiUsers.length && su.Administrators === apiUsers.filter((u) => u.Policy && u.Policy.IsAdministrator).length
             && su.Disabled === apiUsers.filter((u) => u.Policy && u.Policy.IsDisabled).length,
         { kitUsers: su, api: { users: apiUsers.length, administrators: apiUsers.filter((u) => u.Policy && u.Policy.IsAdministrator).length } });
 
@@ -216,7 +230,7 @@ async function main() {
     const index = await request('GET', '/web/index.html');
     check('index.html loads it once', index.status === 200 && count(index.text, `data-jfar-plugin="${plugin.version}"`) === 1 && index.text.includes('src="../AccessRoles/ClientScript?v='),
         { status: index.status, tags: count(index.text, 'data-jfar-plugin') });
-    const health = await request('POST', '/AccessRoles/Diagnostics/ClientHealth', 'viewer', { WebVersion: '10.11.5', Client: 'Jellyfin Web', ClientVersion: '10.11.5', Layout: 'Desktop', Experimental: false, PluginVersion: plugin.version, Missing: [] });
+    const health = await request('POST', '/AccessRoles/Diagnostics/ClientHealth', 'viewer', { WebVersion: JELLYFIN, Client: 'Jellyfin Web', ClientVersion: JELLYFIN, Layout: 'Desktop', Experimental: false, PluginVersion: plugin.version, Missing: [] });
     const healthAnonymous = await request('POST', '/AccessRoles/Diagnostics/ClientHealth', null, {});
     check('ClientHealth takes a signed-in user\'s report (204) and refuses an anonymous one (401)', health.status === 204 && healthAnonymous.status === 401, { viewer: health.status, anonymous: healthAnonymous.status });
 
@@ -230,7 +244,7 @@ async function main() {
     // The server log since the start: the plugin loaded, and no warning or error of its own.
     const log = logSinceStart();
     const loaded = log.filter((l) => l.text.includes(`Loaded plugin: "${plugin.name}" "${plugin.version}"`));
-    const own = log.filter((l) => /Jellyfin\.Plugin\.AccessRoles/.test(l.text) && (l.level === 'WRN' || l.level === 'ERR' || l.level === 'FTL'));
+    const own = log.filter((l) => /Jellyfin\.Plugin\.AccessRoles/.test(l.text) && (l.level === 'WRN' || l.level === 'ERR' || l.level === 'FTL') && !SETTINGS_WATCH_LINE.test(l.text));
     evidence.log = { lines: log.length, loaded: loaded.map((l) => l.text.slice(0, 200)), createdFile: log.filter((l) => l.text.includes('Access Roles created its data file')).map((l) => l.text.slice(0, 220)),
         accessRolesLines: log.filter((l) => /AccessRoles|Access Roles/.test(l.text)).map((l) => l.text.slice(0, 220)).slice(0, 20) };
     check('the log since the start shows the plugin loaded, and no warning or error of its own', loaded.length === 1 && own.length === 0, { loaded: loaded.length, own: own.map((l) => l.text.slice(0, 220)) });

@@ -21,7 +21,7 @@ namespace Jellyfin.Plugin.AccessRoles.Hosting;
 /// </summary>
 /// <remarks>
 /// Never throws, and waits at most <see cref="Timeout"/> (the uninstall is a request an admin waits on). When the plugin
-/// started inert (the emergency stop) or its services aren't there, nothing is released: the README's recovery puts a flag
+/// started inert (the emergency stop) or its services aren't there, nothing is released: the recovery in the README ("Lockout and recovery") puts a flag
 /// back with an API key.
 /// </remarks>
 internal static class AccessRolesUninstall
@@ -47,12 +47,12 @@ internal static class AccessRolesUninstall
 
             if (services.GetService<ILoggerFactory>() is { } factory)
             {
-                logger = AccessRolesKit.Options.CreateLogger(factory, "Uninstall");
+                logger = factory.CreateLogger(typeof(AccessRolesUninstall).FullName!);
             }
 
             if (services.GetService<AccessRolesInert>() is { } inert)
             {
-                logger.LogWarning("Access Roles is being uninstalled while inert ({Stop}): no preference access it turned off is put back; the README's recovery does it with an API key", inert.Message);
+                logger.LogWarning("Access Roles is being uninstalled while inert ({Stop}): no preference access it turned off is put back; the Access Roles README's \"Lockout and recovery\" puts it back with an API key", inert.Message);
                 return null;
             }
 
@@ -65,7 +65,7 @@ internal static class AccessRolesUninstall
             var release = Task.Run(() => mirror.ReleaseAsync(AuditActor.System, null, PreferenceMirrorSync.Uninstalling, CancellationToken.None));
             if (!release.Wait(timeout))
             {
-                logger.LogError("Access Roles is being uninstalled, but putting back the preference access it turned off didn't finish in {Seconds} s; the README's recovery does it with an API key", timeout.TotalSeconds);
+                logger.LogError("Access Roles is being uninstalled, but putting back the preference access it turned off didn't finish in {Seconds} s; the Access Roles README's \"Lockout and recovery\" puts it back with an API key", timeout.TotalSeconds);
                 return null;
             }
 
@@ -73,18 +73,18 @@ internal static class AccessRolesUninstall
             var failed = results.Count(r => r.Action == MirrorAction.Failed);
             if (failed > 0)
             {
-                logger.LogError("Access Roles is being uninstalled: the preference access of {Failed} of {Count} users couldn't be put back; the README's recovery does it with an API key", failed, results.Count);
+                logger.LogError("Access Roles is being uninstalled: the preference access of {Failed} of {Count} users couldn't be put back; the Access Roles README's \"Lockout and recovery\" puts it back with an API key", failed, results.Count);
             }
             else if (results.Count > 0)
             {
-                logger.LogWarning("Access Roles is being uninstalled: it put back the preference access of {Count} users", results.Count);
+                logger.LogInformation("Access Roles is being uninstalled: it put back the preference access of {Count} users", results.Count);
             }
 
             return results;
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Access Roles is being uninstalled, but putting back the preference access it turned off failed; the README's recovery does it with an API key");
+            logger.LogError(ex, "Access Roles is being uninstalled, but putting back the preference access it turned off failed; the Access Roles README's \"Lockout and recovery\" puts it back with an API key");
             return null;
         }
     }

@@ -7,7 +7,7 @@ namespace Jellyfin.Plugin.AccessRoles.Enforcement;
 
 /// <summary>
 /// The blocked-request and filter-error counters: every refusal,
-/// every merge that reverted a locked value and (since 0.9.7) every answer of a hardening or lock rule that hid something is
+/// every merge that reverted a locked value and every answer of a hardening or lock rule that hid something is
 /// counted per user, rule, action and outcome in 10-minute windows (UTC,
 /// from the hour), and each window becomes one audit line once it has closed: <c>RequestsBlocked</c>
 /// (<c>{"Rule":"Settings.Profile","Endpoint":"UserController.UpdateUserPassword","Outcome":"Refused","Count":3,

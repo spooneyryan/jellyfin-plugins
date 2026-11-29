@@ -167,7 +167,7 @@ public sealed partial class RatingsLibraryConsumerTests
         Assert.Empty(Held());
     }
 
-    // Since 0.3.13: a former member's held rating (the server doesn't know them) is resolved
+    // a former member's held rating (the server doesn't know them) is resolved
     // without a view, but the library-folder rule applies to every held rating, so a copy in another library
     // leaves it held, as a known member's: the guard errs towards holding, and the original's folder coming back gets it.
     [Fact]

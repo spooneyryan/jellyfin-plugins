@@ -36,6 +36,31 @@ public sealed partial class SandboxToolingTests
 
     private static readonly string Root = PluginIdentityChecks.FindRepositoryRoot();
 
+    // ------------------------------------------------------------------------- another checkout's build, by line
+
+    [Fact]
+    public async Task TheCompilersOutput_OfAJellyfin12Build_IsReadFromObjJ12_AndThe1011LinesFromObj()
+    {
+        // Directory.Build.props builds the 12 line into obj\j12, so a -SourceRoot deploy of a 12 build compares with that
+        // folder; the 10.11 line's check never reads it.
+        using var temp = new TempDirectory();
+        var output = Directory.CreateDirectory(Path.Combine(temp.Path, "out")).FullName;
+        var project = Path.Combine(temp.Path, "project");
+        var twelve = Directory.CreateDirectory(Path.Combine(project, "obj", "j12", "Release", "net10.0")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(output, "A.dll"), "twelve", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(twelve, "A.dll"), "twelve", TestContext.Current.CancellationToken);
+
+        var run = await WindowsPowerShell.RunWithModuleAsync(
+            $"@(Assert-BuildIsCompilerOutput -OutputFolder '{output}' -ProjectFolder '{project}' -Configuration Release -Framework net10.0 -Files @('A.dll') -JellyfinTarget 12) | ForEach-Object {{ $_.Name + '|' + $_.Bytes }}\n"
+            + $"try {{ $null = @(Assert-BuildIsCompilerOutput -OutputFolder '{output}' -ProjectFolder '{project}' -Configuration Release -Framework net9.0 -Files @('A.dll')) }} catch {{ 'refused: ' + $_.Exception.Message }}\n");
+
+        Assert.True(run.ExitCode == 0, run.Output);
+        var missing = Path.Combine(project, "obj", "Release", "net9.0", "A.dll");
+        Assert.Equal(
+            ["A.dll|6", $"refused: The compiler's output {missing} isn't there, so the build in {output} can't be checked against it; nothing was installed."],
+            run.Lines);
+    }
+
     // --------------------------------------------------------------------------------- tasks kept without triggers
 
     [Fact]
@@ -112,6 +137,62 @@ public sealed partial class SandboxToolingTests
             Assert.NotNull(triggers);
             Assert.Empty(triggers);
         }
+    }
+
+    [Fact]
+    public async Task PluginLogLevels_AreDebugInTheSandboxsLoggingJson_AndAFileOfItsOwnKeepsWhatItHas()
+    {
+        using var sandbox = new TempDirectory();
+        var token = TestContext.Current.CancellationToken;
+        var fresh = Path.Combine(sandbox.Path, "fresh", "data", "config");
+        var own = Path.Combine(sandbox.Path, "own", "data", "config");
+        var scalar = Path.Combine(sandbox.Path, "scalar", "data", "config");
+        Directory.CreateDirectory(own);
+        Directory.CreateDirectory(scalar);
+        await File.WriteAllTextAsync(
+            Path.Combine(own, "logging.json"),
+            "{ \"Serilog\": { \"MinimumLevel\": { \"Default\": \"Warning\", \"Override\": { \"Jellyfin.Plugin.UserRatings\": \"Information\" } }, \"Other\": 1 } }",
+            token);
+        var scalarText = "{ \"Serilog\": { \"MinimumLevel\": \"Warning\" } }";
+        await File.WriteAllTextAsync(Path.Combine(scalar, "logging.json"), scalarText, token);
+
+        var run = await WindowsPowerShell.RunWithModuleAsync(
+            $"'fresh|' + (@(Set-SandboxPluginLogLevel -ConfigDir '{fresh}') -join ',')\n"
+            + $"'again|' + (@(Set-SandboxPluginLogLevel -ConfigDir '{fresh}') -join ',')\n"
+            + $"'own|' + (@(Set-SandboxPluginLogLevel -ConfigDir '{own}' -Categories @('Jellyfin.Plugin.UserRatings', 'Jellyfin.Plugin.TagCloud')) -join ',')\n"
+            + $"'scalar|' + (@(Set-SandboxPluginLogLevel -ConfigDir '{scalar}' -WarningAction SilentlyContinue) -join ',')\n");
+        Assert.True(run.ExitCode == 0, run.Output);
+
+        // A new sandbox: every plugin folder of this repository at Debug; the next start adds nothing.
+        var plugins = Directory.GetDirectories(Path.Combine(Root, "plugins")).Where(d => File.Exists(Path.Combine(d, "build.yaml")))
+            .Select(d => "Jellyfin.Plugin." + Path.GetFileName(d)).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        Assert.Equal(6, plugins.Count);
+        Assert.Equal(["fresh|" + string.Join(',', plugins), "again|", "own|Jellyfin.Plugin.TagCloud", "scalar|"], run.Lines);
+        using (var written = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fresh, "logging.json"), token)))
+        {
+            var overrides = written.RootElement.GetProperty("Serilog").GetProperty("MinimumLevel").GetProperty("Override");
+            Assert.Equal(plugins, overrides.EnumerateObject().Select(p => p.Name));
+            Assert.All(overrides.EnumerateObject(), p => Assert.Equal("Debug", p.Value.GetString()));
+        }
+
+        // A logging.json of the developer's own keeps its default, its level for User Ratings and its other keys.
+        using (var kept = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(own, "logging.json"), token)))
+        {
+            var serilog = kept.RootElement.GetProperty("Serilog");
+            Assert.Equal(1, serilog.GetProperty("Other").GetInt32());
+            Assert.Equal("Warning", serilog.GetProperty("MinimumLevel").GetProperty("Default").GetString());
+            var overrides = serilog.GetProperty("MinimumLevel").GetProperty("Override");
+            Assert.Equal("Information", overrides.GetProperty("Jellyfin.Plugin.UserRatings").GetString());
+            Assert.Equal("Debug", overrides.GetProperty("Jellyfin.Plugin.TagCloud").GetString());
+        }
+
+        // A MinimumLevel that is one level: left as it was.
+        Assert.Equal(scalarText, await File.ReadAllTextAsync(Path.Combine(scalar, "logging.json"), token));
+
+        // dev-server.ps1 writes it before it starts jellyfin.exe.
+        var devServer = await File.ReadAllTextAsync(Path.Combine(Root, "scripts", "dev-server.ps1"), token);
+        var write = devServer.IndexOf("Set-SandboxPluginLogLevel -ConfigDir $configDir", StringComparison.Ordinal);
+        Assert.True(write > 0 && devServer.IndexOf("Start-Process -FilePath $jellyfinExe", StringComparison.Ordinal) > write);
     }
 
     [Fact]
@@ -971,7 +1052,7 @@ public sealed partial class SandboxToolingTests
     [Fact]
     public async Task DevServer_ASandboxOfAnotherName_RestartedWithoutItsSettings_KeepsItsCommunityPluginsAndBaseUrl()
     {
-        // The JSON store hardening's review, finding 8: a probe's restart (-Name x -Port n -Background -NoBuild) of a sandbox
+        // A probe's restart (-Name x -Port n -Background -NoBuild) of a sandbox
         // whose name isn't a standard one took its community plugins and BaseUrl from the standard table only: none, so it
         // removed the plugin folders "(not requested)" and served at the root, although sandbox.json records both. The real
         // dev-server.ps1 in a copy of the repository layout, a synthetic Jellyfin folder whose jellyfin.exe is an empty file

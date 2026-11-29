@@ -9,7 +9,7 @@ namespace Jellyfin.Plugin.Bookmarks.Api.Models;
 /// <remarks>
 /// <para><c>ClipDto</c> in Bookmarks 1.0, renamed in 1.1.0 for the schema prefix. Its JSON is unchanged;
 /// only its OpenAPI schema id changed.</para>
-/// <para>Since 1.2 it also carries what the My Clips page works out about the clip and its file
+/// <para>It also carries what the My Clips page works out about the clip and its file
 /// (<see cref="State"/> to <see cref="MadeAt"/>). Only the clip list fills them (<c>GET /Bookmarks/Clips</c>, the clip of each
 /// <see cref="BookmarkClipItemDto"/>); every bookmark route leaves them out (<c>null</c>), so a bookmark's JSON is 1.1's.</para>
 /// </remarks>
@@ -73,62 +73,61 @@ public sealed class BookmarkClipDto
 
     /// <summary>
     /// Gets or sets what the clip is right now: ready, being made, failed, its file missing, or its folder offline.
-    /// Only the clip list fills it (1.2).
+    /// Only the clip list fills it.
     /// </summary>
     public BookmarkClipState? State { get; set; }
 
     /// <summary>
     /// Gets or sets the clip file's container, <c>mp4</c> (Accurate) or <c>mkv</c> (Fast), from its name; <c>null</c>
-    /// without a file. Only the clip list fills it (1.2).
+    /// without a file. Only the clip list fills it.
     /// </summary>
     public string? Container { get; set; }
 
     /// <summary>
     /// Gets or sets the clip's length in ticks: the clip file's range when it is known, else the range of the most recent job.
-    /// Only the clip list fills it (1.2).
+    /// Only the clip list fills it.
     /// </summary>
     public long? DurationTicks { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the clip file is there. Only the clip list fills it (1.2).
+    /// Gets or sets a value indicating whether the clip file is there. Only the clip list fills it.
     /// </summary>
     public bool? FileExists { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the clip file's name no longer says the bookmark's name, else its note, as a
-    /// clip made now would ("Name changed"; the bookmark was renamed after the clip was made). Only the clip list fills it
-    /// (1.2).
+    /// clip made now would ("Name changed"; the bookmark was renamed after the clip was made). Only the clip list fills it.
     /// </summary>
     public bool? IsNameOutdated { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the most recent job failed or was cancelled while an earlier clip file is
-    /// still there ("Last remake failed"). Only the clip list fills it (1.2).
+    /// still there ("Last remake failed"). Only the clip list fills it.
     /// </summary>
     public bool? LastJobFailed { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the clip file lies in a folder of a Jellyfin library, where everyone who can
-    /// open that library sees it. Only the clip list fills it (1.2).
+    /// open that library sees it. Only the clip list fills it.
     /// </summary>
     public bool? InLibrary { get; set; }
 
     /// <summary>
     /// Gets or sets the name of that library, only when the caller can open it; <c>null</c> otherwise.
-    /// Only the clip list fills it (1.2).
+    /// Only the clip list fills it.
     /// </summary>
     public string? LibraryName { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the clip file's folder can be reached (<c>false</c> for a clip folder offline);
-    /// <c>null</c> without a file. Only the clip list fills it (1.2).
+    /// <c>null</c> without a file. Only the clip list fills it.
     /// </summary>
     public bool? RootAvailable { get; set; }
 
     /// <summary>
     /// Gets or sets when the clip file was made (UTC): its job's completion time, else the file's last write time (a clip
     /// kept while a remake was asked for, an earlier file next to a remake that failed); <c>null</c> without a
-    /// file, or when its folder can't be reached. Only the clip list fills it (1.2).
+    /// file, or when its folder can't be reached. Only the clip list fills it.
     /// </summary>
     public DateTime? MadeAt { get; set; }
 }

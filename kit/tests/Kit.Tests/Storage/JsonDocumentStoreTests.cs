@@ -182,8 +182,8 @@ public sealed class JsonDocumentStoreTests : IDisposable
     [InlineData("""{ /* comment */ "Version": 3, "Notes": [] }""")]
     public void MalformedFiles_AreUnreadable_LeftInPlace_AndReadOnly_WithNothingToTakeTheirPlace(string content)
     {
-        // Until Bookmarks 1.2 such a file was moved aside and the store started empty (RecoveredEmpty); now the store never
-        // starts empty on its own where data may be lost.
+        // Such a file is left in place and the store is read-only, never started empty: the store never starts empty on its
+        // own where data may be lost.
         WriteFile(content);
 
         using (var store = CreateStore())
@@ -322,6 +322,7 @@ public sealed class JsonDocumentStoreTests : IDisposable
     [Fact]
     public async Task UnreadableFile_IsUnavailable_UntilItCanBeRead_AndNothingIsMoved()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that it can't be read is Windows' share mode.");
         if (!OperatingSystem.IsWindows())
         {
             Assert.Skip("Needs Windows file sharing to make the file unreadable.");
@@ -354,6 +355,7 @@ public sealed class JsonDocumentStoreTests : IDisposable
     [Fact]
     public async Task ReadOnlyBackup_TheWriteStillSucceeds_AndOneWarningSaysTheBackupIsStale()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "A read-only file stops File.Replace only on Windows.");
         // File.Replace can't replace a read-only (or open) .bak; the plain overwrite of the commit's last step takes over.
         var logger = new ListLogger();
         using var store = CreateStore(logger);
@@ -698,10 +700,9 @@ public sealed class JsonDocumentStoreTests : IDisposable
     [Fact]
     public async Task AMarkerWhoseSnapshotsWereAllDeletedByHand_IsReleasedAtTheNextDailySnapshot_AndOneThatComesBackRotatesAsAny()
     {
-        // Bookmarks 1.2.1 (reversing, for the JSON store, the SQLite recovery journal's choice): a marker whose kept
-        // snapshots are all gone keeps nothing, and stayed for good with its Warning and Diagnostics line. The next daily
-        // snapshot releases it, with an Information; a kept snapshot put back after that rotates as any. The SQLite
-        // database's twin, SqliteRecoveryJournalTests', still keeps the marker.
+        // A marker whose kept snapshots are all gone keeps nothing, so the next daily snapshot releases it, with an
+        // Information, rather than keeping it for good with its Warning and Diagnostics line; a kept snapshot put back
+        // after that rotates as any. The SQLite database differs: SqliteRecoveryJournalTests' twin keeps the marker.
         var ct = TestContext.Current.CancellationToken;
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 10, 1, 3, 10, 0, TimeSpan.Zero));
         var logger = new ListLogger();
@@ -746,6 +747,8 @@ public sealed class JsonDocumentStoreTests : IDisposable
         }
 
         Assert.False(File.Exists(first), "The snapshot that came back after the release was kept.");
+        Assert.Contains(logger.At(LogLevel.Debug), e => e.Message == "Deleted the old snapshot " + Path.GetFileName(first));
+        Assert.Contains(logger.At(LogLevel.Information), e => e.Message.StartsWith("Wrote the snapshot notes-", StringComparison.Ordinal) && e.Message.EndsWith("; rotation deleted 1 older snapshots", StringComparison.Ordinal));
         Assert.Equal(3, restarted.ListSnapshots(snapshots).Count(s => s.Kind == SnapshotKind.Daily));
         Assert.DoesNotContain(restarted.ListSnapshots(snapshots), s => s.Kept);
     }
@@ -755,8 +758,8 @@ public sealed class JsonDocumentStoreTests : IDisposable
     [InlineData(false)]
     public async Task AMarkerDatedFarAhead_IsCappedAtAWeekAhead_KeepingItsSnapshots(bool byName)
     {
-        // Bookmarks 1.2.1: a marker's time is what an earlier version keeps by (every snapshot dated before it); one far ahead
-        // (a snapshot taken while the clock was wrong) made an earlier version, after a downgrade, keep every snapshot for good.
+        // A marker's time is what an earlier plugin version keeps by (every snapshot dated before it); one far ahead (a
+        // snapshot taken while the clock was wrong) would make such a version, after a downgrade, keep every snapshot for good.
         var ct = TestContext.Current.CancellationToken;
         var now = new DateTimeOffset(2026, 10, 1, 3, 10, 0, TimeSpan.Zero);
         var clock = new ManualTimeProvider(now);
@@ -1087,6 +1090,66 @@ public sealed class JsonDocumentStoreTests : IDisposable
         Assert.Equal("{}"u8.ToArray(), JsonStoreFormat.SkipByteOrderMark([0xEF, 0xBB, 0xBF, (byte)'{', (byte)'}']).ToArray());
         Assert.Equal("{}"u8.ToArray(), JsonStoreFormat.SkipByteOrderMark("{}"u8).ToArray());
         Assert.Equal(new byte[] { 0xEF, 0xBB }, JsonStoreFormat.SkipByteOrderMark([0xEF, 0xBB]).ToArray());
+    }
+
+    [Fact]
+    public async Task TheSnapshotMethodsWithoutAFolder_UseTheStoresOwnSnapshotFolder()
+    {
+        // The folder the store was given, not the default beside the file: the overloads follow the store.
+        var ct = TestContext.Current.CancellationToken;
+        var elsewhere = _directory.Combine("elsewhere");
+        using var store = new JsonDocumentStore<FxNotesDocument>(StoreFile, FxNotesDocument.CurrentVersion, FxNotesDocument.CreateEmpty, FxNotesDocument.Migrations, NullLogger.Instance, snapshotDirectory: elsewhere);
+        await store.UpdateAsync(d => d.Add(FxNote.Create(1)), ct);
+
+        var daily = Path.GetFileName(await store.SnapshotAsync(7, ct))!;
+        var preOp = Path.GetFileName(await store.PreOpSnapshotAsync(SnapshotOperations.Other, ct))!;
+
+        Assert.Equal(elsewhere, store.SnapshotDirectory);
+        Assert.True(File.Exists(Path.Combine(elsewhere, daily)));
+        Assert.True(File.Exists(Path.Combine(elsewhere, SnapshotOperations.Folder, preOp)));
+        Assert.False(Directory.Exists(Path.Combine(Folder, "snapshots")));
+        Assert.Equal(new[] { daily, preOp }.Order(StringComparer.Ordinal), store.ListSnapshots().Select(s => s.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(store.ListSnapshots(elsewhere).Select(s => s.Name), store.ListSnapshots().Select(s => s.Name));
+
+        await store.UpdateAsync(d => d.Add(FxNote.Create(2)), ct);
+        Assert.Single((await store.ReadSnapshotAsync(daily, ct)).Notes);
+        Assert.Equal(2, store.Current.Notes.Count);
+
+        var restored = await store.RestoreSnapshotAsync(daily, ct);
+        Assert.Equal(daily, restored.RestoredFrom);
+        Assert.Single(store.Current.Notes);
+        Assert.StartsWith(elsewhere, Path.Combine(elsewhere, SnapshotOperations.Folder, restored.SafetySnapshot!), StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(elsewhere, SnapshotOperations.Folder, restored.SafetySnapshot!)));
+    }
+
+    [Fact]
+    public async Task RecoverAsync_WithoutAFolder_RestoresASnapshotOfTheStoresOwnFolder_OrStartsEmpty()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var elsewhere = _directory.Combine("elsewhere");
+        string snapshot;
+        using (var written = new JsonDocumentStore<FxNotesDocument>(StoreFile, FxNotesDocument.CurrentVersion, FxNotesDocument.CreateEmpty, FxNotesDocument.Migrations, NullLogger.Instance, snapshotDirectory: elsewhere))
+        {
+            await written.UpdateAsync(d => d.Add(FxNote.Create(1)), ct);
+            snapshot = Path.GetFileName(await written.SnapshotAsync(7, ct))!;
+        }
+
+        // Unreadable data and a snapshot the store may not use on its own (a newer version's): read-only until an admin
+        // chooses.
+        File.Delete(BackupFile);
+        await File.WriteAllTextAsync(StoreFile, "{ not json", ct);
+        var good = await File.ReadAllBytesAsync(Path.Combine(elsewhere, snapshot), ct);
+        await File.WriteAllTextAsync(Path.Combine(elsewhere, snapshot), """{ "Version": 4, "Notes": [] }""", ct);
+        using var store = new JsonDocumentStore<FxNotesDocument>(StoreFile, FxNotesDocument.CurrentVersion, FxNotesDocument.CreateEmpty, FxNotesDocument.Migrations, NullLogger.Instance, snapshotDirectory: elsewhere);
+        Assert.True(store.CanRecover, store.Status.ToString());
+        await File.WriteAllBytesAsync(Path.Combine(elsewhere, snapshot), good, ct);
+
+        var result = await store.RecoverAsync(snapshot, startEmpty: false, ct);
+
+        Assert.Equal(snapshot, result.RestoredFrom);
+        Assert.Equal(StoreStatus.RestoredFromSnapshot, store.Status);
+        Assert.Single(store.Current.Notes);
+        await Assert.ThrowsAsync<PluginException>(() => store.RecoverAsync(null, startEmpty: true, ct));
     }
 
     public void Dispose() => _directory.Dispose();

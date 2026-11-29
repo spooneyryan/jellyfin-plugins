@@ -39,6 +39,7 @@
 .jftc-narrowing-hint{font-style:italic}
 .jftc-canvas{position:relative;border-radius:.5em;padding:.8em;min-height:6em}
 .jftc-titles-title{margin:0;font-size:1.1em}
+.jftc-titles-head{display:flex;flex-wrap:wrap;align-items:center;gap:.5em 1em}
 .jftc-title-grid{display:flex;flex-wrap:wrap;align-self:stretch;box-sizing:border-box;width:100%}
 .jftc-title-filters{display:flex;flex-wrap:wrap;align-items:center;gap:.5em 1em}
 .jftc-title-search{flex:1 1 14em;max-width:24em}

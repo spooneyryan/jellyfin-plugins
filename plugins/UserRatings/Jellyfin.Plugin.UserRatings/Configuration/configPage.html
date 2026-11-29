@@ -7,13 +7,11 @@
 <body>
     <div id="UserRatingsConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
         <!-- Inside the page element, which is all jellyfin-web keeps of this file. The tabs (Settings |
-             Moderation | Data | Diagnostics), as Bookmarks' settings page has them: tab buttons under
-             the warning banners, which stay above them on every tab; the tab isn't kept in the address, because a
-             dashboard page's hash belongs to jellyfin-web's router. Development builds 0.3.x: Diagnostics first;
-             then Data's counts of detached ratings and the Ambiguous banner, and Detach now for the ratings
-             kept on items that are gone; then the Moderation tab and the Settings tab (every setting), both
-             the AdminScript module (GET UserRatings/AdminScript), imported once, when the page is first shown;
-             then the rest of Data. -->
+             Moderation | Data | Diagnostics): tab buttons under the warning banners, which stay above them on
+             every tab; the tab isn't kept in the address, because a dashboard page's hash belongs to
+             jellyfin-web's router. Diagnostics and Data's detached counts, Ambiguous banner and Detach now are
+             this page's; the Settings and Moderation tabs and the rest of Data are the AdminScript module
+             (GET UserRatings/AdminScript), imported once, when the page is first shown. -->
         <style>
             #UserRatingsConfigPage {
                 overflow-wrap: break-word;
@@ -88,7 +86,7 @@
                      still on come with the import, the Restore button with the Data tab. -->
                 <div id="UserRatingsBanners"></div>
 
-                <div id="UserRatingsTabs" class="userRatingsTabs" role="tablist" aria-label="User Ratings">
+                <div id="UserRatingsTabs" class="userRatingsTabs" role="tablist" aria-label="User Ratings And Reviews">
                     <button is="emby-button" type="button" role="tab" id="UserRatingsTabSettings" class="userRatingsTab" data-tab="Settings" aria-controls="UserRatingsSettings" aria-selected="true" tabindex="0">Settings</button>
                     <button is="emby-button" type="button" role="tab" id="UserRatingsTabModeration" class="userRatingsTab" data-tab="Moderation" aria-controls="UserRatingsModeration" aria-selected="false" tabindex="-1">Moderation</button>
                     <button is="emby-button" type="button" role="tab" id="UserRatingsTabData" class="userRatingsTab" data-tab="Data" aria-controls="UserRatingsData" aria-selected="false" tabindex="-1">Data</button>
@@ -123,7 +121,7 @@
                         <h2 class="sectionTitle">Data</h2>
                         <!-- The database's integrity, Export, Import (a dry run, then Import
                              with its plan), the snapshots with Restore, and the unknown users with Remap by name and the
-                             deleted-user policy: the AdminScript module's. The Jellyfin Enhanced import came later. -->
+                             deleted-user policy, and the Jellyfin Enhanced import and export: the AdminScript module's. -->
                         <div id="UserRatingsDataRoot">
                             <p id="UserRatingsDataLoading">Loading the data tools…</p>
                         </div>
@@ -351,11 +349,16 @@
                     }).then(null, function () {
                         tab.loading = false;
                         clear(root);
-                        root.appendChild(element('p', 'The ' + (tab.label || name + ' tab') + ' couldn\'t be loaded. The server log has the details.'));
+                        root.appendChild(element('p', 'The ' + (tab.label || name + ' tab') + ' couldn\'t be loaded. Reload the page; if that doesn\'t help, the browser\'s console and the server log have the details.'));
                     });
                 }
 
                 // ---------------------------------------------------------------- diagnostics
+
+                // An entry Diagnostics couldn't describe (the kit's { FailedEntry, Error } entry), in words.
+                function unreadable(entry) {
+                    return 'Couldn\'t be read' + (entry.Error ? ' (' + entry.Error + ')' : '') + '. The server log has the details.';
+                }
 
                 function renderDiagnostics(d) {
                     var summary = find('UserRatingsDiagnosticsSummary');
@@ -410,17 +413,14 @@
                         ['Version', d.PluginVersion],
                         ['Shared library', d.KitVersion],
                         ['Jellyfin', 'Built for ' + abi.Target + ', running on ' + abi.Server + (abi.Active ? '' : ' (inactive)')],
-                        ['Ratings database', (store.File || store.Error || 'unknown') + (store.Status
+                        ['Ratings database', store.FailedEntry ? unreadable(store) : (store.File || store.Error || 'unknown') + (store.Status
                             ? ' (' + (store.Version !== null && store.Version !== undefined ? 'schema ' + store.Version + ', ' : '') + store.Status + (store.ReadOnly ? ', read-only' : '') + ')'
                             : '')],
                         ['Snapshots', (store.DailySnapshots || 0) + ' daily, ' + (store.PreOpSnapshots || 0) + ' from before an operation'
                             + (newest ? '; newest ' + dateText(newest.Utc) : '')],
-                        ['Ratings', records.Error || ((records.Attached || 0) + ' on items, ' + (records.Detached || 0) + ' detached, '
+                        ['Ratings', records.FailedEntry ? unreadable(records) : records.Error || ((records.Attached || 0) + ' on items, ' + (records.Detached || 0) + ' detached, '
                             + (records.Reviews || 0) + ' with a review, from ' + (records.Users || 0) + (records.Users === 1 ? ' member' : ' members'))],
-                        // The 0.3.21 sanity check: JE season and episode reviews 0.3.21 kept detached under JE's whole
-                        // TMDb key never attach; 0 is what a server that never ran 0.3.21 holds.
-                        ['Old Jellyfin Enhanced keys', records.Error || ((records.DetachedJeWithKeySuffix || 0) + ' detached season or episode reviews still under an old key (0 expected)')],
-                        ['Jellyfin Enhanced', !je.Installed ? 'Not installed' : (je.Version || 'Installed') + (overlap.On
+                        ['Jellyfin Enhanced', je.FailedEntry ? unreadable(je) : !je.Installed ? 'Not installed' : (je.Version || 'Installed') + (overlap.On
                             ? ': its user reviews are on and visible beside those of User Ratings (Data → Import from Jellyfin Enhanced has the switch-over checklist)'
                             : ': its user reviews are off')],
                         ['Recording web client problems', anchors.Reporting ? 'Yes' : 'No'],
@@ -444,6 +444,11 @@
                 function renderDetached(lifecycle) {
                     var box = find('UserRatingsDetached');
                     clear(box);
+                    if (lifecycle.FailedEntry) {
+                        box.appendChild(element('p', unreadable(lifecycle)));
+                        return;
+                    }
+
                     if (lifecycle.Error || !lifecycle.Detached) {
                         box.appendChild(element('p', lifecycle.ReadOnly ? 'The ratings database is read-only, so nothing is detached or relinked now.' : (lifecycle.Error || 'Not available.')));
                         return;
@@ -459,6 +464,10 @@
 
                     var kept = lifecycle.Held || [];
                     box.appendChild(element('h4', 'Kept on items that are gone'));
+                    if (lifecycle.HeldHidden) {
+                        box.appendChild(element('p', 'Only an administrator with access to every library sees these ratings and can detach them.'));
+                        return;
+                    }
 
                     // The list is built by the verify sweeps and kept in memory: until one has looked since
                     // the server started, "None" would not be known.
@@ -605,7 +614,7 @@
                         Dashboard.hideLoadingMsg();
                         var loading = find('UserRatingsDiagnosticsLoading');
                         loading.hidden = false;
-                        loading.textContent = 'The diagnostics couldn\'t be loaded. The server log has the details.';
+                        loading.textContent = 'The diagnostics couldn\'t be loaded. Reload the page; if that doesn\'t help, the browser\'s console and the server log have the details.';
                         return null;
                     });
                 }

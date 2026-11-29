@@ -16,7 +16,7 @@ namespace Jellyfin.Plugin.Bookmarks.Storage;
 /// </summary>
 /// <remarks>
 /// <para>The store's status is decided when it first loads (the kit store never loads twice) and stays until the server
-/// restarts, except that an admin can recover missing or unreadable data from the settings page (Bookmarks 1.2), which
+/// restarts, except that an admin can recover missing or unreadable data from the settings page, which
 /// makes the store writable at once: the gate opens then, and the clip worker, which found it closed when it started, waits
 /// for that (<see cref="WaitUntilOpenAsync"/>) rather than staying idle. Requests from users don't ask the gate: their
 /// writes answer 503 from the store itself. Snapshots need no gate, the kit store writes none while

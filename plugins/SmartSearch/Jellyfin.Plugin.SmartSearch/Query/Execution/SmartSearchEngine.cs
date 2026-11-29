@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
@@ -13,6 +14,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Querying;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.SmartSearch.Query.Execution;
 
@@ -36,6 +38,10 @@ namespace Jellyfin.Plugin.SmartSearch.Query.Execution;
 /// library sets), <c>SearchTimeoutSeconds</c> (linked with the caller's token, checked by the planner's reads, the
 /// membership and between batches), and <see cref="EngineSlots"/>. Past a limit the search is refused
 /// (<see cref="SmartSearchRefusedException"/>), never cut short.</para>
+/// <para><b>Log</b>: a timeout at Warning; a busy refusal at Warning at most once a minute, the others at Debug. Both at
+/// Debug for a dynamic collection's run, whose runner logs the stop with its collection (DefinitionRunner.LogStop); a search
+/// or evaluation that took more than half of <c>SearchTimeoutSeconds</c> at Information; every evaluation, and a refusal
+/// as too broad, at Debug. User ids and counts only: never a rule's values, which are what the user searched for.</para>
 /// </remarks>
 internal sealed class SmartSearchEngine : ISmartSearchEngine
 {
@@ -48,6 +54,9 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
     // Appended to the query's hash for a search with the scope alone pushed down (a hash is hex, so it can't clash).
     private const string ScopeOnlyHashSuffix = ":scope-only";
 
+    // At most one busy Warning a minute: under load every refused search would otherwise write one.
+    private static readonly TimeSpan BusyWarningInterval = TimeSpan.FromMinutes(1);
+
     private readonly QueryPlanner _planner;
     private readonly QueryCanonicalizer _canonicalizer;
     private readonly LibraryAccess _access;
@@ -59,6 +68,8 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
     private readonly Func<EngineSettings> _settings;
     private readonly Func<EvaluationEnvironment> _environment;
     private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private long _lastBusyWarningTicks;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SmartSearchEngine"/> class.
@@ -74,6 +85,7 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
     /// <param name="settings">The settings, read on each evaluation.</param>
     /// <param name="environment">A fresh evaluation environment (now, the time zone, the rating scores).</param>
     /// <param name="time">The clock (the timeout's timer and the elapsed time).</param>
+    /// <param name="logger">The engine's logger.</param>
     public SmartSearchEngine(
         QueryPlanner planner,
         QueryCanonicalizer canonicalizer,
@@ -85,7 +97,8 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
         EngineSlots slots,
         Func<EngineSettings> settings,
         Func<EvaluationEnvironment> environment,
-        TimeProvider time)
+        TimeProvider time,
+        ILogger<SmartSearchEngine> logger)
     {
         ArgumentNullException.ThrowIfNull(planner);
         ArgumentNullException.ThrowIfNull(canonicalizer);
@@ -98,6 +111,7 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
         _planner = planner;
         _canonicalizer = canonicalizer;
         _access = access;
@@ -109,6 +123,7 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
         _settings = settings;
         _environment = environment;
         _time = time;
+        _logger = logger;
     }
 
     /// <inheritdoc />
@@ -123,17 +138,28 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
         }
 
         var started = _time.GetTimestamp();
-        using var slot = await _slots.EnterAsync(EvaluationPurpose.Search, user.Id, cancellationToken).ConfigureAwait(false);
+        using var slot = await EnterAsync(EvaluationPurpose.Search, user.Id, cancellationToken).ConfigureAwait(false);
         var settings = _settings();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(settings.SearchTimeoutSeconds), _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            return Search(query, user, page, settings, started, linked.Token);
+            var result = Search(query, user, page, settings, started, linked.Token);
+            LogFinished(EvaluationPurpose.Search, user.Id, result.Path, result.Items.Count, result.Elapsed, settings);
+            return result;
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw SmartSearchRefusedException.Timeout(settings.SearchTimeoutSeconds);
+            throw TimedOut(EvaluationPurpose.Search, user.Id, settings);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            throw PatternTimedOut(EvaluationPurpose.Search, user.Id);
+        }
+        catch (SmartSearchRefusedException ex) when (ex.Code == SmartSearchRefusedException.QueryTooBroadCode)
+        {
+            LogTooBroad(EvaluationPurpose.Search, user.Id, ex, settings);
+            throw;
         }
     }
 
@@ -148,7 +174,7 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
         ArgumentNullException.ThrowIfNull(context);
         var evaluationUser = context.EvaluationUser;
         var started = _time.GetTimestamp();
-        using var slot = await _slots.EnterAsync(context.Purpose, evaluationUser?.Id, cancellationToken).ConfigureAwait(false);
+        using var slot = await EnterAsync(context.Purpose, evaluationUser?.Id, cancellationToken).ConfigureAwait(false);
         var settings = _settings();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(settings.SearchTimeoutSeconds), _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
@@ -174,13 +200,33 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
                 return new EvaluationResult([], 0, plan, [], _time.GetElapsedTime(started));
             }
 
-            // The planner never gives the auto-collections the Fast path (it needs the whole set, the collapse and the final IsVisible).
+            // The planner never gives the dynamic collections the Fast path (it needs the whole set, the collapse and the final IsVisible).
             var result = _residual.Run(plan, query, evaluationUser, budget, RandomNumberGenerator.GetInt32(int.MaxValue), linked.Token, context.RatingsViewerId ?? evaluationUser?.Id, context.WholeSets, context.ItemCache, scopeIds);
-            return new EvaluationResult(result.OrderedIds, result.CandidateCount, plan, [], _time.GetElapsedTime(started));
+            var elapsed = _time.GetElapsedTime(started);
+            _logger.LogDebug(
+                "Evaluated a query ({Purpose}) for user {UserId}: {Candidates} candidates, {Matches} matches, {Batches} batches, {ElapsedMs} ms, candidates from the pass's cache: {FromPassCache}",
+                context.Purpose,
+                evaluationUser?.Id,
+                result.CandidateCount,
+                result.OrderedIds.Count,
+                result.Batches,
+                (long)elapsed.TotalMilliseconds,
+                scopeIds is not null);
+            LogFinished(context.Purpose, evaluationUser?.Id, plan.Path, result.OrderedIds.Count, elapsed, settings);
+            return new EvaluationResult(result.OrderedIds, result.CandidateCount, plan, [], elapsed);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw SmartSearchRefusedException.Timeout(settings.SearchTimeoutSeconds);
+            throw TimedOut(context.Purpose, evaluationUser?.Id, settings);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            throw PatternTimedOut(context.Purpose, evaluationUser?.Id);
+        }
+        catch (SmartSearchRefusedException ex) when (ex.Code == SmartSearchRefusedException.QueryTooBroadCode)
+        {
+            LogTooBroad(context.Purpose, evaluationUser?.Id, ex, settings);
+            throw;
         }
     }
 
@@ -219,7 +265,8 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
 
         // Planning reads the database (a Library rule's items, the facts), so it takes a slot, the budget and the timeout
         // like an evaluation.
-        using var slot = await _slots.EnterAsync(purpose == PlanPurpose.Search ? EvaluationPurpose.Search : EvaluationPurpose.Preview, user?.Id, cancellationToken).ConfigureAwait(false);
+        var evaluation = purpose == PlanPurpose.Search ? EvaluationPurpose.Search : EvaluationPurpose.Preview;
+        using var slot = await EnterAsync(evaluation, user?.Id, cancellationToken).ConfigureAwait(false);
         var settings = _settings();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(settings.SearchTimeoutSeconds), _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
@@ -230,7 +277,68 @@ internal sealed class SmartSearchEngine : ISmartSearchEngine
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw SmartSearchRefusedException.Timeout(settings.SearchTimeoutSeconds);
+            throw TimedOut(evaluation, user?.Id, settings);
+        }
+    }
+
+    // A slot (EngineSlots); a refusal as busy is logged here, where the engine knows what was refused.
+    private async Task<IDisposable> EnterAsync(EvaluationPurpose purpose, Guid? userId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _slots.EnterAsync(purpose, userId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (SmartSearchRefusedException ex) when (ex.Code == SmartSearchRefusedException.BusyCode)
+        {
+            var now = _time.GetUtcNow().UtcTicks;
+            var last = Interlocked.Read(ref _lastBusyWarningTicks);
+            if (purpose != EvaluationPurpose.AutoCollection && now - last >= BusyWarningInterval.Ticks && Interlocked.CompareExchange(ref _lastBusyWarningTicks, now, last) == last)
+            {
+                _logger.LogWarning("A query ({Purpose}) for user {UserId} was refused as busy: no search slot came free while it waited (MaxConcurrentSearches, or the user's own searches); further refusals within a minute are logged at Debug", purpose, userId);
+            }
+            else
+            {
+                _logger.LogDebug("A query ({Purpose}) for user {UserId} was refused as busy", purpose, userId);
+            }
+
+            throw;
+        }
+    }
+
+    private SmartSearchRefusedException TimedOut(EvaluationPurpose purpose, Guid? userId, EngineSettings settings)
+    {
+        // A dynamic collection's run: the runner logs the stop once, with the collection, and repeats at Debug.
+        _logger.Log(
+            purpose == EvaluationPurpose.AutoCollection ? LogLevel.Debug : LogLevel.Warning,
+            "A query ({Purpose}) for user {UserId} was stopped after {Seconds} s (SearchTimeoutSeconds)",
+            purpose,
+            userId,
+            settings.SearchTimeoutSeconds);
+        return SmartSearchRefusedException.Timeout(settings.SearchTimeoutSeconds);
+    }
+
+    // The regex operator is switched off (QueryOperators.Dormant): this only answers a pattern's match timeout as a
+    // refusal rather than a server error, should it ever be switched on.
+    private SmartSearchRefusedException PatternTimedOut(EvaluationPurpose purpose, Guid? userId)
+    {
+        _logger.LogWarning("A query ({Purpose}) for user {UserId} was stopped: a text pattern took too long to match", purpose, userId);
+        return SmartSearchRefusedException.PatternTimeout();
+    }
+
+    private void LogTooBroad(EvaluationPurpose purpose, Guid? userId, SmartSearchRefusedException refusal, EngineSettings settings)
+        => _logger.LogDebug("A query ({Purpose}) for user {UserId} was refused as too broad: at least {Candidates} candidates, at most {MaxCandidates} allowed", purpose, userId, refusal.CandidateCount, settings.MaxCandidates);
+
+    // Information when a query took more than half of the time it is allowed; Debug for every other search.
+    private void LogFinished(EvaluationPurpose purpose, Guid? userId, QueryPlanPath path, int items, TimeSpan elapsed, EngineSettings settings)
+    {
+        var milliseconds = (long)elapsed.TotalMilliseconds;
+        if (elapsed.TotalSeconds * 2 > settings.SearchTimeoutSeconds)
+        {
+            _logger.LogInformation("A query ({Purpose}) for user {UserId} took {ElapsedMs} ms, more than half of SearchTimeoutSeconds ({Seconds} s); {Path} path", purpose, userId, milliseconds, settings.SearchTimeoutSeconds, path);
+        }
+        else if (purpose == EvaluationPurpose.Search)
+        {
+            _logger.LogDebug("Searched for user {UserId}: {Path} path, {Items} items on the page, {ElapsedMs} ms", userId, path, items, milliseconds);
         }
     }
 

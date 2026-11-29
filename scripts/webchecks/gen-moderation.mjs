@@ -29,7 +29,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { VERSION } from './userratings-version.mjs';
+import { EXPECTED_VERSION_JS } from './userratings-version.mjs';
 
 const outIndex = process.argv.indexOf('--out');
 const folder = outIndex > 0 ? path.resolve(process.argv[outIndex + 1]) : path.dirname(fileURLToPath(import.meta.url));
@@ -112,8 +112,8 @@ function signIn(user, layout, emulate) {
         { name: 'sign in as ' + user, login: user },
         { name: (layout || 'desktop') + ' layout', eval: !layout || layout === 'desktop' ? "(localStorage.removeItem('layout'), true)" : `(localStorage.setItem('layout', '${layout}'), true)` },
         { name: 'reload', reload: true },
-        { name: `${user}: User Ratings ${VERSION} started`, waitFor: "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)", timeout: 40000 },
-        { name: 'the served script is ' + VERSION, assert: `window.__jfkit.jfur.version === '${VERSION}'`, message: 'User Ratings ' + VERSION + ' is not the script the page loaded' }
+        { name: `${user}: User Ratings started`, waitFor: "!!window.ApiClient && !!ApiClient.getCurrentUserId() && !!(window.__jfkit && window.__jfkit.jfur)", timeout: 40000 },
+        { name: "the served script is this checkout's build for the sandbox's Jellyfin line", assert: `window.__jfkit.jfur.version === ${EXPECTED_VERSION_JS}`, message: "the page loaded another build of User Ratings And Reviews than this checkout's" }
     );
     return steps;
 }
@@ -262,7 +262,7 @@ const desktop = [
     noneLeft(['movieId', 'taggedId'])
 ];
 
-write('userratings-moderation-desktop.json', `User Ratings ${VERSION}, moderation: in the default sandbox as admin, the desktop layout: the settings page's Moderation tab with viewer's reviews of Long Test Movie and Tagged Movie, viewer2's of Long Test Movie and a synthetic member's with a long right-to-left name (created for the run, its password random and kept nowhere): its first requests only reads; every name, title, star count and review as text (a review's markup-looking part no element) and isolated; the search (server-side), Clear filters, "Only viewer" and its chip; Remove text only after its dry run (one DELETE without dryRun=false, the focus on Cancel), with the reason Spoiler, the dry run's token sent back, the stars kept on the server and the log's row with no word of the review; Remove rating and review (its own dry run on the choice); a stale token: viewer edits the review between the dry run and Remove, the 409 shows "changed" with the dry run again and nothing removed, then the second Remove removes; Enter on a Remove… and Escape: the focus back on it. Every rating on both movies removed and the synthetic member deleted at the end.`, desktop);
+write('userratings-moderation-desktop.json', `User Ratings, moderation: in the default sandbox as admin, the desktop layout: the settings page's Moderation tab with viewer's reviews of Long Test Movie and Tagged Movie, viewer2's of Long Test Movie and a synthetic member's with a long right-to-left name (created for the run, its password random and kept nowhere): its first requests only reads; every name, title, star count and review as text (a review's markup-looking part no element) and isolated; the search (server-side), Clear filters, "Only viewer" and its chip; Remove text only after its dry run (one DELETE without dryRun=false, the focus on Cancel), with the reason Spoiler, the dry run's token sent back, the stars kept on the server and the log's row with no word of the review; Remove rating and review (its own dry run on the choice); a stale token: viewer edits the review between the dry run and Remove, the 409 shows "changed" with the dry run again and nothing removed, then the second Remove removes; Enter on a Remove… and Escape: the focus back on it. Every rating on both movies removed and the synthetic member deleted at the end.`, desktop);
 
 // ---------------------------------------------------------------------------------------------------------- TV
 
@@ -301,7 +301,7 @@ const tv = [
     noneLeft(['movieId', 'taggedId'])
 ];
 
-write('userratings-moderation-tv.json', `User Ratings ${VERSION}, moderation in the TV layout: in the default sandbox as admin in jellyfin-web 10.11.5's TV layout: the Moderation tab with the seeded reviews; OK on a Remove… opens the dialog with the focus on Cancel and its dry run; Down past the last control and Up past the first keep the focus inside it (no wrap, no way out) and the page where it was; Back (keyCode 461) closes it with the focus back on its Remove…; OK, Remove and OK remove the review, the focus on a Remove… of the list, never the page's body. Every rating on both movies removed and the synthetic member deleted at the end.`, tv);
+write('userratings-moderation-tv.json', `User Ratings, moderation in the TV layout: in the default sandbox as admin in jellyfin-web 10.11.5's TV layout: the Moderation tab with the seeded reviews; OK on a Remove… opens the dialog with the focus on Cancel and its dry run; Down past the last control and Up past the first keep the focus inside it (no wrap, no way out) and the page where it was; Back (keyCode 461) closes it with the focus back on its Remove…; OK, Remove and OK remove the review, the focus on a Remove… of the list, never the page's body. Every rating on both movies removed and the synthetic member deleted at the end.`, tv);
 
 // ---------------------------------------------------------------------------------------------------------- phone
 
@@ -328,7 +328,7 @@ const phone = [
     noneLeft(['movieId', 'taggedId'])
 ];
 
-write('userratings-moderation-phone.json', `User Ratings ${VERSION}, moderation under touch: in the default sandbox as admin on a 375x812 phone with touch: the Moderation tab with the seeded reviews: no sideways scroll; the rows as cards, no header, each cell with its column's name; every button, select and field of the tab at least 44 px high; the synthetic member's long right-to-left name isolated (dir="auto", unicode-bidi: isolate) and inside the screen; the dialog of Remove… inside the screen with every control at least 44 px and the name isolated; Cancel keeps the review. Every rating on both movies removed and the synthetic member deleted at the end.`, phone);
+write('userratings-moderation-phone.json', `User Ratings, moderation under touch: in the default sandbox as admin on a 375x812 phone with touch: the Moderation tab with the seeded reviews: no sideways scroll; the rows as cards, no header, each cell with its column's name; every button, select and field of the tab at least 44 px high; the synthetic member's long right-to-left name isolated (dir="auto", unicode-bidi: isolate) and inside the screen; the dialog of Remove… inside the screen with every control at least 44 px and the name isolated; Cancel keeps the review. Every rating on both movies removed and the synthetic member deleted at the end.`, phone);
 
 // ---------------------------------------------------------------------------------------------------------- the details page
 
@@ -411,11 +411,11 @@ function inline(opts) {
 }
 
 const desktopInline = inline({ label: 'desktop', layout: null, item: 'movieId', movie: 'Long Test Movie', shot: 'desktop' });
-write('userratings-remove-desktop.json', `User Ratings ${VERSION}, a review removed from the details page: in the default sandbox, desktop layout, on Long Test Movie with viewer's, viewer2's and the admin's own reviews: viewer sees no "Remove…" on any review; the admin sees one on viewer's and on viewer2's and none on their own, named for the member; Remove text only after its dry run (the focus on Cancel, the name isolated): viewer's row stays with its stars and no review, the stars kept on the server; Remove rating and review on viewer2's after its own dry run; each real run sent its dry run's token; the focus stays in the section; the summary counts two ratings; the chip and the Rate button as before. Every rating on the movie removed at the end.`, desktopInline);
+write('userratings-remove-desktop.json', `User Ratings, a review removed from the details page: in the default sandbox, desktop layout, on Long Test Movie with viewer's, viewer2's and the admin's own reviews: viewer sees no "Remove…" on any review; the admin sees one on viewer's and on viewer2's and none on their own, named for the member; Remove text only after its dry run (the focus on Cancel, the name isolated): viewer's row stays with its stars and no review, the stars kept on the server; Remove rating and review on viewer2's after its own dry run; each real run sent its dry run's token; the focus stays in the section; the summary counts two ratings; the chip and the Rate button as before. Every rating on the movie removed at the end.`, desktopInline);
 const experimentalInline = inline({ label: 'experimental', layout: 'experimental', item: 'movieId', movie: 'Long Test Movie', shot: 'experimental' });
-write('userratings-remove-experimental.json', `User Ratings ${VERSION}, a review removed from the details page: in the default sandbox, jellyfin-web 10.11.5's experimental layout: the details page's "Remove…" as in userratings-remove-desktop.json: none for viewer; the admin's on the other members' reviews only; Remove text only and Remove rating and review, each after its dry run; the chip and the Rate button as before. Every rating on the movie removed at the end.`, experimentalInline);
+write('userratings-remove-experimental.json', `User Ratings, a review removed from the details page: in the default sandbox, jellyfin-web 10.11.5's experimental layout: the details page's "Remove…" as in userratings-remove-desktop.json: none for viewer; the admin's on the other members' reviews only; Remove text only and Remove rating and review, each after its dry run; the chip and the Rate button as before. Every rating on the movie removed at the end.`, experimentalInline);
 const jeInline = inline({ label: 'je', layout: null, item: 'taggedId', movie: 'Tagged Movie', shot: 'je' });
 jeInline.splice(jeInline.findIndex((s) => s.name && s.name.indexOf('je: viewer\'s and viewer2\'s reviews shown') === 0), 0,
     { name: 'je: Jellyfin Enhanced loaded and its Reviews drawn on Tagged Movie', waitFor: '!!window.JellyfinEnhanced && !!document.querySelector(\'#itemDetailPage:not(.hide) .jellyfin-enhanced-reviews, #itemDetailPage:not(.hide) [class*="je-reviews"], #itemDetailPage:not(.hide) .tmdb-reviews-section\')', timeout: 20000, optional: true },
     { name: 'je: JE\'s parts, recorded', eval: `${P}.jeReviews()`, full: true, optional: true });
-write('userratings-remove-je.json', `User Ratings ${VERSION}, a review removed next to Jellyfin Enhanced 12.14: in the je sandbox on Tagged Movie, beside Jellyfin Enhanced's Reviews: the details page's "Remove…" as in userratings-remove-desktop.json: none for viewer; the admin's on the other members' reviews only; Remove text only and Remove rating and review, each after its dry run; the chip and the Rate button as before. Every rating on the movie removed at the end; no setting is changed.`, jeInline);
+write('userratings-remove-je.json', `User Ratings, a review removed next to Jellyfin Enhanced 12.14: in the je sandbox on Tagged Movie, beside Jellyfin Enhanced's Reviews: the details page's "Remove…" as in userratings-remove-desktop.json: none for viewer; the admin's on the other members' reviews only; Remove text only and Remove rating and review, each after its dry run; the chip and the Rate button as before. Every rating on the movie removed at the end; no setting is changed.`, jeInline);

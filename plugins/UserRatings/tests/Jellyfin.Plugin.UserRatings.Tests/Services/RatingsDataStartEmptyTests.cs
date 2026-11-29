@@ -15,7 +15,7 @@ using Xunit;
 namespace Jellyfin.Plugin.UserRatings.Tests.Services;
 
 /// <summary>
-/// Start empty (0.3.19.0): a damaged database with no snapshot that passes had no way on from the Data
+/// Start empty: a damaged database with no snapshot that passes had no way on from the Data
 /// tab. <c>POST Admin/Data/StartEmpty</c> moves it to a quarantine folder and starts a new empty one, for an admin with every
 /// library or an API key, under the runner's hold, with a <c>StartEmpty</c> log row.
 /// </summary>

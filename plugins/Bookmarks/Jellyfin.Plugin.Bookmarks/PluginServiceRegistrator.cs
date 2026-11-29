@@ -17,6 +17,7 @@ using Jellyfin.Plugin.Kit.Web;
 using Jellyfin.Plugin.Kit.Web.Pages;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -45,7 +46,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddEmbeddedScript();
 
         // Page hosting: the shells of GET /Bookmarks/Pages/{key}, and the Plugin Pages registration in
-        // Auto/PluginPagesOnly mode, for My Bookmarks, My Clips and the developer demo's pages (BookmarksKit).
+        // Auto/PluginPagesOnly mode, for My Bookmarks and My Clips (BookmarksKit).
         serviceCollection.AddKitPages();
 
         // Diagnostics: the ClientHealth reports browsers send when a jellyfin-web anchor is
@@ -60,12 +61,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddKitJellyfinEnhanced();
         serviceCollection.AddSingleton<IPluginConfigurationProvider, PluginConfigurationProvider>();
         serviceCollection.AddSingleton<BookmarkPaths>();
-        // Schema 2: a 1.0 file is upgraded on first use, with the clip folders and user names seeded from the plugin's
-        // paths, its settings and the server's users.
+        // The bookmark store. A file at schema 1 is upgraded on first use, with the clip folders and user names seeded
+        // from the plugin's paths, its settings and the server's users.
         serviceCollection.AddSingleton<IBookmarkStore>(services =>
         {
             var paths = services.GetRequiredService<BookmarkPaths>();
-            var logger = BookmarksKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Storage");
+            var logger = services.KitLogger(KitLogComponents.Storage);
             var migration = BookmarkStoreMigration1To2.Create(
                 paths,
                 services.GetRequiredService<IPluginConfigurationProvider>(),
@@ -82,7 +83,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         // Clip files: every delete, move and serve goes through ClipFileOps and its guard, which tells the My Clips list's
         // ClipStateCache (below) about every file it moves into place or deletes. When the clip worker starts, the janitor
         // deletes the stale .partial files of jobs an earlier run didn't finish and retries the files an automatic delete
-        // couldn't delete. Since 1.2.0 it also confirms a clip folder (an admin's, or the default folder made again after it
+        // couldn't delete. It also confirms a clip folder (an admin's, or the default folder made again after it
         // was deleted), marking its clips missing on the lifecycle's clock.
         serviceCollection.AddSingleton(services => new ClipFileOps(
             services.GetRequiredService<IBookmarkStore>(),
@@ -90,13 +91,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<ClipStateCache>(),
             services.GetRequiredService<BookmarkPaths>(),
             services.GetRequiredService<ILogger<ClipFileOps>>(),
-            BookmarksKit.Options.Clock(services))
+            services.KitClock())
         {
             Artwork = () => services.GetRequiredService<ClipArtwork>()
         });
         serviceCollection.AddSingleton<PartialFileJanitor>();
 
-        // A clip's video's artwork beside its file (since 1.3.0 / 2.1.0, GiveClipsVideoArtwork): written when a clip is made
+        // A clip's video's artwork beside its file (GiveClipsVideoArtwork): written when a clip is made
         // or renamed and daily, the orphaned files deleted after a delete and daily. ClipFileOps' hooks resolve it when first
         // used, since it takes ClipFileOps itself.
         serviceCollection.AddSingleton<IClipArtworkSource>(services => new LibraryClipArtworkSource(
@@ -104,7 +105,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<MediaBrowser.Controller.Providers.IProviderManager>(),
             services.GetRequiredService<MediaBrowser.Model.IO.IFileSystem>(),
             services.GetRequiredService<ILogger<ClipArtwork>>()));
-        // Since 1.7.0 / 2.5.0 (UseClipFirstFrameAsThumbnail): the clip's first frame as its poster and thumb, taken with
+        // With UseClipFirstFrameAsThumbnail: the clip's first frame as its poster and thumb, taken with
         // Jellyfin's ffmpeg (its encoder path read at every use) through the clip jobs' runner.
         serviceCollection.AddSingleton<IClipFrameExtractor>(services =>
         {
@@ -130,6 +131,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         // admin looks at those), the clips they hold; the renames' history kept for a restore.
         serviceCollection.AddKitDiagnosticsSource("ClipRenames", services => services.GetRequiredService<ClipFileOps>().DescribeRenames());
 
+        // What this server's ffmpeg can do for the clips: its version, the encoders Accurate clips and exports use, and
+        // what it can't make.
+        serviceCollection.AddKitDiagnosticsSource("Ffmpeg", services => FfmpegRequirements.Describe(services.GetRequiredService<IMediaEncoder>()));
+
         serviceCollection.AddSingleton<IFfmpegRunner, FfmpegRunner>();
         // A new clip's name follows the renames' rule of taken names (any record's path, a file waiting to be deleted, a
         // rename's paths, besides a file there and a .partial).
@@ -145,7 +150,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IClipExtractionService>(services => services.GetRequiredService<ClipExtractionService>());
         serviceCollection.AddHostedService(services => services.GetRequiredService<ClipExtractionService>());
 
-        // Playlist exports (since 1.5.0 / 2.3.0): a playlist's videos joined into one MP4 in the clip folder, one at a time,
+        // Playlist exports: a playlist's videos joined into one MP4 in the clip folder, one at a time,
         // under the clip jobs' rules (the clip worker's folder checks, the free-space guard, the clip file guard). Its worker
         // starts with the first export and stops when the server disposes it.
         serviceCollection.AddSingleton<IPlaylistExportLibrary>(services => new LibraryPlaylistExportLibrary(
@@ -174,14 +179,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ClipStateCache>();
         serviceCollection.AddSingleton<ClipLibraryLocations>();
 
-        // The warning that a clip folder is in a Movies or TV library (since 1.2.1): the settings page's check as the admin
+        // The warning that a clip folder is in a Movies or TV library: the settings page's check as the admin
         // types, and Diagnostics' ClipStorage.
         serviceCollection.AddSingleton(services => new ClipFolderInLibrary(
             services.GetRequiredService<ClipLibraryLocations>(),
             services.GetRequiredService<LibraryAccess>(),
             services.GetRequiredService<MediaBrowser.Controller.Library.IUserManager>(),
             services.GetRequiredService<BookmarkPaths>(),
-            BookmarksKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Clips")));
+            services.PluginLogger<ClipFolderInLibrary>()));
         serviceCollection.AddSingleton<ClipQueryService>();
         serviceCollection.AddSingleton<IBookmarkClips, ClipService>();
 
@@ -198,7 +203,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<IUserManager>(),
             services.GetRequiredService<IPluginConfigurationProvider>(),
             services.GetRequiredService<ILogger<AdminClipService>>(),
-            BookmarksKit.Options.Clock(services)));
+            services.KitClock()));
 
         // The missing-clip sweep, the daily maintenance's last step (AddBookmarkMaintenanceSteps, below):
         // clip files gone from a clip folder that is there marked missing, the marks of files that are back cleared, clip
@@ -213,65 +218,47 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             () => services.GetRequiredService<DetachedRecords>(),
             () => services.GetRequiredService<BookmarkIdentityService>(),
             services.GetRequiredService<ILogger<MissingClipSweep>>(),
-            BookmarksKit.Options.Clock(services)));
+            services.KitClock()));
         serviceCollection.AddKitDiagnosticsSource("ClipSweep", services => services.GetRequiredService<MissingClipSweep>().Describe());
 
-        // The clip folders for other plugins: Library Maintenance's Duplicates asks
-        // Integration/ClipRootsV1, whose source this hosted service is after the startup gate, also while the data is
-        // read-only; Diagnostics' ClipRoots entry shows what it answers.
+        // The clip folders for other plugins: Integration/ClipRootsV1 answers them, with this hosted service as its
+        // source after the startup gate, also while the data is read-only; Diagnostics' ClipRoots entry shows what it
+        // answers. No plugin in this repository asks it yet.
         serviceCollection.AddHostedService<ClipRootsFacadeService>();
         serviceCollection.AddKitDiagnosticsSource("ClipRoots", _ => ClipRootsFacadeService.Describe());
 
-        // Item identity: the move-journal reader and the resolver, which Bookmarks' identity service
-        // (below) and the developer identity demo behind EnableIdentityDemo (off by default) use.
+        // Item identity: the move-journal reader and the resolver, which Bookmarks' identity service (below) uses.
         serviceCollection.AddKitIdentity();
-        serviceCollection.AddSingleton<IBookmarkIdentityDemo>(services => new BookmarkIdentityDemo(
-            services.GetRequiredService<IPluginConfigurationProvider>(),
-            services.GetRequiredService<MediaBrowser.Controller.Library.ILibraryManager>(),
-            services.GetRequiredService<IdentityResolver>(),
-            services.GetRequiredService<MoveJournalReader>()));
+#if KIT_DEMOS
+        KitDemoServices.AddIdentityDemo(serviceCollection);
+#endif
 
         // Library changes: the kit's monitor batches Jellyfin's item events for the consumers below, each
         // created on its own (one that can't be created costs only itself, and is tried again every minute), and
         // Library/BookmarksPostScanTask flushes it as a full pass inside every scan (before Jellyfin's own post-scan tasks,
-        // whose changes come in the batch right after the scan). The consumers: Bookmarks' identity service (below), and the
-        // developer demos behind EnableLibraryChangeDemo and EnableLibraryDemo (off by default, taking no change then).
+        // whose changes come in the batch right after the scan). The consumer is Bookmarks' identity service (below).
         serviceCollection.AddKitLibraryChanges();
-        serviceCollection.AddSingleton(services => new BookmarkLibraryChangeDemo(
-            services.GetRequiredService<IPluginConfigurationProvider>(),
-            services.GetRequiredService<MediaBrowser.Controller.Library.ILibraryManager>()));
-        serviceCollection.AddKitLibraryConsumer<BookmarkLibraryChangeDemo>();
-        serviceCollection.AddSingleton<IBookmarkLibraryChangeDemo>(services => services.GetRequiredService<BookmarkLibraryChangeDemo>());
+#if KIT_DEMOS
+        KitDemoServices.AddLibraryChangeDemo(serviceCollection);
+#endif
 
         // Users and data: the deleted-user policy on Jellyfin's UserDeletedEventArgs (KeepAsOrphan by
         // default: bookmarks without a clip file deleted, those with one kept as tombstones), the reconciler (orphans only,
-        // never a deletion), and the Users entry of Diagnostics. The owners, each created on its own: the bookmark store
-        // and the developer user data demo behind EnableUserDataDemo (off by default, holding nothing then).
+        // never a deletion), and the Users entry of Diagnostics. The owner is the bookmark store.
         serviceCollection.AddKitUsers();
         serviceCollection.AddSingleton(services => new BookmarkUserDataOwner(
             services.GetRequiredService<IBookmarkStore>(),
             services.GetRequiredService<BackgroundWriteGate>(),
             services.GetRequiredService<ClipFileOps>(),
             () => services.GetRequiredService<IClipExtractionService>(),
-            services.GetRequiredService<BookmarkPaths>().SnapshotsDirectory,
-            BookmarksKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Users"),
-            BookmarksKit.Options.Clock(services),
+            services.PluginLogger<BookmarkUserDataOwner>(),
+            services.KitClock(),
             () => services.GetRequiredService<DetachedRecords>(),
             () => services.GetRequiredService<BookmarkIdentityService>()));
         serviceCollection.AddKitUserDataOwner<BookmarkUserDataOwner>();
-        serviceCollection.AddSingleton(services => new UserDataDemoOwner(
-            services.GetRequiredService<IPluginConfigurationProvider>(),
-            services.GetRequiredService<BookmarkPaths>().UserDataDemoFile,
-            services.GetRequiredService<BookmarkPaths>().SnapshotsDirectory,
-            BookmarksKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Storage")));
-        serviceCollection.AddKitUserDataOwner<UserDataDemoOwner>();
-        serviceCollection.AddSingleton<IBookmarkUserDataDemo>(services => new BookmarkUserDataDemo(
-            services.GetRequiredService<IPluginConfigurationProvider>(),
-            services.GetRequiredService<UserDataDemoOwner>(),
-            services.GetRequiredService<UserReconciler>(),
-            services.GetRequiredService<MediaBrowser.Controller.Library.IUserManager>(),
-            applicationHost,
-            BookmarksKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "UserDataDemo")));
+#if KIT_DEMOS
+        KitDemoServices.AddUserDataDemo(serviceCollection, applicationHost);
+#endif
 
         // The record lifecycle and library reads: the verify sweep (at startup after the gate, after library changes with
         // removed folders, daily), the detached records with their archive in data/bookmarks/archive, LibraryAccess and
@@ -283,39 +270,15 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddKitDetachedRecords();
         serviceCollection.AddKitMaintenance();
         serviceCollection.AddBookmarkMaintenanceSteps();
-
-        serviceCollection.AddSingleton(services => new LibraryDemoRecords(
-            services.GetRequiredService<IPluginConfigurationProvider>(),
-            services.GetRequiredService<MediaBrowser.Controller.Library.ILibraryManager>(),
-            () => services.GetRequiredService<AttachedRecordVerifier>(),
-            () => services.GetRequiredService<DetachedRecords>(),
-            services.GetRequiredService<BookmarkPaths>().LibraryDemoFile,
-            services.GetRequiredService<BookmarkPaths>().SnapshotsDirectory,
-            BookmarksKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "LibraryDemo"),
-            BookmarksKit.Options.Clock(services)));
-        // The kit creates each record owner and consumer on its own, so a demo that can't be created never stops the bookmarks'.
-        serviceCollection.AddKitRecordOwner<LibraryDemoRecords>();
-        serviceCollection.AddKitLibraryConsumer<LibraryDemoRecords>();
-        serviceCollection.AddSingleton<IBookmarkLibraryDemo>(services => new BookmarkLibraryDemo(
-            services.GetRequiredService<IPluginConfigurationProvider>(),
-            services.GetRequiredService<MediaBrowser.Controller.Library.ILibraryManager>(),
-            services.GetRequiredService<MediaBrowser.Controller.Library.IUserManager>(),
-            services.GetRequiredService<MediaBrowser.Controller.Library.IUserDataManager>(),
-            services.GetRequiredService<LibraryDemoRecords>(),
-            services.GetRequiredService<AttachedRecordVerifier>(),
-            services.GetRequiredService<DetachedRecords>(),
-            services.GetRequiredService<LibraryAccess>(),
-            services.GetRequiredService<FreshUserData>(),
-            applicationHost,
-            BookmarksKit.Options.Clock(services)));
+#if KIT_DEMOS
+        // Before the identity service, so the demo is the first record owner and consumer (see AddLibraryDemo).
+        KitDemoServices.AddLibraryDemo(serviceCollection, applicationHost);
+#endif
 
         // Bookmarks' identity service: the identity backfill and the move-journal catch-up after the
         // startup gate (hosted), the library-change consumer (detach, the verify sweep after removed folders, refresh,
         // reattach with the runtime-checked relink policy) and the bookmark store as the kit's record owner; idle while the
-        // data is read-only. Library Maintenance reaches it through Integration/ItemMovedHookV1. It comes after the developer
-        // demos: while a demo is on, the demo is the first owner and consumer, so its sandbox checks see its records detached
-        // by its own consumer before the verify sweep; while it is off (always, outside development) it takes no change and
-        // the kit leaves it alone, so the order changes nothing.
+        // data is read-only. Library Maintenance reaches it through Integration/ItemMovedHookV1.
         serviceCollection.AddSingleton(services => new BookmarkIdentityService(
             applicationHost,
             services.GetRequiredService<IBookmarkStore>(),
@@ -325,9 +288,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             () => services.GetRequiredService<AttachedRecordVerifier>(),
             () => services.GetRequiredService<DetachedRecords>(),
             services.GetRequiredService<IPluginConfigurationProvider>(),
-            services.GetRequiredService<BookmarkPaths>().SnapshotsDirectory,
-            BookmarksKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Identity"),
-            BookmarksKit.Options.Clock(services)));
+            services.PluginLogger<BookmarkIdentityService>(),
+            services.KitClock()));
         serviceCollection.AddHostedService(services => services.GetRequiredService<BookmarkIdentityService>());
         serviceCollection.AddKitRecordOwner<BookmarkIdentityService>();
         serviceCollection.AddKitLibraryConsumer<BookmarkIdentityService>();
@@ -335,7 +297,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IBookmarkRecordsAdmin>(services => new BookmarkRecordsAdmin(
             services.GetRequiredService<UserReconciler>(),
             services.GetRequiredService<DetachedRecords>(),
-            services.GetRequiredService<BookmarkIdentityService>()));
+            services.GetRequiredService<BookmarkIdentityService>(),
+            services.GetRequiredService<ILogger<BookmarkRecordsAdmin>>()));
 
         // The Jellyfin Enhanced bookmark import: every user's JE bookmark.json through the kit's
         // reader (read-only), matched as each bookmark's owner through the kit's resolver, a dry run first, then one write of
@@ -348,9 +311,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<MediaBrowser.Controller.Library.IUserManager>(),
             services.GetRequiredService<IdentityResolver>(),
             services.GetRequiredService<MoveJournalReader>(),
-            services.GetRequiredService<BookmarkPaths>().SnapshotsDirectory,
-            BookmarksKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "JeImport"),
-            BookmarksKit.Options.Clock(services)));
+            services.PluginLogger<JellyfinEnhancedBookmarkImporter>(),
+            services.KitClock()));
         serviceCollection.AddSingleton<IBookmarkJeImport>(services => services.GetRequiredService<JellyfinEnhancedBookmarkImporter>());
         serviceCollection.AddKitDiagnosticsSource("JeImport", services => services.GetRequiredService<JellyfinEnhancedBookmarkImporter>().Describe());
 
@@ -362,12 +324,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         // The settings page's tools: export and import of the bookmark data with its archive, the snapshots and Restore
         // snapshot, the daily maintenance run now, and the bookmark shortcut's check through the kit's shortcut policy;
-        // since 1.2.0 an admin's confirmation of a clip folder the
-        // missing-clip sweep left out ("This is the clip folder; its clips are gone").
+        // and an admin's confirmation of a clip folder the missing-clip sweep left out ("This is the clip folder; its
+        // clips are gone").
         serviceCollection.AddSingleton<IBookmarkAdminTools>(services => new BookmarkAdminTools(
             services.GetRequiredService<IPluginConfigurationProvider>(),
             services.GetRequiredService<IBookmarkStore>(),
-            services.GetRequiredService<BookmarkPaths>().SnapshotsDirectory,
             services.GetRequiredService<UserReconciler>(),
             services.GetRequiredService<MediaBrowser.Controller.Library.IUserManager>(),
             services.GetRequiredService<DetachedRecords>(),
@@ -376,14 +337,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             services.GetRequiredService<JellyfinEnhancedDiagnostics>(),
             () => services.GetService<MediaBrowser.Model.Tasks.ITaskManager>(),
             applicationHost.SystemId,
-            BookmarksKit.Options.CreateLogger(services.GetRequiredService<ILoggerFactory>(), "Data"),
-            BookmarksKit.Options.Clock(services),
+            services.PluginLogger<BookmarkAdminTools>(),
+            services.KitClock(),
             () => services.GetService<MissingClipSweep>(),
             services.GetRequiredService<ClipFileOps>(),
             () => services.GetService<ClipFolderInLibrary>()));
     }
 
-    // Diagnostics' ClipStorage with the warning that the clip folder is in a Movies or TV library (since 1.2.1), when the
+    // Diagnostics' ClipStorage with the warning that the clip folder is in a Movies or TV library, when the
     // libraries' folders can be read here.
     private static IDictionary<string, object?> ClipFolderWarnings(IServiceProvider services, IDictionary<string, object?> clipStorage)
         => services.GetService<ClipFolderInLibrary>()?.AddTo(clipStorage) ?? clipStorage;

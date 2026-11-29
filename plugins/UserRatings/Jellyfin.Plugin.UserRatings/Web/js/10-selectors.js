@@ -25,7 +25,7 @@ function findAnchor(name, scope) {
 
 // The User Ratings view of the current route ('details'), or null.
 function currentRatingsView() {
-    const path = String(window.location.hash || '').replace(/^#!?/, '').split('?')[0];
+    const path = kit.route.path();
     const names = Object.keys(RATINGS_VIEWS);
     for (let i = 0; i < names.length; i++) {
         if (path === RATINGS_VIEWS[names[i]].route) {

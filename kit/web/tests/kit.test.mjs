@@ -129,7 +129,7 @@ test("headerButton: a header button shaped like jellyfin-web's own, its click th
     assert.equal(prevented, true);
 });
 
-test('osdButton, detailButton and section give Bookmarks 1.0 its native markup', () => {
+test('osdButton, detailButton and section have jellyfin-web\'s own markup', () => {
     const { kit } = setup();
     let pressed = 0;
     const osd = kit.osdButton({ className: 'btnX', icon: 'bookmarks', title: 'Bookmarks', onClick: () => pressed++ });
@@ -1093,7 +1093,7 @@ test('storage.names lists this plugin\'s entries that start with a name, without
 
 // -------------------------------------------------------------------------------------------------- format
 
-test('format.time and parseTime keep Bookmarks 1.0\'s formats', () => {
+test('format.time and parseTime: h:mm:ss with optional tenths, and back to ticks', () => {
     const { kit } = setup();
     const f = kit.format;
     assert.equal(f.time(0), '0:00');
@@ -1111,7 +1111,7 @@ test('format.time and parseTime keep Bookmarks 1.0\'s formats', () => {
     assert.ok(Number.isNaN(f.parseTime('1.5:00')));
 });
 
-test('format.size, date and stars', () => {
+test('format.size and date', () => {
     const { kit } = setup();
     const f = kit.format;
     assert.equal(f.size(undefined), '');
@@ -1121,9 +1121,27 @@ test('format.size, date and stars', () => {
     assert.equal(f.date('not a date'), '');
     assert.notEqual(f.date('2026-09-29T10:00:00Z'), '');
     assert.notEqual(f.dateTime(new Date(0)), '');
-    assert.deepEqual(plain(f.stars(3.74)), { value: 3.5, full: 3, half: 1, empty: 1, label: '3.5 out of 5' });
-    assert.deepEqual(plain(f.stars(9)), { value: 5, full: 5, half: 0, empty: 0, label: '5 out of 5' });
-    assert.deepEqual(plain(f.stars(null)), { value: 0, full: 0, half: 0, empty: 5, label: '0 out of 5' });
+});
+
+test('format.date, dateTime and ago are empty for a value that names no moment, never 1 January 1970', () => {
+    const { kit, page } = setup();
+    const f = kit.format;
+    [null, undefined, '', '   ', 'not a date', NaN, Infinity, true, false, {}, [], new Date(NaN)].forEach((value) => {
+        assert.equal(f.date(value), '', 'date(' + String(value) + ')');
+        assert.equal(f.dateTime(value), '', 'dateTime(' + String(value) + ')');
+        assert.equal(f.ago(value), '', 'ago(' + String(value) + ')');
+    });
+    // A Date (of this page or another realm), an ISO string and a number of milliseconds are moments, the epoch too.
+    const iso = '2026-09-29T10:00:00Z';
+    const expected = new Date(iso).toLocaleString();
+    assert.equal(f.dateTime(iso), expected);
+    assert.equal(f.dateTime(new Date(iso)), expected);
+    assert.equal(f.dateTime(new page.context.Date(iso)), expected);
+    assert.equal(f.dateTime(Date.parse(iso)), expected);
+    assert.equal(f.date(iso), new Date(iso).toLocaleDateString());
+    assert.equal(f.dateTime(0), new Date(0).toLocaleString());
+    assert.equal(f.date(iso, { year: 'numeric' }), new Date(iso).toLocaleDateString(undefined, { year: 'numeric' }));
+    assert.equal(f.ago(new page.context.Date(page.context.Date.now() - 5000)), 'just now');
 });
 
 test('layout, je, env, t and hashParams', () => {
@@ -1664,4 +1682,573 @@ test('tvSectionJump: a section that is there but not shown (hidden by its plugin
     kit.rescan();
     await page.advance(200);
     assert.ok(jumpOf(dom));
+});
+
+// --------------------------------------------------------------------- ids, classes, routes, focus, settle
+
+test('id: one spelling for an id however it was written, and sameId compares in it', () => {
+    const { kit } = setup();
+    assert.equal(kit.id('AAAA0000-0000-0000-0000-00000000000B'), 'aaaa000000000000000000000000000b');
+    assert.equal(kit.id('aaaa000000000000000000000000000b'), 'aaaa000000000000000000000000000b', 'an id already in the form stays');
+    assert.equal(kit.id(null), '');
+    assert.equal(kit.id(undefined), '');
+    assert.equal(kit.id(''), '');
+    assert.equal(kit.id(12), '12', 'a value that is no string is written as one');
+    assert.equal(kit.sameId('AAAA0000-0000-0000-0000-00000000000B', 'aaaa000000000000000000000000000b'), true);
+    assert.equal(kit.sameId('a-1', 'a2'), false);
+    assert.equal(kit.sameId(null, undefined), true);
+    assert.equal(kit.sameId(null, 'a1'), false);
+    // The kit's own links and attributes use the same form.
+    assert.match(kit.itemHref('AB-CD'), /^#\/details\?id=abcd/);
+});
+
+test('nextId: ids of the prefix, never the same twice, from the counter the kit\'s own fields use', () => {
+    const { kit, page } = setup();
+    const first = kit.nextId('note');
+    const field = kit.field('Label', kit.input());
+    const second = kit.nextId('note');
+    assert.match(first, /^jfkt-note-\d+$/);
+    assert.match(second, /^jfkt-note-\d+$/);
+    const numbers = [first, field.querySelector('input').id, second].map((id) => Number(/(\d+)$/.exec(id)[1]));
+    assert.deepEqual(numbers, [numbers[0], numbers[0] + 1, numbers[0] + 2]);
+    assert.ok(page);
+});
+
+test('classes joins the names it is given, and clear empties a node', () => {
+    const { kit, page } = setup();
+    assert.equal(kit.classes('a', null, undefined, false, '', 'b'), 'a b');
+    assert.equal(kit.classes(), '');
+    const node = page.element('div', {}, [page.element('span'), 'text']);
+    assert.equal(kit.clear(node), node);
+    assert.equal(node.childNodes.length, 0);
+    assert.equal(kit.clear(null), null);
+    assert.equal(kit.clear(undefined), undefined);
+});
+
+test('clear and cardRow on a browser without replaceChildren (Chrome before 86, as on many TVs): the children still go', async () => {
+    const { kit, page } = setup({ noReplaceChildren: true });
+    const node = page.element('div', {}, [page.element('span'), 'text', page.element('b')]);
+    assert.equal(node.replaceChildren, undefined, 'the fake browser has none');
+    assert.equal(kit.clear(node), node);
+    assert.equal(node.childNodes.length, 0);
+
+    // A row given new cards in the frame its scroller was made in keeps the slider and swaps the cards.
+    const row = kit.cardRow({ title: 'Things' });
+    page.document.body.append(row.section);
+    const first = row.setCards([kit.h('div', { text: 'a' }), kit.h('div', { text: 'b' })]);
+    assert.equal(row.setCards([kit.h('div', { text: 'x' })]), first);
+    assert.deepEqual(first.children.map((c) => c.textContent), ['x']);
+    assert.deepEqual(page.errors, []);
+});
+
+test('route: the path of the hash, the details route and its item', () => {
+    const { kit, page } = setup();
+    page.context.location.hash = '#/details?id=ABC-1&serverId=s1';
+    assert.equal(kit.route.path(), '/details');
+    assert.equal(kit.route.is('/details'), true);
+    assert.equal(kit.route.is('/home'), false);
+    assert.equal(kit.route.isDetails(), true);
+    assert.equal(kit.route.detailsItemId(), 'ABC-1');
+    page.context.location.hash = '#!/details?serverId=s1';
+    assert.equal(kit.route.path(), '/details');
+    assert.equal(kit.route.detailsItemId(), null, 'a details route that names no item');
+    page.context.location.hash = '#/home?id=abc';
+    assert.equal(kit.route.path(), '/home');
+    assert.equal(kit.route.isDetails(), false);
+    assert.equal(kit.route.detailsItemId(), null, 'another route\'s id is not an item\'s');
+    page.context.location.hash = '';
+    assert.equal(kit.route.path(), '');
+});
+
+test('focus: can, to, first, and ifLost only when nothing useful has the focus', () => {
+    const { kit, page } = setup();
+    const a = page.element('button', {}, ['A']);
+    const b = page.element('button', {}, ['B']);
+    const hidden = page.element('button', { class: 'hide' }, ['H']);
+    const detached = page.element('button', {}, ['D']);
+    page.document.body.append(a, b, hidden);
+    b.disabled = true;
+
+    assert.equal(kit.focus.can(a), true);
+    assert.equal(kit.focus.can(b), false, 'disabled');
+    assert.equal(kit.focus.can(hidden), false, 'not shown');
+    assert.equal(kit.focus.can(detached), false, 'not in the page');
+    assert.equal(kit.focus.can(null), false);
+    assert.equal(kit.focus.can(page.document.body), false);
+
+    assert.equal(kit.focus.first([null, detached, b, hidden, a]), a);
+    assert.equal(kit.focus.first([b, null]), null);
+    assert.equal(kit.focus.first(null), null);
+
+    assert.equal(kit.focus.to(null), false);
+    assert.equal(kit.focus.to(detached), false);
+    assert.equal(kit.focus.to(b), false);
+    assert.equal(page.document.activeElement, page.document.body);
+    assert.equal(kit.focus.isLost(), true);
+    assert.equal(kit.focus.to(a), true);
+    assert.equal(page.document.activeElement, a);
+    assert.equal(kit.focus.isLost(), false);
+    const refuses = page.element('button');
+    refuses.focus = () => {
+        throw new Error('no');
+    };
+    page.document.body.append(refuses);
+    assert.equal(kit.focus.to(refuses), false);
+
+    // Something has the focus: ifLost leaves it there.
+    b.disabled = false;
+    assert.equal(kit.focus.ifLost(b), false);
+    assert.equal(page.document.activeElement, a);
+    // What had it was disabled, or removed: it goes where it is told.
+    a.disabled = true;
+    assert.equal(kit.focus.isLost(), true);
+    assert.equal(kit.focus.ifLost(b), true);
+    assert.equal(page.document.activeElement, b);
+    b.remove();
+    assert.equal(kit.focus.isLost(), true);
+    assert.equal(kit.focus.ifLost(null), false);
+});
+
+test('settle: a promise\'s outcome as a value, never a rejection', async () => {
+    const { kit } = setup();
+    assert.deepEqual(plain(await kit.settle(Promise.resolve(3))), { ok: true, value: 3 });
+    const failed = await kit.settle(Promise.reject(new Error('boom')));
+    assert.equal(failed.ok, false);
+    assert.equal(failed.error.message, 'boom');
+    assert.deepEqual(plain(await kit.settle('plain')), { ok: true, value: 'plain' });
+});
+
+test('format.count and duration', () => {
+    const { kit } = setup();
+    const f = kit.format;
+    assert.equal(f.count(1, 'movie'), '1 movie');
+    assert.equal(f.count(0, 'movie'), '0 movies');
+    assert.equal(f.count(3, 'movie'), '3 movies');
+    assert.equal(f.count(2, 'query', 'queries'), '2 queries');
+    assert.equal(f.count(1, 'query', 'queries'), '1 query');
+    assert.equal(f.count(2345, 'movie'), (2345).toLocaleString() + ' movies');
+    assert.equal(f.count('1', 'movie'), '1 movie', 'a number written as text');
+    assert.equal(f.count(null, 'movie'), '0 movies');
+    assert.equal(f.count(undefined, 'movie'), '0 movies');
+    assert.equal(f.count('x', 'movie'), '0 movies');
+    assert.equal(f.duration(0), '0 ms');
+    assert.equal(f.duration(850), '850 ms');
+    assert.equal(f.duration(999), '999 ms');
+    assert.equal(f.duration(1000), '1.0 s');
+    assert.equal(f.duration(1849), '1.8 s');
+    assert.equal(f.duration(61000), '61.0 s');
+    assert.equal(f.duration(null), '');
+    assert.equal(f.duration(undefined), '');
+    assert.equal(f.duration('850'), '');
+    assert.equal(f.duration(NaN), '');
+});
+
+// --------------------------------------------------------------------------------------------------- files
+
+function disposition(value) {
+    return { headers: { get: (name) => (name.toLowerCase() === 'content-disposition' ? value : null) } };
+}
+
+test('fileName: the Content-Disposition\'s name, decoded and without path separators, else the fallback', () => {
+    const { kit } = setup();
+    assert.equal(kit.fileName(disposition('attachment; filename=export-20261110.json; filename*=UTF-8\'\'export-20261110.json'), 'f.json'), 'export-20261110.json');
+    assert.equal(kit.fileName(disposition('attachment; filename="my export.json"'), 'f.json'), 'my export.json');
+    assert.equal(kit.fileName(disposition('attachment; filename*=UTF-8\'\'caf%C3%A9%20list.json'), 'f.json'), 'café list.json');
+    assert.equal(kit.fileName(disposition('attachment; filename=100%.json'), 'f.json'), '100%.json', 'a bare % is no encoding: the name as sent');
+    assert.equal(kit.fileName(disposition('attachment; filename=..%2F..%2Fetc%5Cpasswd'), 'f.json'), '.._.._etc_passwd');
+    assert.equal(kit.fileName(disposition('attachment; filename=a/b\\c.json'), 'f.json'), 'a_b_c.json');
+    assert.equal(kit.fileName(disposition('attachment'), 'f.json'), 'f.json');
+    assert.equal(kit.fileName(disposition(null), 'f.json'), 'f.json');
+    assert.equal(kit.fileName({}, 'f.json'), 'f.json');
+    assert.equal(kit.fileName(null, 'f.json'), 'f.json');
+});
+
+// URL.createObjectURL and the clicks on download links, recorded.
+function downloads(page) {
+    const made = [];
+    const revoked = [];
+    const clicked = [];
+    page.context.Blob = Blob;
+    page.context.URL = { createObjectURL: (blob) => {
+        made.push(blob);
+        return 'blob:' + made.length;
+    }, revokeObjectURL: (url) => revoked.push(url) };
+    page.document.body.addEventListener('click', (e) => {
+        if (e.target.hasAttribute && e.target.hasAttribute('download')) {
+            clicked.push({ name: e.target.getAttribute('download'), href: e.target.getAttribute('href'), className: e.target.className, hidden: e.target.hasAttribute('hidden'), connected: e.target.isConnected });
+        }
+    });
+    return { made, revoked, clicked };
+}
+
+test('download: a blob, a text or a response saved under a name through a link clicked once; the URL is kept for 10 s', async () => {
+    const { kit, page } = setup();
+    const seen = downloads(page);
+    const blob = new Blob(['{"a":1}'], { type: 'application/x-ndjson' });
+
+    assert.equal(await kit.download(blob, 'a.jsonl', { className: 'jfkt-save' }), 'a.jsonl');
+    assert.deepEqual(seen.clicked, [{ name: 'a.jsonl', href: 'blob:1', className: 'jfkt-save', hidden: true, connected: true }]);
+    assert.equal(seen.made[0], blob, 'a blob goes as it is');
+    assert.equal(page.document.querySelector('a[download]'), null, 'the link goes again');
+    await page.advance(9000);
+    assert.deepEqual(seen.revoked, [], 'the browser has time to start the download');
+    await page.advance(1500);
+    assert.deepEqual(seen.revoked, ['blob:1']);
+
+    await kit.download('{"b":2}', 'b.json');
+    assert.equal(await seen.made[1].text(), '{"b":2}');
+    assert.equal(seen.made[1].type, 'application/json');
+    assert.equal(seen.clicked[1].className, '');
+
+    await kit.download('a,b', 'c.csv', { type: 'text/csv' });
+    assert.equal(seen.made[2].type, 'text/csv');
+
+    // A fetch Response: its blob where it has one, else its text.
+    const body = new Blob(['raw']);
+    await kit.download({ blob: () => Promise.resolve(body), text: () => Promise.reject(new Error('not read')) }, 'd.bin');
+    assert.equal(seen.made[3], body);
+    await kit.download({ text: () => Promise.resolve('{"Seq":1}\n') }, 'e.jsonl', { type: 'application/x-ndjson' });
+    assert.equal(await seen.made[4].text(), '{"Seq":1}\n');
+    assert.equal(seen.made[4].type, 'application/x-ndjson');
+    assert.deepEqual(seen.clicked.map((c) => c.name), ['a.jsonl', 'b.json', 'c.csv', 'd.bin', 'e.jsonl']);
+});
+
+test('download: a browser that can\'t save files is a plain sentence, and nothing is clicked', async () => {
+    const { kit, page } = setup();
+    const seen = downloads(page);
+    page.context.URL = {};
+    await assert.rejects(kit.download('x', 'x.json'), /^Error: This browser can't save the file\.$/);
+    assert.deepEqual(seen.clicked, []);
+});
+
+test('readFile: the picked file\'s text, through Blob.text or a FileReader', async () => {
+    const { kit, page } = setup();
+    assert.equal(await kit.readFile({ name: 'a.json', text: () => Promise.resolve('{"a":1}') }), '{"a":1}');
+    assert.equal(await kit.readFile({ name: 'a.json', text: () => '{"sync":1}' }), '{"sync":1}');
+
+    // A browser without Blob.text.
+    let fails = false;
+    page.context.FileReader = function () {
+        this.readAsText = (file) => {
+            this.result = fails ? null : file.content;
+            page.context.setTimeout(fails ? this.onerror : this.onload, 0);
+        };
+    };
+    const pending = kit.readFile({ name: 'old.json', content: '{"old":1}' });
+    await page.advance(5);
+    assert.equal(await pending, '{"old":1}');
+    fails = true;
+    const refused = assert.rejects(kit.readFile({ name: 'bad.json' }), /^Error: The file couldn't be read\.$/);
+    await page.advance(5);
+    await refused;
+});
+
+// ----------------------------------------------------------------- confirm's options, text safety, form parts
+
+test('confirm: the caller\'s nodes between the message and the buttons, its classes, and Cancel focused whatever the body holds', async () => {
+    const { kit, page } = setup();
+    const opener = page.element('button', {}, ['Open']);
+    const fallback = page.element('button', {}, ['Fallback']);
+    page.document.body.append(opener, fallback);
+    opener.focus();
+    const choice = kit.h('input', { type: 'checkbox', class: 'choice' });
+    const answer = kit.confirm({
+        title: 'Delete 3 clips?',
+        message: 'They can\'t be brought back.',
+        note: 'Their bookmarks stay.',
+        body: [kit.h('ul', { class: 'list' }, kit.h('li', { text: 'one' })), null, choice],
+        confirmLabel: 'Delete',
+        cancelLabel: 'Keep',
+        danger: true,
+        confirmClass: 'my-confirm',
+        cancelClass: 'my-cancel',
+        actionsClass: 'my-actions',
+        returnFocus: () => fallback
+    });
+    const body = page.document.querySelector('.jfkt-panel-body');
+    assert.deepEqual(body.children.map((c) => c.tagName + (c.className ? '.' + c.className : '')), ['P', 'P.jfkt-confirm-note', 'UL.list', 'INPUT.choice', 'DIV.my-actions']);
+    const buttons = body.querySelectorAll('.my-actions button');
+    assert.deepEqual(buttons.map((b) => b.textContent), ['Keep', 'Delete'], 'Cancel first');
+    assert.equal(buttons[0].className, 'jfkt-button my-cancel');
+    assert.equal(buttons[1].className, 'jfkt-button jfkt-button-danger my-confirm');
+    await page.flush();
+    assert.equal(page.document.activeElement, buttons[0], 'the focus is on Cancel, not on the body\'s check box');
+
+    // What had the focus is gone when the dialog closes: it goes where the caller said.
+    opener.remove();
+    buttons[1].click();
+    assert.equal(await answer, true);
+    assert.equal(page.document.activeElement, fallback);
+
+    // One node, not a list; and the kit's own row and colours without the options.
+    const plainAnswer = kit.confirm({ title: 'Go?', body: kit.h('p', { class: 'only', text: 'x' }) });
+    const plainBody = page.document.querySelector('.jfkt-panel-body');
+    assert.deepEqual(plainBody.children.map((c) => c.className), ['only', 'jfkt-actions']);
+    assert.deepEqual(plainBody.querySelectorAll('button').map((b) => b.className), ['jfkt-button', 'jfkt-button jfkt-button-primary button-submit']);
+    plainBody.querySelector('button').click();
+    assert.equal(await plainAnswer, false);
+});
+
+test('tNodes: a sentence with a node in a placeholder, the other placeholders filled as t fills them', () => {
+    const { kit, page } = setup();
+    kit.addStrings({ by: 'Shared by {owner} on {date}', bare: '{name}', none: 'No placeholders here', twice: '{a}{b} and {c}' });
+    const name = kit.bdi('Ada', 'who');
+    const parts = kit.tNodes('by', { date: '1 May', owner: 'ignored' }, { owner: name });
+    assert.equal(parts.length, 3);
+    assert.equal(parts[0].textContent, 'Shared by ');
+    assert.equal(parts[1], name);
+    assert.equal(parts[2].textContent, ' on 1 May');
+    const host = page.element('span');
+    host.append(...parts);
+    assert.equal(host.textContent, 'Shared by Ada on 1 May');
+
+    const bare = kit.tNodes('bare', null, { name: name });
+    assert.equal(bare.length, 1, 'no empty text around the node');
+    assert.equal(bare[0], name);
+    assert.deepEqual(plain(kit.tNodes('none', null, { name: name }).map((n) => n.textContent)), ['No placeholders here']);
+    assert.deepEqual(plain(kit.tNodes('by').map((n) => n.textContent)), ['Shared by {owner} on {date}'], 'an unfilled placeholder stays as it is written');
+    const a = page.element('i', {}, ['A']);
+    const b = page.element('b', {}, ['B']);
+    assert.deepEqual(plain(kit.tNodes('twice', { c: '<c>' }, { a, b }).map((n) => n.textContent)), ['A', 'B', ' and <c>']);
+    assert.deepEqual(plain(kit.tNodes('not in the table {x}', { x: 1 }).map((n) => n.textContent)), ['not in the table 1']);
+    // A value that looks like a placeholder is text, never looked up again.
+    assert.deepEqual(plain(kit.tNodes('by', { date: '{owner}' }, { owner: name }).map((n) => n.textContent)), ['Shared by ', 'Ada', ' on {owner}']);
+});
+
+test('text.clean, text.isolate and bdi: someone else\'s words can\'t change the sentence around them', () => {
+    const { kit } = setup();
+    assert.equal(kit.text.clean('a\u0000b\u001fc\u007fd\u009fe'), 'a\ufffdb\ufffdc\ufffdd\ufffde');
+    assert.equal(kit.text.clean('plain \u202e text'), 'plain \u202e text', 'a direction mark is left to the isolation');
+    assert.equal(kit.text.clean(null), '');
+    assert.equal(kit.text.clean(undefined), '');
+    assert.equal(kit.text.clean(12), '12');
+    assert.equal(kit.text.isolate('ab\u0007c'), '\u2068ab\ufffdc\u2069');
+    assert.equal(kit.text.isolate(null), '\u2068\u2069');
+    const node = kit.bdi('<img src=x>\u0001', 'who');
+    assert.equal(node.tagName, 'BDI');
+    assert.equal(node.className, 'who');
+    assert.equal(node.getAttribute('dir'), 'auto');
+    assert.equal(node.textContent, '<img src=x>\ufffd');
+    assert.equal(node.querySelectorAll('img').length, 0);
+    assert.equal(kit.bdi(null).textContent, '');
+    assert.equal(kit.bdi('x').hasAttribute('class'), false);
+});
+
+test('actions, errorLine, hint, checkLabel and linkButton: the kit\'s classes, with the caller\'s own', () => {
+    const { kit } = setup();
+    const ok = kit.button('OK');
+    const row = kit.actions([ok], 'mine');
+    assert.equal(row.tagName, 'DIV');
+    assert.equal(row.className, 'jfkt-actions mine');
+    assert.deepEqual(row.children, [ok]);
+    assert.equal(kit.actions().className, 'jfkt-actions');
+
+    const error = kit.errorLine('mine-error', { 'data-field': 'name', id: 'e1' });
+    assert.equal(error.tagName, 'DIV');
+    assert.equal(error.className, 'jfkt-error mine-error');
+    assert.equal(error.getAttribute('role'), 'alert');
+    assert.equal(error.getAttribute('data-field'), 'name');
+    assert.equal(error.id, 'e1');
+    assert.equal(error.textContent, '');
+    assert.equal(kit.errorLine().className, 'jfkt-error');
+
+    const hint = kit.hint('A key, such as Shift+B.', 'mine-hint');
+    assert.equal(hint.tagName, 'DIV');
+    assert.equal(hint.className, 'jfkt-hint mine-hint');
+    assert.equal(hint.textContent, 'A key, such as Shift+B.');
+
+    const box = kit.h('input', { type: 'checkbox' });
+    const label = kit.checkLabel(box, 'Also rename the file', 'mine-box');
+    assert.equal(label.tagName, 'LABEL');
+    assert.equal(label.className, 'jfkt-checkbox mine-box');
+    assert.equal(label.children[0], box);
+    assert.equal(label.children[1].tagName, 'SPAN');
+    assert.equal(label.textContent, 'Also rename the file');
+
+    let clicks = 0;
+    const link = kit.linkButton('Show all', () => clicks++, { 'aria-expanded': 'false' });
+    assert.equal(link.tagName, 'BUTTON');
+    assert.equal(link.getAttribute('type'), 'button');
+    assert.equal(link.className, 'jfkt-link');
+    assert.equal(link.getAttribute('aria-expanded'), 'false');
+    link.click();
+    assert.equal(clicks, 1);
+    assert.equal(kit.linkButton('x', null, { class: 'own' }).className, 'own');
+});
+
+test('copyText: true when the clipboard took it, false without a clipboard or when it refused, never a rejection', async () => {
+    const { kit, page } = setup();
+    const wrote = [];
+    page.context.navigator = {};
+    assert.equal(await kit.copyText('a'), false, 'no clipboard (not a secure page)');
+    page.context.navigator = { clipboard: { writeText: (text) => {
+        wrote.push(text);
+        return Promise.resolve();
+    } } };
+    assert.equal(await kit.copyText('http://host/#/x'), true);
+    assert.equal(await kit.copyText(12), true);
+    assert.deepEqual(wrote, ['http://host/#/x', '12']);
+    page.context.navigator = { clipboard: { writeText: () => Promise.reject(new Error('NotAllowedError')) } };
+    assert.equal(await kit.copyText('a'), false);
+    page.context.navigator = { clipboard: { writeText: () => {
+        throw new Error('blocked');
+    } } };
+    assert.equal(await kit.copyText('a'), false);
+    assert.deepEqual(page.errors, []);
+});
+
+test('labels.snapshotOperation: words for the kit\'s snapshot operations, "a change" for any other', () => {
+    const { kit } = setup();
+    assert.equal(kit.labels.snapshotOperation('import'), 'an import');
+    assert.equal(kit.labels.snapshotOperation('restore'), 'a restore');
+    assert.equal(kit.labels.snapshotOperation('apply-policy'), 'applying the rule for deleted users');
+    assert.equal(kit.labels.snapshotOperation('other'), 'a change');
+    assert.equal(kit.labels.snapshotOperation('something-new'), 'a change');
+    assert.equal(kit.labels.snapshotOperation(null), 'a change');
+    assert.equal(kit.labels.snapshotOperation('constructor'), 'a change', 'never a property of Object');
+});
+
+// ------------------------------------------------------------------------------------- what the kit reports
+
+test('report: one console line under the plugin\'s name with where it happened, kept in health.notes; a repeat is counted, not written, for a minute', async () => {
+    const { kit, page } = setup();
+    kit.report(new Error('boom'), 'scanner');
+    assert.deepEqual(page.warnings, ['[Kit Test] scanner: Error: boom']);
+    assert.deepEqual(plain(kit.health.notes.map((n) => [n.kind, n.detail])), [['report', 'scanner: boom']]);
+
+    // The same problem from the same place, again and again (a request failing on every scan): only counted.
+    kit.report(new Error('boom'), 'scanner');
+    kit.report(new Error('boom'), 'scanner');
+    await page.advance(30000);
+    kit.report(new Error('boom'), 'scanner');
+    assert.equal(page.warnings.length, 1);
+    assert.equal(kit.health.notes.length, 1);
+
+    // Another problem, or the same from another place, is its own line; the count so far is written before it.
+    kit.report(new Error('other'), 'scanner');
+    kit.report(new Error('boom'), 'view listener');
+    kit.report('a plain value');
+    assert.deepEqual(page.warnings.slice(1), [
+        '[Kit Test] scanner: boom (came back 3 more times within a minute)',
+        '[Kit Test] scanner: Error: other',
+        '[Kit Test] view listener: Error: boom',
+        '[Kit Test] a plain value'
+    ]);
+    assert.deepEqual(plain(kit.health.notes.map((n) => n.detail)), [
+        'scanner: boom',
+        'scanner: boom (came back 3 more times within a minute)',
+        'scanner: other',
+        'view listener: boom',
+        'a plain value'
+    ]);
+
+    // A minute after it was written, it is written in full again; its repeats were counted already.
+    await page.advance(31000);
+    kit.report(new Error('boom'), 'scanner');
+    assert.equal(page.warnings[page.warnings.length - 1], '[Kit Test] scanner: Error: boom');
+    assert.equal(page.warnings.length, 6);
+    assert.deepEqual(page.errors, []);
+});
+
+test('report: repeats that stop are counted when the minute is over, in the console and in health.notes', async () => {
+    const { kit, page } = setup();
+    kit.report(new Error('boom'), 'scanner');
+    kit.report(new Error('boom'), 'scanner');
+    kit.report(new Error('boom'), 'scanner');
+    await page.advance(59000);
+    assert.equal(page.warnings.length, 1);
+    await page.advance(1000);
+    assert.deepEqual(page.warnings, ['[Kit Test] scanner: Error: boom', '[Kit Test] scanner: boom (came back 2 more times within a minute)']);
+    assert.deepEqual(plain(kit.health.notes.map((n) => n.detail)), ['scanner: boom', 'scanner: boom (came back 2 more times within a minute)']);
+
+    // Nothing more to count: no further line.
+    await page.advance(120000);
+    assert.equal(page.warnings.length, 2);
+    kit.report('plain', 'x');
+    kit.report('plain', 'x');
+    await page.advance(60000);
+    assert.equal(page.warnings[page.warnings.length - 1], '[Kit Test] x: plain (came back 1 more time within a minute)');
+    assert.equal(page.warnings.length, 4);
+});
+
+test('report: without a place, the same words thrown from two places in the code are two problems, each written with its stack', () => {
+    const { kit, page } = setup();
+    const fromLoad = () => new Error('The server could not be reached.');
+    const fromSave = () => new Error('The server could not be reached.');
+    kit.report(fromLoad());
+    kit.report(fromSave());
+    kit.report(new TypeError('The server could not be reached.'));
+    assert.equal(page.warnings.length, 3);
+    assert.equal(kit.health.notes.length, 3);
+
+    // The same one again (one call in a loop) is still counted, not written.
+    const again = () => new Error('again');
+    for (let i = 0; i < 3; i++) {
+        kit.report(again());
+    }
+
+    assert.equal(page.warnings.length, 4);
+    assert.equal(kit.health.notes.length, 4);
+});
+
+test('report: a scanner that fails on every scan is written once, with its place', async () => {
+    const { kit, page } = await signedIn();
+    let runs = 0;
+    kit.observe(() => {
+        runs++;
+        return Promise.reject(new Error('The server could not be reached.'));
+    });
+    for (let i = 0; i < 4; i++) {
+        kit.rescan();
+        await page.advance(400);
+    }
+
+    assert.ok(runs >= 4, 'the scanner ran ' + runs + ' times');
+    assert.deepEqual(page.warnings, ['[Kit Test] scanner: Error: The server could not be reached.']);
+});
+
+test('health.note: written once per kind and detail, so two different problems of one kind are both said', () => {
+    const { kit, page } = setup();
+    kit.health.note('playbackReports', 'reportPlaybackStart is missing');
+    kit.health.note('playbackReports', 'reportPlaybackStopped is missing');
+    kit.health.note('playbackReports', 'reportPlaybackStart is missing');
+    assert.deepEqual(page.warnings, ['[Kit Test] reportPlaybackStart is missing', '[Kit Test] reportPlaybackStopped is missing']);
+    assert.equal(kit.health.notes.length, 3, 'every note is kept');
+});
+
+test('start says in the console\'s debug level which script is running', async () => {
+    const lines = [];
+    const page = createPage({ console: { log() {}, info() {}, warn() {}, error() {}, debug: (...a) => lines.push(a.map(String).join(' ')) } });
+    const kit = loadKit(page).createKit(Object.assign({ jellyfin: '12' }, BUILD), CSS);
+    kit.start();
+    await page.advance(10);
+    assert.deepEqual(lines, ['[Kit Test] web client 1.2.3.0, kit 0.1.0, built for Jellyfin 12']);
+});
+
+test('playback.sessionId without an ApiClient is "not signed in", not a TypeError', async () => {
+    const { kit } = setup();
+    await assert.rejects(kit.playback.sessionId(), (e) => e.name === 'KitApiError' && e.status === 0 && e.message === 'You are not signed in.');
+});
+
+test('a toast before the page has a body shows nothing and answers a remover that does nothing', () => {
+    const { kit, page } = setup();
+    const body = page.document.body;
+    page.document.body = null;
+    try {
+        const remove = kit.toast('too early');
+        assert.equal(typeof remove, 'function');
+        remove();
+    } finally {
+        page.document.body = body;
+    }
+
+    assert.equal(page.document.querySelector('.jfkt-toast'), null);
+    assert.deepEqual(page.errors, []);
+});
+
+test('the members no plugin used are gone', () => {
+    const { kit } = setup();
+    assert.equal(kit.onClient, undefined);
+    assert.equal(kit.format.stars, undefined);
+    assert.equal(kit.pages.params, undefined);
 });

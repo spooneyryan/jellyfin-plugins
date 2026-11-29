@@ -242,6 +242,7 @@ public sealed class SnapshotRotationTests : IDisposable
     [Fact]
     public void Rotate_LogsAndKeepsASnapshotItCannotDelete()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Holding a file so that it can't be deleted is Windows' share mode.");
         if (!OperatingSystem.IsWindows())
         {
             Assert.Skip("Needs Windows file sharing to make the delete fail.");

@@ -9,7 +9,7 @@ namespace Jellyfin.Plugin.SmartSearch.Tests.AutoCollections;
 
 /// <summary>
 /// The definition rules, on save and before every run: the same checks catch a query edited after the definition was
-/// saved, a deleted user and a collection that became an auto-collection.
+/// saved, a deleted user and a collection that became a dynamic collection.
 /// </summary>
 public sealed class AutoCollectionChecksTests
 {
@@ -107,7 +107,7 @@ public sealed class AutoCollectionChecksTests
         // A normal collection at save time...
         Assert.True(Checks.CheckForRun(definition, Context([query], [_manager])).Ok);
 
-        // ...that later became an auto-collection (re-adopted).
+        // ...that later became a dynamic collection (re-adopted).
         var check = Checks.CheckForRun(definition, Context([query], [_manager], new HashSet<Guid> { box }));
         Assert.Equal(AutoCollectionReasons.CycleWithAutoCollection, check.Reason);
         Assert.Equal([box], Checks.CollectionsNamed(Read(query)));

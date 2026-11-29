@@ -1,7 +1,7 @@
 // Developer demo of the kit's page hosting: two user pages, "Demo page A" (#/jfbm-demo-a) and
 // "Demo page B" (#/jfbm-demo-b), for the sandbox checks of scripts/webchecks/pages-*.json. They are on only while the
 // server's developer setting EnablePageDemo is (off by default). The server's index.html head fragment (BookmarksKit)
-// announces every known page, since 1.1.0 on every page load (the My Bookmarks page is always known), with the demo's
+// announces every known page, on every page load (the My Bookmarks page is always known), with the demo's
 // two among the keys turned off while the setting is off: they are then registered here as known but off (no nav link;
 // their routes show the "turned off" note), as the kit has it for any page. Without a head fragment at all this file
 // does nothing.

@@ -23,7 +23,7 @@ using User = Jellyfin.Database.Implementations.Entities.User;
 namespace Jellyfin.Plugin.SmartSearch.Tests.AutoCollections;
 
 /// <summary>
-/// The default poster of an auto-collection's collection: given through the server's image saving when a create or a
+/// The default poster of a dynamic collection's collection: given through the server's image saving when a create or a
 /// run reaches a collection without a poster, once per collection (the state records it), never over a poster the
 /// collection has, never again after it is removed or replaced, not while the setting is off (which removes nothing),
 /// and without touching the members, the edit listener or the collection writes.

@@ -73,7 +73,7 @@ internal sealed class SearchApiHost : IAsyncDisposable
         Lookups = new SmartSearchLookups(access, Engine.Registry, Values, Series, People, () => AllowedKinds, () => Enabled);
         Fields = new SmartSearchFields(Engine.Registry, () => AllowedKinds, () => Enabled);
 
-        Store = new SavedQueryStore(Data.Combine("smartsearch", SavedQueryStore.FileName), Data.Combine("smartsearch", "snapshots"), () => Guard, NullLogger.Instance, Clock);
+        Store = new SavedQueryStore(Data.Combine("smartsearch", SavedQueryStore.FileName), () => Guard, NullLogger.Instance, Clock);
         Reader = new SavedQueryReader(Engine.Validator, new QueryCanonicalizer(Engine.Registry));
         SavedQueries = new SavedQueryService(
             Store,
@@ -86,7 +86,7 @@ internal sealed class SearchApiHost : IAsyncDisposable
             Clock,
             NullLogger.Instance);
         Marks = new KitUserMarks(Data.Combine("smartsearch", KitUsersDocument.FileName), NullLogger.Instance, Clock);
-        // The auto-collections' definitions before the saved queries, as the plugin registers them.
+        // The dynamic collections' definitions before the saved queries, as the plugin registers them.
         Reconciler = new UserReconciler(
             () => Users.ToDictionary(u => u.Id, u => u.Username),
             () => AutoCollections is null ? [Store] : [AutoCollections.Store, Store],
@@ -172,13 +172,13 @@ internal sealed class SearchApiHost : IAsyncDisposable
 
     public WebHostHarness? Web { get; private set; }
 
-    /// <summary>Gets the auto-collections, once <see cref="UseAutoCollections"/> made them.</summary>
+    /// <summary>Gets the dynamic collections, once <see cref="UseAutoCollections"/> made them.</summary>
     public AutoCollectionHost? AutoCollections { get; private set; }
 
-    /// <summary>Gets the server's collection calls the auto-collections made.</summary>
+    /// <summary>Gets the server's collection calls the dynamic collections made.</summary>
     public RecordingPersistence Collections { get; } = new();
 
-    /// <summary>Adds the auto-collections over this host's world and saved queries; call before <see cref="StartAsync"/>.</summary>
+    /// <summary>Adds the dynamic collections over this host's world and saved queries; call before <see cref="StartAsync"/>.</summary>
     public AutoCollectionHost UseAutoCollections()
     {
         AutoCollectionHost.SetUpLibrary(World, Collections);
@@ -190,8 +190,8 @@ internal sealed class SearchApiHost : IAsyncDisposable
     public AutoCollectionTriggers? Triggers { get; private set; }
 
     /// <summary>
-    /// Adds the auto-collections, their definitions as the saved queries' reference guard, and the triggers that run the
-    /// auto-collections whose saved query changed (started with the host); call before <see cref="StartAsync"/>.
+    /// Adds the dynamic collections, their definitions as the saved queries' reference guard, and the triggers that run the
+    /// dynamic collections whose saved query changed (started with the host); call before <see cref="StartAsync"/>.
     /// </summary>
     public AutoCollectionHost UseReferenceGuard()
     {

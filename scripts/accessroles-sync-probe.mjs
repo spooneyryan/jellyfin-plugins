@@ -13,7 +13,8 @@
 // for the edit, then on again); the hooks' own probe, accessroles-sync-hooks-probe.mjs, checks the pre-merge itself.
 // It writes only what is its own: its users (syncprobe-..., random passwords kept in memory for the sign-ins, never printed
 // or saved), their policies (standing in for an admin's native edit), its roles (named "Sync probe ..."), its library (named
-// "Sync probe ...", over an empty folder it makes under .sandbox/<name>/syncprobe), the plugin's own settings (put back in a
+// "Sync probe ...", over an empty folder it makes under .sandbox/<name>/syncprobe), the race's sign-in devices
+// (syncprobe-race-<n>, removed with their sessions after each attempt), the plugin's own settings (put back in a
 // finally), and the plugin's SAFE-MODE file (removed in a finally). It reads the sandbox's files under .sandbox (the data
 // file, the audit folder, the log, the database read-only through node:sqlite, never the password column).
 // Node 22 built-ins only. Loopback only, never port 8096. Tokens come from credentials.json and are never printed.
@@ -30,6 +31,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { buildFileFor, sandboxLine } from './plugin-build.mjs';
+
+// The probes change Access Roles' settings through Jellyfin's plugin configuration endpoint on purpose; the plugin logs each
+// such change (a Warning when it switches a protection off), which is expected here, not a finding.
+const SETTINGS_WATCH_LINE = /AccessRolesSettingsWatch: Access Roles' settings were changed outside its Settings tab/;
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PRODUCTION_PORT = 8096;
@@ -67,7 +73,9 @@ const baseUrl = (state.BaseUrl || '').replace(/\/+$/, '');
 const credentials = readJson(path.join(sandboxRoot, 'credentials.json')).users || {};
 if (!credentials.admin || !credentials.admin.token) throw new Error('no admin in credentials.json; run Initialize-Sandbox.ps1');
 
-const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, 'build.yaml'), 'utf8');
+const yaml = fs.readFileSync(path.join(repoRoot, 'plugins', PLUGIN, buildFileFor(sandboxRoot)), 'utf8');
+// The Jellyfin the sandbox's line runs (dev-server.ps1's -JellyfinDir): 12.4.0 for the 12 line, 10.11.5 for 10.11.
+const JELLYFIN = sandboxLine(sandboxRoot) === '12' ? '12.4.0' : '10.11.5';
 const scalar = (key) => (new RegExp(`^${key}:\\s*"?([^"\\r\\n]+)"?\\s*$`, 'm').exec(yaml) || [])[1];
 const plugin = { name: scalar('name'), guid: scalar('guid'), version: scalar('version') };
 const CONFIGURATION_PATH = `/Plugins/${plugin.guid}/Configuration`;
@@ -124,7 +132,7 @@ function request(method, p, user = 'admin', body = null, deviceId = undefined) {
 // One request of the walkthrough, as curl would send it (the token as <admin>, never its value).
 async function step(label, method, p, body = null) {
     const r = await request(method, p, 'admin', body);
-    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<admin>"${body !== null ? ` -d '${JSON.stringify(body)}'` : ''}`, status: r.status, code: r.json && r.json.Code ? r.json.Code : undefined });
+    transcript.push({ step: label, curl: `curl -X ${method} "http://127.0.0.1:${port}${baseUrl}${p}" -H "Authorization: MediaBrowser Token=<admin>"${body !== null ? ` -d '${JSON.stringify(body)}'` : ''}`, status: r.status, code: r.json && r.json.code ? r.json.code : undefined });
     return r;
 }
 
@@ -311,10 +319,10 @@ let configurationToRestore = null;
 
 async function main() {
     const info = await request('GET', '/System/Info/Public', null);
-    check('the sandbox answers, Jellyfin 10.11.5', info.status === 200 && info.json && info.json.Version === '10.11.5', { status: info.status, version: info.json && info.json.Version });
+    check(`the sandbox answers, Jellyfin ${JELLYFIN}`, info.status === 200 && info.json && info.json.Version === JELLYFIN, { status: info.status, version: info.json && info.json.Version });
     const installed = (await request('GET', '/Plugins', 'admin')).json || [];
     const ours = installed.find((p) => idN(p.Id) === idN(plugin.guid));
-    check('Access Roles is loaded and Active, at the build.yaml version', !!ours && ours.Version === plugin.version && ours.Status === 'Active', ours ? { version: ours.Version, status: ours.Status } : 'not listed');
+    check('Access Roles is loaded and Active, at the version its build file gives for the Jellyfin this sandbox runs', !!ours && ours.Version === plugin.version && ours.Status === 'Active', ours ? { version: ours.Version, status: ours.Status } : 'not listed');
 
     // The settings the walkthrough needs, put back at the end: the sync on, enforcement on, Reapply.
     const configuration = await getConfiguration();
@@ -516,13 +524,17 @@ async function main() {
     for (let i = 0; i < opts.race; i++) {
         const offset = [0, 10, 20, 30, 40, 50, 60, 75][i % 8];
         await driftNatively(a, { EnabledFolders: [libB.ItemId] });
-        const signing = signIn(a, `syncprobe-race-${i}`);
+        const raceDevice = `syncprobe-race-${i}`;
+        const signing = signIn(a, raceDevice);
         await delay(offset);
         const write = await request('POST', '/AccessRoles/Admin/Sync', 'admin');
         const signed = await signing;
         const right = await policyOf(a);
         const healed = await until('healed', async () => sameAccess(await policyOf(a), false, raceTarget), 15000);
         attempts.push({ offset, signIn: signed.status, written: write.json && write.json.Written, staleAfterBoth: !sameAccess(right, false, raceTarget), healed: healed.ok, ms: healed.ms });
+        // a's MaxActiveSessions is 3 (a field the sync must keep), and Jellyfin 12.4 refuses a sign-in past it (403 "at their
+        // maximum number of sessions"): the attempt's own device goes, with its session, so every attempt signs in.
+        if (signed.status === 200) await request('DELETE', `/Devices?id=${encodeURIComponent(raceDevice)}`, 'admin');
         await delay(6000);
     }
     const reverts = (await auditSince(raceSeq, 'PolicySynced')).filter((e) => e.Details.Reason === 'RevertedAfterWrite');
@@ -605,7 +617,7 @@ try {
         const left = cleanupResult.probeLeft || {};
         check('afterwards nothing of the probe\'s is left (roles, assignments, ledger entries, users, libraries, known libraries) and the settings are as before',
             left.roles === 0 && left.assignments === 0 && left.ledger === 0 && left.users === 0 && left.libraries === 0 && left.knownProbeLibraries === 0 && cleanupResult.configurationRestored, cleanupResult);
-        const log = logSinceStart().filter((l) => /Jellyfin\.Plugin\.AccessRoles/.test(l.text) && (l.level === 'WRN' || l.level === 'ERR' || l.level === 'FTL'));
+        const log = logSinceStart().filter((l) => /Jellyfin\.Plugin\.AccessRoles/.test(l.text) && (l.level === 'WRN' || l.level === 'ERR' || l.level === 'FTL') && !SETTINGS_WATCH_LINE.test(l.text));
         // The race's own: the post-write check's finding, and a save that lost to the sign-in's and was made again, or the
         // stored row written back when the save that came first changed the library fields too (seen in
         // earlier runs when the last attempt's sign-in won and its hook corrected the user).

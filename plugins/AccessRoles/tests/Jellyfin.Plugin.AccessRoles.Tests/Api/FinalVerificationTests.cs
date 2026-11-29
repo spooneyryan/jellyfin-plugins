@@ -42,9 +42,9 @@ public sealed class FinalVerificationTests
         var teen = Role(5, "Teen", mode: AccessRolesRoleLibraryMode.Only, refs: [Movies]);
         var viewerAssign = Assign(DataSafetyTests.Server(viewer), [teen]);
 
-        var s1 = Path.GetFileName(await api.Store.Documents.SnapshotAsync(paths.SnapshotsDirectory, 10, token))!;
+        var s1 = Path.GetFileName(await api.Store.Documents.SnapshotAsync(10, token))!;
         await api.Store.UpdateAsync(d => d with { Roles = [.. d.Roles, teen], Assignments = [.. d.Assignments, viewerAssign], KnownUsers = d.KnownUsers.With(viewer.Id, viewer.Username) }, token);
-        var s2 = Path.GetFileName(await api.Store.Documents.SnapshotAsync(paths.SnapshotsDirectory, 10, token))!;
+        var s2 = Path.GetFileName(await api.Store.Documents.SnapshotAsync(10, token))!;
         Assert.NotEqual(s1, s2);
         var family = api.Store.Current.Roles.First(r => r.Name == "Family");
         await api.Store.UpdateAsync(d => d with { Roles = [family with { Name = "Family (changed)", Libraries = family.Libraries with { Refs = [family.Libraries.Refs[0]] } }], Assignments = [.. d.Assignments.Where(a => !a.UserId.Equals(viewer.Id))] }, token);
@@ -138,9 +138,9 @@ public sealed class FinalVerificationTests
         var teen = Role(5, "Teen", mode: AccessRolesRoleLibraryMode.Only, refs: [Movies]);
         var viewerAssign = Assign(DataSafetyTests.Server(viewer), [teen]);
 
-        var s1 = Path.GetFileName(await api.Store.Documents.SnapshotAsync(paths.SnapshotsDirectory, 10, token))!;
+        var s1 = Path.GetFileName(await api.Store.Documents.SnapshotAsync(10, token))!;
         await api.Store.UpdateAsync(d => d with { Roles = [.. d.Roles, teen], Assignments = [.. d.Assignments, viewerAssign], KnownUsers = d.KnownUsers.With(viewer.Id, viewer.Username) }, token);
-        var s2 = Path.GetFileName(await api.Store.Documents.SnapshotAsync(paths.SnapshotsDirectory, 10, token))!;
+        var s2 = Path.GetFileName(await api.Store.Documents.SnapshotAsync(10, token))!;
         var family = api.Store.Current.Roles.First(r => r.Name == "Family");
         await api.Store.UpdateAsync(d => d with { Roles = [family with { Name = "Family (changed)", Libraries = family.Libraries with { Refs = [family.Libraries.Refs[0]] } }], Assignments = [.. d.Assignments.Where(a => !a.UserId.Equals(viewer.Id))] }, token);
 
@@ -173,7 +173,7 @@ public sealed class FinalVerificationTests
         var (confirmed, answer) = await confirm;
         var secondResult = await second;
 
-        Assert.Equal((409, AccessRolesException.DryRunRequired), (confirmed, (string?)answer!["Code"]));
+        Assert.Equal((409, AccessRolesException.DryRunRequired), (confirmed, (string?)answer!["code"]));
         Assert.Contains(api.Store.Current.Roles, r => r.Name == "Teen");
         Assert.True(secondResult.SyncHeld);
         Assert.True(File.Exists(paths.RestoreHoldFile), "B's restored data is saved, so the sync is held");

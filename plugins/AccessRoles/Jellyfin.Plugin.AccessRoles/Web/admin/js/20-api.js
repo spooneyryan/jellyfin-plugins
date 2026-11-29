@@ -1,5 +1,5 @@
 // The admin API the page uses, through kit.api: the MediaBrowser token header, JSON, a timeout, and a refusal's
-// ProblemDetails as a KitApiError whose message is its detail and whose problem is the body (Code, Users, a refused dry
+// ProblemDetails as a KitApiError whose message is its detail and whose problem is the body (code, Users, a refused dry
 // run's Preview). Every route is RequiresElevation. Every change is previewed as its own write's dry run (?dryRun=true),
 // so the page doesn't use POST Preview; every save sends that dry run's PreviewToken back as ifPreview, and the server
 // refuses one that would now do anything else (409 Changed, nothing written).
@@ -21,28 +21,28 @@ const arAdmin = {
         return arApi('GET', 'Users');
     },
     effective: function (userId) {
-        return arApi('GET', 'Users/' + arId(userId) + '/Effective');
+        return arApi('GET', 'Users/' + kit.id(userId) + '/Effective');
     },
     createRole: function (body, query) {
         return arApi('POST', 'Roles', { body: body, query: query });
     },
     updateRole: function (roleId, body, query) {
-        return arApi('PUT', 'Roles/' + arId(roleId), { body: body, query: query });
+        return arApi('PUT', 'Roles/' + kit.id(roleId), { body: body, query: query });
     },
     deleteRole: function (roleId, query) {
-        return arApi('DELETE', 'Roles/' + arId(roleId), { query: query });
+        return arApi('DELETE', 'Roles/' + kit.id(roleId), { query: query });
     },
     defaultRoles: function (roleIds, query) {
         return arApi('PUT', 'DefaultRoles', { body: { RoleIds: roleIds }, query: query });
     },
     updateUser: function (userId, body, query) {
-        return arApi('PUT', 'Users/' + arId(userId), { body: body, query: query });
+        return arApi('PUT', 'Users/' + kit.id(userId), { body: body, query: query });
     },
     bulk: function (body, query) {
         return arApi('POST', 'Users/Bulk', { body: body, query: query });
     },
     unmanage: function (userId, body, query) {
-        return arApi('POST', 'Users/' + arId(userId) + '/Unmanage', { body: body, query: query });
+        return arApi('POST', 'Users/' + kit.id(userId) + '/Unmanage', { body: body, query: query });
     },
     importExisting: function (query) {
         return arApi('POST', 'ImportExisting', { body: {}, query: query });
@@ -53,10 +53,10 @@ const arAdmin = {
     },
     // The library lifecycle's two writes (the Libraries tab), each previewed as its own dry run.
     grantAgain: function (libraryId, query) {
-        return arApi('POST', 'Libraries/' + arId(libraryId) + '/GrantAgain', { body: {}, query: query });
+        return arApi('POST', 'Libraries/' + kit.id(libraryId) + '/GrantAgain', { body: {}, query: query });
     },
     purge: function (libraryId, query) {
-        return arApi('POST', 'Libraries/' + arId(libraryId) + '/Purge', { body: {}, query: query });
+        return arApi('POST', 'Libraries/' + kit.id(libraryId) + '/Purge', { body: {}, query: query });
     },
     // The audit log, newest first (limit, userId, action, fromUtc, toUtc, rule, and before: the Seq of the last line shown,
     // the next page's cursor), and its JSON Lines export, the response itself (raw) for the download.

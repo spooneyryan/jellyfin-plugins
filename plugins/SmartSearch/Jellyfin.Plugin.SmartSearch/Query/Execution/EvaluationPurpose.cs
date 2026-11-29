@@ -6,9 +6,9 @@ internal enum EvaluationPurpose
     /// <summary>A user's search (a search slot).</summary>
     Search,
 
-    /// <summary>The auto-collections' preview (a search slot).</summary>
+    /// <summary>The dynamic collections' preview (a search slot).</summary>
     Preview,
 
-    /// <summary>The auto-collection worker (its own slot).</summary>
+    /// <summary>The dynamic collection worker (its own slot).</summary>
     AutoCollection
 }

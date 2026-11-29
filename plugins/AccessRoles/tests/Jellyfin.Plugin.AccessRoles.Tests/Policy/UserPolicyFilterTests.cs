@@ -109,6 +109,26 @@ public sealed class UserPolicyFilterTests : IDisposable
     }
 
     [Fact]
+    public async Task APreMergeWhoseBookkeepingCantBeSaved_StillMergesAndAudits_AndShowsTheFailureInDiagnostics()
+    {
+        var kid = await ManagedKidAsync();
+        var page = _h.Server.Load(kid.Id);
+        page.EnabledFolders = [Movies.Id, Shows.Id];
+        var blocker = _h.Store.Documents.FilePath + ".tmp";
+        System.IO.Directory.CreateDirectory(blocker);
+        var lastWrite = _h.Store.Current.Ledger[kid.Id].LastWrite;
+
+        await SaveAsync(kid.Id, page);
+
+        Assert.Equal([Kids.Id], _h.Server.Stored(kid.Id).GetPreferenceValues<Guid>(PreferenceKind.EnabledFolders));
+        var line = Assert.Single(_h.Lines(AuditActions.ManualEditOverridden));
+        Assert.Equal("true", SyncHarness.Detail(line, "DataFileNotSaved"));
+        Assert.Equal(lastWrite, _h.Store.Current.Ledger[kid.Id].LastWrite);
+        Assert.StartsWith("The library sync couldn't finish for 1 user", (string)_h.Status.Describe(null, "Reapply", 5, 0, 0, 0)["LastError"]!, StringComparison.Ordinal);
+        System.IO.Directory.Delete(blocker);
+    }
+
+    [Fact]
     public async Task ASaveThatOnlyCarriesAPendingWrite_IsPreMerged_AuditedPolicySynced_NotAsAnEdit()
     {
         var kid = await ManagedKidAsync();

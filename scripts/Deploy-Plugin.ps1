@@ -170,7 +170,7 @@ if (-not (Test-Path -LiteralPath $DataDir)) {
 # --- Build: the source checkout's project. This repository's working tree goes into artifacts\deploy\<Plugin>\<Configuration>
 # (what -NoBuild installs). Another checkout goes into a folder of this run's own and is checked and installed from there,
 # so that a build of the plugin in this checkout that lands in artifacts\deploy meanwhile (Deploy-Plugin.ps1's
-# default, dev-server.ps1 -Configuration Release, a rehearsal, another session) is never what gets installed.
+# default, dev-server.ps1 -Configuration Release, a rehearsal, another build started from this checkout) is never what gets installed.
 $info = Get-PluginBuildInfo -Plugin $Plugin -RepoRoot $source -JellyfinTarget $JellyfinTarget
 if (-not (Test-Path -LiteralPath $info.Project)) { throw "Plugin project not found: $($info.Project)" }
 
@@ -197,6 +197,11 @@ try {
         }
 
         $publish = @($info.Project, '-c', $Configuration, '-o', $output, '--nologo', '-v', 'quiet', "-p:JellyfinTarget=$JellyfinTarget")
+        # A Release build never carries Bookmarks' developer demos (plugins/Bookmarks/KitDemos.props), whatever the
+        # environment says: it is what a real server gets (-RealServer refuses Debug and -NoBuild, so it always builds here),
+        # and the only build that lands in deploy\<Plugin>\Release for -NoBuild. A Debug build keeps the default, so a
+        # sandbox gets the demos.
+        if ($Configuration -eq 'Release') { $publish += '-p:IncludeKitDemos=false' }
         # Another checkout is usually a temporary one (a release tag's worktree, removed right after): no build server may keep
         # one of its files open.
         if ($source -ine $repo) { $publish += '--disable-build-servers' }
@@ -226,8 +231,8 @@ try {
     # Another checkout's build is the compiler's output in that checkout: the run's folder
     # under artifacts\builds has a name anyone can predict, so a file written there between the publish and this line would
     # otherwise be what is checked, installed and recorded as the tag's build. Each file in it must be the one the compiler
-    # wrote in the checkout's obj\<Configuration>\<framework> (for a release, inside the worktree locked for this run), and
-    # that one's SHA-256 is the baseline.
+    # wrote in the checkout's obj\<Configuration>\<framework>, or obj\j12\<Configuration>\<framework> for a Jellyfin 12 build
+    # (for a release, inside the worktree locked for this run), and that one's SHA-256 is the baseline.
     $published = New-Object System.Collections.Generic.List[object]
     $names = New-Object System.Collections.Generic.List[string]
     foreach ($assembly in $allowed) {
@@ -239,7 +244,7 @@ try {
 
     if ($runFolder) {
         $framework = @{ '10.11' = 'net9.0'; '12' = 'net10.0' }[$JellyfinTarget]
-        foreach ($file in @(Assert-BuildIsCompilerOutput -OutputFolder $output -ProjectFolder (Split-Path -Parent $info.Project) -Configuration $Configuration -Framework $framework -Files $names.ToArray())) {
+        foreach ($file in @(Assert-BuildIsCompilerOutput -OutputFolder $output -ProjectFolder (Split-Path -Parent $info.Project) -Configuration $Configuration -Framework $framework -Files $names.ToArray() -JellyfinTarget $JellyfinTarget)) {
             $published.Add($file)
         }
     }

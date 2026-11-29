@@ -1,5 +1,5 @@
 // The player: the playback position, the on-screen buttons (while the server's ShowPlayerButtons is on: the four
-// bookmark buttons and, since 1.4.0, Back and Forward one frame, 42-frames.js), the bookmark shortcut, the quick bookmark
+// bookmark buttons and Back and Forward one frame, 42-frames.js), the bookmark shortcut, the quick bookmark
 // with its name dialog or "Name it" toast, the range flow, Set end time and the player's bookmarks list.
 
 function findVideoElement() {
@@ -117,6 +117,9 @@ function injectPlayerButtons() {
 
     const show = capabilities.ShowPlayerButtons !== false;
     containers.forEach(function (container) {
+        // The row's class lets bookmarks.css keep it on one line in the TV layout, where the six buttons would push
+        // jellyfin-web's last buttons (fullscreen) onto a second row.
+        container.classList.toggle('jfbm-osd-row', show);
         if (!show) {
             PLAYER_BUTTONS.forEach(function (definition) {
                 container.querySelectorAll('.' + definition.className).forEach(function (button) {
@@ -345,12 +348,12 @@ function openEndChooser(position, bookmarks, capabilities) {
         }
     });
     const menu = h('div', { class: 'jfbm-row-menu jfbm-end-menu', role: 'menu' });
-    const error = h('div', { class: kit.cls('error'), role: 'alert' });
+    const error = kit.errorLine();
     let current = bookmarks;
     let saving = false;
 
     const render = function () {
-        menu.replaceChildren.apply(menu, endChoices(current, position.ticks).map(function (bookmark) {
+        kit.clear(menu).append(...endChoices(current, position.ticks).map(function (bookmark) {
             return h('button', {
                 type: 'button',
                 class: 'jfbm-row-menu-item jfbm-end-item',
@@ -445,7 +448,7 @@ function openEndChooser(position, bookmarks, capabilities) {
         } : undefined);
     };
 
-    dialog.body.append(h('div', { class: kit.cls('hint') + ' jfbm-end-hint', text: 'Choose the bookmark that ends here.' }), menu, error);
+    dialog.body.append(kit.hint('Choose the bookmark that ends here.', 'jfbm-end-hint'), menu, error);
     render();
 }
 
@@ -473,7 +476,7 @@ function openPlayerBookmarks() {
                 toast(e.message);
             });
         },
-        // Adjust (since 1.4.0): the bookmark's start or end moved frame by frame, on the player (42-frames.js).
+        // Adjust: the bookmark's start or end moved frame by frame, on the player (42-frames.js).
         onAdjust: function (bookmark) {
             dialog.close();
             startAdjust(bookmark).catch(function (e) {
@@ -525,7 +528,7 @@ function openPlayerBookmarks() {
 // The "bookmark now" key (the kit's shortcut policy): the server's BookmarkNowShortcut
 // (Capabilities.Shortcuts.BookmarkNow, Shift+B by default, because Jellyfin Enhanced's capture-phase listener takes B),
 // which the user may override on this device (localStorage jfbm:shortcut:bookmarkNow, a combination or '' for
-// off; the My Bookmarks page's Player options set it since 1.1.0). The kit's shortcuts module matches the whole
+// off; the My Bookmarks page's Player options set it). The kit's shortcuts module matches the whole
 // combination in the document's bubble phase, skips keys already handled, key repeats, text fields and open dialogs, and
 // fires once; the binding follows the capabilities as they arrive and change.
 const BOOKMARK_NOW_DEFAULT = 'Shift+B';

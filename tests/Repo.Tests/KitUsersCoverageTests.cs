@@ -7,6 +7,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.RegularExpressions;
 using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Plugin.Kit.TestSupport;
 using Jellyfin.Plugin.Kit.TestSupport.PluginIdentity;
 using MediaBrowser.Controller.Library;
 using Xunit;
@@ -63,7 +64,7 @@ public sealed partial class KitUsersCoverageTests
     [MemberData(nameof(Plugins))]
     public void PluginAssemblies_HaveNoMemberReferenceToIUserManagerUsers(string plugin)
     {
-        var yaml = BuildYaml.Load(Path.Combine(RepositoryRoot, "plugins", plugin, "build.yaml"));
+        var yaml = BuildYaml.Load(Path.Combine(RepositoryRoot, "plugins", plugin, JellyfinLine.BuildYamlName));
         var dll = yaml.Artifacts.First(a => a.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
         var assembly = Assembly.Load(new AssemblyName(Path.GetFileNameWithoutExtension(dll)));
 

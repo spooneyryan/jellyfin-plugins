@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Track Names</title>
+</head>
+<body>
+    <div id="TrackNamesConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-title="Track Names" data-controller="__plugin/TrackNamesJs">
+        <!-- Inside the page element, which is all jellyfin-web keeps of this file. The page is the kit's AdminScript
+             pattern: the data-controller module (the TrackNamesJs page) imports /TrackNames/AdminScript, which builds
+             the tabs Candidates | Review | History | Settings into #TrackNamesRoot. This file holds no data and no
+             script (translateHtml). -->
+        <div data-role="content">
+            <div class="content-primary">
+                <h2 class="sectionTitle">Track Names</h2>
+                <p id="TrackNamesScriptNote">Loading the page…</p>
+                <div id="TrackNamesRoot"></div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

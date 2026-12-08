@@ -768,6 +768,41 @@ test('nativeDialog: trapFocus keeps Tab inside and closes on Escape, on desktop 
     assert.equal(pageSaw, 2, 'the listener went with the dialog');
 });
 
+test("nativeDialog: canClose false keeps it open against Escape and the header's Close; close() and Back (the history pop) still close", async () => {
+    const { kit, page } = await setup();
+    const log = fakeDialogHelper(page);
+    let busy = true;
+    let closed = 0;
+    const dialog = kit.nativeDialog({ title: 'Saving', trapFocus: true, canClose: () => !busy });
+    dialog.onClose(() => closed++);
+    const button = page.element('button');
+    dialog.body.append(button);
+    let pageSaw = 0;
+    page.document.addEventListener('keydown', () => pageSaw++, true);
+    assert.equal(page.key(button, 'Escape'), false, 'Escape is still taken');
+    page.dispatch(dialog.panel.querySelector('.formDialogHeader button'), 'click');
+    await page.advance(20);
+    assert.equal(log.filter((l) => l[0] === 'close').length, 0, 'not closed');
+    assert.equal(closed, 0);
+    assert.equal(pageSaw, 0);
+    busy = false;
+    page.key(button, 'Escape');
+    await page.advance(20);
+    assert.equal(closed, 1, 'closes once it may');
+
+    const forced = kit.nativeDialog({ title: 'Saved', canClose: () => false });
+    let forcedClosed = 0;
+    forced.onClose(() => forcedClosed++);
+    forced.close();
+    await page.advance(20);
+    assert.equal(forcedClosed, 1, "the caller's own close() always closes");
+    const popped = kit.nativeDialog({ title: 'Saving', canClose: () => false });
+    let poppedClosed = 0;
+    popped.onClose(() => poppedClosed++);
+    popped.panel.dispatchEvent(new page.Event('close', { bubbles: false }));
+    assert.equal(poppedClosed, 1, "Back can't be refused: onClose runs");
+});
+
 // returnFocus gives the focus back to the menu's trigger when dialogHelper leaves it nowhere.
 test('nativeDialog: returnFocus takes the focus once it closed, unless dialogHelper put it somewhere; without it, as before', async () => {
     const { kit, page } = await setup();

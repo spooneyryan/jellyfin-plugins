@@ -686,6 +686,36 @@ test('dialog: a backdrop click closes it unless modal', () => {
     assert.ok(modal.panel.isConnected);
 });
 
+test('dialog: canClose false keeps it open against Escape, Back, the Close button and the backdrop; close() still closes', () => {
+    const { kit, page } = setup();
+    let busy = true;
+    let closed = 0;
+    const dialog = kit.dialog({ title: 'Saving', scopedKeys: true, canClose: () => !busy });
+    dialog.onClose(() => closed++);
+    const input = page.element('input');
+    dialog.body.append(input);
+    assert.equal(page.key(page.document.body, 'Escape'), false, 'Escape is still taken from the page');
+    assert.equal(page.key(input, 'Escape'), false);
+    page.key(page.document.body, 'Unidentified', { keyCode: 10009 });
+    page.dispatch(dialog.panel.querySelector('.jfkt-icon-button'), 'click');
+    page.dispatch(dialog.panel.parentNode, 'mousedown');
+    assert.ok(dialog.panel.isConnected, 'still open');
+    assert.equal(closed, 0);
+    busy = false;
+    page.key(input, 'Escape');
+    assert.equal(dialog.panel.isConnected, false, 'closes once it may');
+    assert.equal(closed, 1);
+
+    const forced = kit.dialog({ title: 'Saved', canClose: () => false });
+    forced.close();
+    assert.equal(forced.panel.isConnected, false, "the caller's own close() always closes");
+    const failing = kit.dialog({ title: 'Broken', canClose: () => {
+        throw new Error('broken');
+    } });
+    page.key(page.document.body, 'Escape');
+    assert.equal(failing.panel.isConnected, false, 'a canClose that throws lets it close');
+});
+
 test('confirm resolves true, false, or false when dismissed', async () => {
     const { kit, page } = setup();
     const yes = kit.confirm({ title: 'Delete?', message: 'Sure?', confirmLabel: 'Delete' });

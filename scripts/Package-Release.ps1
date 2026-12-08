@@ -283,43 +283,10 @@ function Get-Md5 {
 
 # ------------------------------------------------------------------------------------------ what to package
 
-$known = @(Get-PluginFolders -RepoRoot $repo)
-$selected = @()
-if ($Tag) {
-    $match = @($known | Where-Object { $null -ne (ConvertTo-PluginReleaseTag -Plugin $_ -Name $Tag) })
-    if ($match.Count -ne 1) { throw "$Tag is not a release tag of a plugin here (<plugin in lower case>/v<x.y.z>; plugins: $($known -join ', '))." }
-    $selected = $match
-}
-elseif ($Plugin) {
-    foreach ($name in $Plugin) {
-        $match = @($known | Where-Object { $_ -ieq $name })
-        if ($match.Count -ne 1) { throw "Unknown plugin '$name'. Known: $($known -join ', ')." }
-        $selected += $match[0]
-    }
-}
-else {
-    $selected = $known
-}
-if ($selected.Count -eq 0) { throw "No plugins/*/build.yaml in $repo." }
-
-# The line: given, else the tag's (the build file that says its version), else the Jellyfin in -JellyfinDir's, else 10.11.
+$selection = Select-PackagePlugins -RepoRoot $repo -Plugin $Plugin -Tag $Tag -JellyfinTarget $JellyfinTarget -JellyfinDir $JellyfinDir
+$selected = $selection.Plugins
+$JellyfinTarget = $selection.JellyfinTarget
 $jellyfinInDir = Test-Path -LiteralPath (Join-Path $JellyfinDir 'jellyfin.dll') -PathType Leaf
-if (-not $JellyfinTarget) {
-    $JellyfinTarget = '10.11'
-    if ($Tag) {
-        $tagged = ConvertTo-PluginReleaseTag -Plugin $selected[0] -Name $Tag
-        $lines = @(@('10.11', '12') | Where-Object {
-                $lineInfo = $null
-                try { $lineInfo = Get-PluginBuildInfo -Plugin $selected[0] -RepoRoot $repo -JellyfinTarget $_ } catch { $lineInfo = $null }
-                $null -ne $lineInfo -and $lineInfo.Version -eq ($tagged.Text + '.0')
-            })
-        # Neither (or both): 10.11, whose version check below names the mismatch.
-        if ($lines.Count -eq 1) { $JellyfinTarget = $lines[0] }
-    }
-    elseif ($jellyfinInDir) {
-        $JellyfinTarget = Get-JellyfinTargetOf -JellyfinDir $JellyfinDir
-    }
-}
 Write-Host "Packaging for Jellyfin $JellyfinTarget ($(Get-BuildYamlName -JellyfinTarget $JellyfinTarget))"
 
 # The sources must be what is committed: a release is built from a commit.

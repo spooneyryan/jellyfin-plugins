@@ -1,13 +1,14 @@
-# Build and test on every push to main and every pull request on Windows, and check that the six plugins load in
+# Build and test on every push to main and every pull request on Windows, and check that the plugins load in
 # Jellyfin's Docker image. The same build and tests on Linux are being brought up (test-linux, which can't fail the run
 # yet). On a pushed release tag (<plugin>/v<x.y.z>, such as tagcloud/v2.2.1), also package that plugin and publish its
 # zip as the tag's GitHub release; the Windows tests gate a release. The release procedure is in scripts/README.md.
 # Run by hand (workflow_dispatch), it only packages the chosen plugin as a tag would and checks it against manifest.json
 # (the package job), without the tests and without releasing; the zip and its per-file SHA-256s are kept as the run's
 # artifact.
-# Every plugin has two lines: Jellyfin 12.4 (build.12.yaml, net10.0, 2.x, built with -p:JellyfinTarget=12), the one
-# that is released, and Jellyfin 10.11 (build.yaml, net9.0, 1.x), which still builds but is no longer released. The
-# tests run for both; a tag's line is the build file that says its version.
+# The released plugins have two lines: Jellyfin 12.4 (build.12.yaml, net10.0, 2.x, built with -p:JellyfinTarget=12),
+# the one that is released, and Jellyfin 10.11 (build.yaml, net9.0, 1.x), which still builds but is no longer released.
+# The tests run for both; a tag's line is the build file that says its version. A plugin with build.12.yaml only (Track
+# Names) is built for Jellyfin 12 only: the 10.11 build and tests skip its projects (kit/build/SkipLine.targets).
 # The actions are pinned by major version tag; Dependabot (.github/dependabot.yml) proposes their updates.
 name: CI
 
@@ -22,7 +23,8 @@ on:
         description: Plugin to package and check against manifest.json (nothing is released)
         required: true
         type: choice
-        options: [AccessRoles, Bookmarks, LibraryMaintenance, SmartSearch, TagCloud, UserRatings]
+        # The released plugins (each needs a version in manifest.json to check against).
+        options: [AccessRoles, Bookmarks, LibraryMaintenance, SmartSearch, TagCloud, TrackNames, UserRatings]
       jellyfin_target:
         description: Jellyfin line to package (12 is build.12.yaml, 10.11 is build.yaml)
         required: true
@@ -300,7 +302,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The six plugins built for Jellyfin 12, installed in the official jellyfin/jellyfin:12.4 image, each confirmed to
+  # Every plugin built for Jellyfin 12, installed in the official jellyfin/jellyfin:12.4 image, each confirmed to
   # load (scripts/docker-smoke.mjs, which also runs by hand: see scripts/README.md).
   docker-smoke:
     if: github.event_name != 'workflow_dispatch'

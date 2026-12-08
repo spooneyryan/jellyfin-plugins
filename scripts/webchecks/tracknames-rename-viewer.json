@@ -1,0 +1,117 @@
+{
+  "name": "A non-admin user never sees Track Names' Rename audio tracks, on a card or a details page, and their page never asks Track Names for anything. Needs the 'Track Names' movie library.",
+  "timeout": 30000,
+  "steps": [
+    {
+      "name": "the helpers (a log of Track Names' requests, short names)",
+      "initScript": {
+        "file": "probes/tracknames-rename-helpers.js"
+      }
+    },
+    {
+      "name": "sign in as viewer",
+      "login": "viewer"
+    },
+    {
+      "name": "home page and Track Names' script",
+      "waitFor": "!!document.querySelector('.homePage:not(.hide)') && !!window.__jfkit && !!window.__jfkit.jftn",
+      "timeout": 60000
+    },
+    {
+      "name": "the test item, and the user isn't an administrator",
+      "script": "const u = ApiClient.getCurrentUserId(); const views = (await ApiClient.getUserViews({}, u)).Items; const lib = views.find(v => v.Name === 'Track Names'); if (!lib) return null; const items = (await ApiClient.getItems(u, { ParentId: lib.Id, Recursive: true, IncludeItemTypes: 'Movie' })).Items; __s.lib = lib.Id; __s.gladiator = (items.find(i => i.Name.indexOf('Gladiator Test') === 0) || {}).Id; __s.admin = (await ApiClient.getCurrentUser()).Policy.IsAdministrator; return { lib: __s.lib, gladiator: __s.gladiator, admin: __s.admin };",
+      "save": "ids",
+      "full": true
+    },
+    {
+      "assert": "!!__vars.ids && !!__vars.ids.gladiator && __vars.ids.admin === false",
+      "message": "the Track Names library with Gladiator Test is missing, or viewer is an administrator"
+    },
+    {
+      "name": "a. the library grid: a card's menu",
+      "script": "location.hash = '#/movies?topParentId=' + __s.lib + '&collectionType=movies'; return location.hash;"
+    },
+    {
+      "waitFor": "!!__trr.cardNamed('Gladiator Test')",
+      "timeout": 30000
+    },
+    {
+      "script": "__trr.menu(__trr.cardNamed('Gladiator Test')); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet()"
+    },
+    {
+      "name": "a. the sheet, after the user check had time to answer",
+      "sleep": 1500
+    },
+    {
+      "eval": "__trr.ids()",
+      "save": "cardRows",
+      "full": true
+    },
+    {
+      "screenshot": "tr5-viewer-card-menu.png"
+    },
+    {
+      "assert": "__vars.cardRows.indexOf('jftn-rename-tracks') < 0",
+      "message": "a viewer's card menu has the entry"
+    },
+    {
+      "script": "history.back(); return true;"
+    },
+    {
+      "waitFor": "!__trr.sheet()"
+    },
+    {
+      "name": "b. the details page: More",
+      "script": "location.hash = '#/details?id=' + __s.gladiator; return location.hash;"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnMoreCommands:not(.hide)')"
+    },
+    {
+      "sleep": 1000
+    },
+    {
+      "script": "__trr.page().querySelector('.mainDetailButtons .btnMoreCommands').click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet()"
+    },
+    {
+      "sleep": 1500
+    },
+    {
+      "eval": "__trr.ids()",
+      "save": "detailRows",
+      "full": true
+    },
+    {
+      "screenshot": "tr5-viewer-details-menu.png"
+    },
+    {
+      "assert": "__vars.detailRows.indexOf('jftn-rename-tracks') < 0",
+      "message": "a viewer's details menu has the entry"
+    },
+    {
+      "script": "history.back(); return true;"
+    },
+    {
+      "waitFor": "!__trr.sheet()"
+    },
+    {
+      "name": "c. the viewer's page never asked Track Names for anything",
+      "eval": "__trrLog.map(e => e.method + ' ' + e.path)",
+      "save": "asked",
+      "full": true
+    },
+    {
+      "assert": "__vars.asked.filter(p => p.indexOf('/TrackNames/ClientScript') < 0 && p.indexOf('/TrackNames/Diagnostics/ClientHealth') < 0).length === 0",
+      "message": "a viewer's page asked Track Names"
+    },
+    {
+      "noExceptions": true
+    }
+  ]
+}

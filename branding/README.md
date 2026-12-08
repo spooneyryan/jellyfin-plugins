@@ -20,5 +20,8 @@ node branding/gen.mjs
 node branding/render.mjs
 ```
 
+`node branding/render.mjs TrackNames` renders only the images named (by their SVG's name), leaving the others' PNGs as
+they are.
+
 A render is the same picture, but not byte for byte: the browser's version and text smoothing change single pixels.
 Commit the SVGs and the PNGs together.

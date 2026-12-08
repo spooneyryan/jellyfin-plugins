@@ -32,6 +32,8 @@ const icons = {
     <rect x="98" y="138" width="104" height="26" rx="13" fill="#fff"/>
     <rect x="88" y="178" width="50" height="16" rx="8" fill="#fff"/><rect x="150" y="178" width="68" height="16" rx="8" fill="#fff"/>
     <rect x="126" y="110" width="40" height="12" rx="6" fill="#fff"/>`,
+  TrackNames: `<path ${S} d="M45 120 V180 M85 85 V215 M125 55 V245 M165 100 V200"/>
+    <path fill="#fff" d="M180 282 L192 236 L252 176 L284 208 L224 268 Z"/><path fill="none" stroke="url(#accent)" stroke-width="8" d="M238 190 L270 222"/>`,
   UserRatings: `<path fill="#fff" d="M150 30 l35 72 79 11 -57 56 14 79 -71 -38 -71 38 14 -79 -57 -56 79 -11z"/>
     <circle cx="150" cy="150" r="30" fill="url(#accent)"/><path fill="url(#accent)" d="M108 225 a42 38 0 0 1 84 0 z"/>`,
 };
@@ -41,6 +43,7 @@ const plugins = [
   ['LibraryMaintenance', 'Library Maintenance'],
   ['SmartSearch', 'Smart Search And Dynamic Collections'],
   ['TagCloud', 'Tag Cloud'],
+  ['TrackNames', 'Track Names'],
   ['UserRatings', 'User Ratings And Reviews'],
 ];
 function wrap(text, max) { const out = []; let line = ''; for (const w of text.split(' ')) { if ((line + ' ' + w).trim().length > max) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); } out.push(line); return out; }

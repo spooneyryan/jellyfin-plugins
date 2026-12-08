@@ -1583,8 +1583,27 @@ function createKit(build, css, options) {
     // brings the focus back into the topmost dialog the same way, and goes no further; Escape and Back still close. On
     // close the focus returns to what had it before, or, when that can't take it any more (removed, hidden, disabled), to
     // opts.returnFocus (an element, or a function answering one, asked then).
+    //
+    // opts.canClose (kit.dialog and kit.nativeDialog): a function asked before a close the person starts (the header's
+    // Close, Escape, a remote's Back, a click on the backdrop); false keeps the dialog open (while a save is running, say).
+    // The handle's own close() always closes. dialogHelper's history pop (the browser's Back) can't be refused: the
+    // caller's onClose still runs then.
 
     const openDialogs = [];
+
+    // Whether opts.canClose lets the person close the dialog now (an error in it lets them).
+    function closeAllowed(opts) {
+        if (typeof opts.canClose !== 'function') {
+            return true;
+        }
+
+        try {
+            return opts.canClose() !== false;
+        } catch (e) {
+            report(e);
+            return true;
+        }
+    }
 
     // The keys TV remotes and gamepads send, as jellyfin-web's keyboardNavigation.js maps them: Back by keyCode
     // (webOS 461, Tizen 10009; Xbox's GamepadB 196) or by name, and the directions by keyCode (Xbox's Navigation* 138-141,
@@ -1838,6 +1857,11 @@ function createKit(build, css, options) {
             });
             restoreFocus();
         };
+        const requestClose = function () {
+            if (closeAllowed(opts)) {
+                close();
+            }
+        };
         // Back to what had the focus before the dialog opened, else to opts.returnFocus (the caller's place for it: what
         // had it was removed, hidden or disabled meanwhile, a row deleted or a bar emptied).
         const restoreFocus = function () {
@@ -1875,7 +1899,7 @@ function createKit(build, css, options) {
             }
         };
         const panel = h('div', { class: classes(cls('panel'), N.dialog), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, [
-            h('div', { class: cls('panel-header') }, [h('h3', { id: titleId, text: opts.title || '' }), kit.iconButton('close', 'Close', close)]),
+            h('div', { class: cls('panel-header') }, [h('h3', { id: titleId, text: opts.title || '' }), kit.iconButton('close', 'Close', requestClose)]),
             body
         ]);
 
@@ -1925,7 +1949,7 @@ function createKit(build, css, options) {
 
                 if (!handled && isDialogBackKey(event)) {
                     event.preventDefault();
-                    close();
+                    requestClose();
                 } else if (!handled && event.key === 'Tab') {
                     trapTab(panel, event);
                 } else if (!handled && kit.layout.isTv()) {
@@ -1947,10 +1971,10 @@ function createKit(build, css, options) {
         backdrop = h('div', { class: cls('backdrop') }, panel);
         backdrop.addEventListener('mousedown', function (event) {
             if (dismissOnBackdrop && event.target === backdrop) {
-                close();
+                requestClose();
             }
         });
-        const entry = { close: close };
+        const entry = { close: requestClose };
         if (openDialogs.length === 0) {
             document.addEventListener('keydown', onDocumentKeyDown, true);
         }
@@ -2037,7 +2061,8 @@ function createKit(build, css, options) {
     // dialogHelper has put the focus back, when it is nowhere (the page's body, or gone with the dialog), it goes there,
     // as kit.dialog's returnFocus (the menu's trigger: kit.actionSheet's ctx.trigger); escapeClearsText (with
     // trapFocus): Escape in a text field that has text empties it (an input event follows, as typing would) and leaves
-    // the dialog open; the next Escape closes it. Without them the focus is dialogHelper's and Escape closes at once.
+    // the dialog open; the next Escape closes it; canClose, as kit.dialog's (above). Without them the focus is
+    // dialogHelper's and Escape closes at once.
     // Whether a dialogHelper dialog's container is the last one in the body: no jellyfin-web dialog or sheet is over it.
     function isTopmostContainer(dlg) {
         const container = dlg.parentNode;
@@ -2088,6 +2113,11 @@ function createKit(build, css, options) {
                 helper.close(dlg);
             }
         };
+        const requestClose = function () {
+            if (closeAllowed(opts)) {
+                close();
+            }
+        };
         const body = h('div', { class: classes(N.dialogContentInner, N.dialogContentCentered, cls('native-dialog-body')) });
         dlg.classList.add(N.formDialog, cls('native-dialog'));
         dlg.setAttribute('role', 'dialog');
@@ -2095,7 +2125,7 @@ function createKit(build, css, options) {
         dlg.setAttribute('aria-labelledby', titleId);
         dlg.append(
             h('div', { class: N.formDialogHeader }, [
-                h('button', { is: N.iconButton, type: 'button', class: classes(N.btnCancel, N.autoSize), title: 'Close', 'aria-label': 'Close', onclick: close },
+                h('button', { is: N.iconButton, type: 'button', class: classes(N.btnCancel, N.autoSize), title: 'Close', 'aria-label': 'Close', onclick: requestClose },
                     kit.icon('arrow_back')),
                 h('h3', { id: titleId, class: N.formDialogHeaderTitle, text: opts.title || '' })
             ]),
@@ -2127,7 +2157,7 @@ function createKit(build, css, options) {
                     return;
                 }
 
-                close();
+                requestClose();
                 return;
             }
 

@@ -187,7 +187,7 @@ settings, starts `jellyfin.exe` and checks its log.
 
 | Option | Effect |
 | --- | --- |
-| `-Plugins` | default: every `plugins/*/build.yaml`; unselected plugins are removed from the sandbox |
+| `-Plugins` | default (`All`): every plugin built for the sandbox's Jellyfin line (the line's build file, `build.yaml` or `build.12.yaml`: a plugin built for Jellyfin 12 only, such as Track Names, isn't one on 10.11, and naming it there is refused); unselected plugins are removed from the sandbox |
 | `-Port`, `-Community`, `-BaseUrl` | default to the standard table; a sandbox of another name takes them from its `sandbox.json` (so a restart without them keeps them), and its first run needs `-Port` |
 | `-Community` | copies only the **newest** version folder of each from the real install, `autoUpdate` false and `imagePath` pointed at the copy in its `meta.json`; unrequested ones are removed. JavaScript Injector comes with no settings, so it injects no script but adds its `index.html` middleware |
 | `-CommunityFrom` | a plugins folder to copy them from instead of the real install's, such as another sandbox's `data\plugins` (to run a cached version when the real install has a newer one the sandbox must not run); kept in `sandbox.json`, so a restart without it copies from the same folder |
@@ -1478,6 +1478,75 @@ Options: `-Action Setup|Remove|Status` (required), `-HoldSeconds <5-600>` (120),
 - **Status** shows the links, the holder and the time.
 - **Safety**: every path must be inside `.sandbox` on a local drive, also once junctions are followed. Share and device
   paths are refused, and so is `C:\ProgramData\Jellyfin`.
+
+## Track Names checks
+
+Track Names' rename dialog (0.12.8 and later) and Dashboard page (0.12.10 and later) are checked in a Jellyfin 12 sandbox with Track Names alone, once with File
+Transformation and Plugin Pages and once with `-Community None`. The webchecks need a movie library named **Track
+Names** holding `Gladiator Test (2000)` (an MKV with three AC-3 audio tracks, the second and third named
+"ENG - DOLBY"), `Three Tracks MP4 (2020)` (the same as an MP4) and `Shortcut Movie (2019)` (a .strm), as
+`spikes/TR-S1-S2/New-TrackMedia.ps1` makes them (into `trmedia\Track Rename`, the plugin's working name: the folder's
+name doesn't matter, the library's does), and for the layout check `Six Tracks (2023)` (an MKV with six AC-3
+audio tracks and an external `.srt`, which puts a subtitle at stream index 0 and shifts the audio streams' indexes; the
+ffmpeg command is below); work on a copy of the media inside the sandbox. They run with
+`--fail-on-exception`; their shared `initScript`, `webchecks/probes/tracknames-rename-helpers.js`, logs Track Names'
+requests (never headers or tokens); the Dashboard page's check adds `webchecks/probes/tracknames-admin-helpers.js`.
+
+| Webcheck | What it checks |
+| --- | --- |
+| `tracknames-rename.json` | `admin`: the entry after Refresh metadata on the details page's More and on a card (with its icon's glyph), none for the .strm once the server said why, the dialog's rows and where to save, a name typed and one from Commentary, the preview, the save, the new names in jellyfin-web's item, the details page's audio select and the player's audio menu, an MP4 from a card, the kept name and the file's own under it, Reset, and Escape (nothing saved, the focus back on More). It forgets the two movies' kept names first and last (sandbox data only; never a media file). Screenshots `tr5-*.png`. |
+| `tracknames-rename-viewer.json` | `viewer`: no entry on a card or on the details page, and no request to Track Names. |
+| `tracknames-admin.json` | `admin`, the Dashboard page (0.12.11 and later; also needs `Distinct MKV (2022)`): Run the check now (Run off while it runs, the list read again when it ends) and Gladiator Test's row (tracks 2 and 3, reasons, a score, Rename… and Not a commentary); Not a commentary on Distinct MKV by a real click (the toast with Undo, the focus on the next row's button, Dismissed (1)); the Dismissed list (by admin) and its Undo, Back, and the next check listing it again; two rows selected and the bulk question, cancelled (nothing sent); Rename… opening the web client's dialog over the Dashboard, a name saved, the row left with track 3 and the focus back on Rename…; the History tab (once jellyfin-web's dialog backdrop has faded: it covers the tabs for a moment after the dialog closes) with its entry (admin, Track 2, old → new, In Jellyfin, By hand) and the dismissal's entries, the dismissal taken back marked Undone with no Undo, Only this item, Undo of the rename (the toast, the undo's entry first, the rename Undone, jellyfin-web's item showing the file's name again) and the filter cleared; then track 3 renamed twice through the API, Candidates and History again (History read again when shown), and Undo on the older rename refused (the server's 409 sentence next to its row, nothing read again). It forgets Gladiator Test's kept names and Distinct MKV's dismissal first and last (sandbox data only). Screenshots `tr6-*.png`. |
+| `tracknames-rename-layout.json` | `admin`, Six Tracks (2023): in a 1366x768 window and a full-window 1200x700 one (below 80em x 45em) the dialog's header, Save and Cancel are inside the window and a click at Save's centre reaches Save, also after the tracks scrolled to the end; the rows show jellyfin-web's stream of their `StreamIndex` past the external subtitle; a real double click on Save (two mouse clicks in a row) only previews, and one on Back doesn't close; then a save, once, and the new name in jellyfin-web's item. It forgets the movie's kept names first and last. Screenshots `tr5-5-*.png`. |
+| `tracknames-file-write.json` | `admin`, 0.12.12 and later, with MKVToolNix installed; also needs `Hard Linked (2006)` (an MKV with a second hard link outside the library folder, `New-Item -ItemType HardLink`). **It writes into the sandbox's copy of Gladiator Test's file, and back**, so the library must hold copies made for the sandbox, never real media; it stops at once when the file's track 2 isn't "ENG - DOLBY" (an earlier run stopped half way: copy the file again). Also in the file for an MKV (MKVToolNix's version, no reasons), a name typed with the kind Commentary, the preview's note, Save changes followed to its toast (the status line's steps, the job polled), Jellyfin's item showing the file's new name with no kept name and the job `Done`/`Written`; a Replace all metadata refresh (seen to run by an overview marker it clears) keeping the name; the dialog read again; the History tab's entry In the file and its Undo (the old name in the file and in Jellyfin's item again); the dialog while the item is reported playing through the API (Also in the file greyed out, `Playing` and its sentence; the playback ended after) and on Hard Linked (`HardLinked` alone). Screenshots `tr7-*.png`. |
+| `tracknames-file-write-mp4.json` | `admin`, 0.12.15 and later; needs `Chaptered MP4 (2017)` (an MP4 with three AC-3 audio tracks, the second and third named "ENG - DOLBY", a named mov_text subtitle, three chapters and a cover) with trickplay and chapter images made for it (turn both on for the Track Names library and run Generate Trickplay Images and Extract Chapter Images; turn trickplay off after (and make them again after renaming the library: a sandbox's library renamed from Track Rename to Track Names lost Chaptered MP4's trickplay), and leave chapter image extraction on: the check's Replace all metadata reads the chapters again and Jellyfin drops their images when the library doesn't extract them, which the check refuses to start without), and `Too Big MP4 (2016)` (a small MP4 with a sparse `free` box that makes the file larger than its drive's free space). **It writes into the sandbox's copy of Chaptered MP4's file, and back** (copies made for the sandbox only); it stops at once when the file's track 2 isn't "ENG - DOLBY". Also in the file for an MP4 (the time and the space the copy takes, no reasons), a name typed with the kind Commentary, the preview's note, Save changes followed to its toast, Jellyfin's item showing the file's new name with no kept name, the subtitle's name kept and the job `Done`/`Written` (`Container` `mp4`); the trickplay and chapter images the same; a Replace all metadata refresh keeping the name and the images; a library scan leaving the library's items as they were (no `.tntmp` or `.tnbak` item); the History tab's entry In the file and its Undo (another copy: the old name in the file and in Jellyfin's item, the images kept); and Too Big MP4's dialog (Also in the file greyed out, `NotEnoughSpace` alone, with what is needed and free, said once). Screenshots `tr8-*.png`. |
+| `tracknames-chapter-images.json` | `admin`, 1.0.0 and later, with MKVToolNix installed; needs `Chaptered MKV (2018)` (an MKV with three AC-3 audio tracks, the second and third named "ENG - DOLBY", and three chapters; the ffmpeg command is below) and `Chaptered MP4 (2017)`, with chapter images made for both (Extract Chapter Images), and the Track Names library extracting chapter images but **not** during the library scan ("Extract chapter images during the library scan" off: Jellyfin names a chapter image after the item's modified date, which a write changes, and then a Replace all metadata drops the images named for another date unless Track Names renamed them). **It writes into the sandbox's copies of both files, and back.** Through the API, no dialog: for each file a name written with Target `file` and its job followed to `Written`, Replace all metadata (seen to run by an overview marker it clears), the write undone from its History entry, and Replace all metadata again; after every step the item's chapters have the same image tags as before the write, and each image is served. No screenshots. |
+
+```powershell
+./scripts/dev-server.ps1 -Name tr5 -Port 8123 -Plugins TrackNames -Community FileTransformation,PluginPages -Background
+./scripts/Initialize-Sandbox.ps1 -Name tr5   # then add the Track Names library over a copy of the media and scan
+node scripts/webcheck.mjs --sandbox tr5 --steps tracknames-rename.json --fail-on-exception
+node scripts/webcheck.mjs --sandbox tr5 --steps tracknames-rename-viewer.json --fail-on-exception
+node scripts/webcheck.mjs --sandbox tr5 --steps tracknames-rename-layout.json --fail-on-exception
+node scripts/webcheck.mjs --sandbox tr5 --steps tracknames-admin.json --fail-on-exception
+node scripts/webcheck.mjs --sandbox tr5 --steps tracknames-file-write.json --fail-on-exception
+node scripts/webcheck.mjs --sandbox tr5 --steps tracknames-file-write-mp4.json --fail-on-exception
+node scripts/webcheck.mjs --sandbox tr5 --steps tracknames-chapter-images.json --fail-on-exception
+./scripts/Stop-Sandbox.ps1 -Name tr5
+```
+
+Six Tracks (2023), made in its own folder of the sandbox's media copy (then scan the library):
+
+```powershell
+ffmpeg -f lavfi -i "color=c=gray:s=320x180:d=6:r=10" -f lavfi -i "sine=f=220:d=6" -f lavfi -i "sine=f=330:d=6" -f lavfi -i "sine=f=440:d=6" -f lavfi -i "sine=f=550:d=6" -f lavfi -i "sine=f=660:d=6" -f lavfi -i "sine=f=770:d=6" -map 0:v -map 1:a -map 2:a -map 3:a -map 4:a -map 5:a -map 6:a -c:v libx264 -preset ultrafast -c:a ac3 -b:a 96k -metadata:s:a:0 language=eng -metadata:s:a:0 title=Main -metadata:s:a:1 language=eng -metadata:s:a:1 "title=ENG - DOLBY" -metadata:s:a:2 language=eng -metadata:s:a:2 "title=ENG - DOLBY" -metadata:s:a:3 language=eng -metadata:s:a:3 "title=ENG - DOLBY" -metadata:s:a:4 language=fre -metadata:s:a:4 title=FRE -metadata:s:a:5 language=ger -metadata:s:a:5 title=GER -disposition:a:0 default "Six Tracks (2023).mkv"
+Set-Content -Path "Six Tracks (2023).en.srt" -Value "1", "00:00:00,500 --> 00:00:03,000", "Six tracks." -Encoding utf8
+```
+
+Chaptered MP4 (2017) and Too Big MP4 (2016), each made in its own folder of the sandbox's media copy (`chapters.txt`
+is an `;FFMETADATA1` file with three `[CHAPTER]`s of 20 seconds, `subs.srt` two cues; `-nostdin`, or ffmpeg run from a
+script may stop at once). The second command puts the cover in and drops the chapter track the first pass made
+(`-map -0:d`), as Track Names' own copy does. Too Big MP4 gets a `free` box of 30 GiB on its end (more when the drive
+has more than about 31 GiB free: the copy must need more than there is), sparse, so it takes no room (`fsutil sparse
+setflag` before the file is made longer); never copy it, which would write the whole size:
+
+```powershell
+ffmpeg -nostdin -f lavfi -i testsrc2=size=640x360:rate=24:duration=60 -f lavfi -i "sine=frequency=440:duration=60" -f lavfi -i "sine=frequency=660:duration=60" -f lavfi -i "sine=frequency=880:duration=60" -i subs.srt -i chapters.txt -map 0:v -map 1:a -map 2:a -map 3:a -map 4:s -map_metadata 5 -map_chapters 5 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a ac3 -b:a 192k -ac 2 -c:s mov_text -metadata:s:a:0 language=eng -metadata:s:a:1 language=eng -metadata:s:a:1 "title=ENG - DOLBY" -metadata:s:a:2 language=eng -metadata:s:a:2 "title=ENG - DOLBY" -metadata:s:s:0 language=eng -metadata:s:s:0 "title=English SDH" a.mp4
+ffmpeg -nostdin -f lavfi -i "color=c=red:size=300x450" -frames:v 1 cover.jpg
+ffmpeg -nostdin -i a.mp4 -i cover.jpg -map 0 -map -0:d -map 1 -c copy -map_metadata 0 -map_chapters 0 -metadata:s:a:1 "title=ENG - DOLBY" -metadata:s:a:2 "title=ENG - DOLBY" -metadata:s:s:0 "title=English SDH" -disposition:v:1 attached_pic -movflags +faststart "Chaptered MP4 (2017).mp4"
+ffmpeg -nostdin -f lavfi -i testsrc2=size=320x240:rate=24:duration=10 -f lavfi -i "sine=frequency=440:duration=10" -f lavfi -i "sine=frequency=660:duration=10" -map 0 -map 1 -map 2 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a ac3 -b:a 128k -metadata:s:a:1 "title=ENG - DOLBY" -movflags +faststart "Too Big MP4 (2016).mp4"
+$file = "Too Big MP4 (2016).mp4"; $length = (Get-Item $file).Length; $extra = 30GB
+$header = [byte[]]((0, 0, 0, 1) + [Text.Encoding]::ASCII.GetBytes('free') + [BitConverter]::GetBytes([long]$extra)[7..0])
+$stream = [IO.File]::Open($file, 'Open', 'ReadWrite'); $stream.Seek(0, 'End') | Out-Null; $stream.Write($header, 0, 16); $stream.Dispose()
+fsutil sparse setflag $file
+$stream = [IO.File]::Open($file, 'Open', 'ReadWrite'); $stream.SetLength($length + $extra); $stream.Dispose()
+```
+
+Chaptered MKV (2018), made in its own folder of the sandbox's media copy with the same `chapters.txt`:
+
+```powershell
+ffmpeg -nostdin -f lavfi -i testsrc2=size=640x360:rate=24:duration=60 -f lavfi -i "sine=frequency=440:duration=60" -f lavfi -i "sine=frequency=660:duration=60" -f lavfi -i "sine=frequency=880:duration=60" -i chapters.txt -map 0:v -map 1:a -map 2:a -map 3:a -map_metadata 4 -map_chapters 4 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a ac3 -b:a 192k -ac 2 -metadata:s:a:0 language=eng -metadata:s:a:1 language=eng -metadata:s:a:1 "title=ENG - DOLBY" -metadata:s:a:2 language=eng -metadata:s:a:2 "title=ENG - DOLBY" "Chaptered MKV (2018).mkv"
+```
+
 ## Access Roles checks
 
 The `accessroles-*-probe.mjs` scripts check Access Roles (`../plugins/AccessRoles/DEVELOPMENT.md`) in a running sandbox.
@@ -2042,8 +2111,8 @@ stay.
 **The workflow's jobs.** `test` (Windows) builds and tests both lines, and gates a release; `test-linux` does the same
 on Linux but is being brought up: some tests still assume Windows, so it has `continue-on-error` and saves its caches
 in steps of their own (`actions/cache` saves only for a job that succeeded) until those tests are guarded or made
-portable and it has had a green run; `docker-smoke` checks that the six
-plugins load in Jellyfin's Docker image ([docker-smoke.mjs](#docker-smokemjs)); `release` runs only for a tag and is
+portable and it has had a green run; `docker-smoke` checks that the plugins
+built for Jellyfin 12 load in Jellyfin's Docker image ([docker-smoke.mjs](#docker-smokemjs)); `release` runs only for a tag and is
 the only job with write access (it creates the release); `package` is the run by hand, with read access only. The
 actions are pinned by major version (`@v5`, `@v4`) and Dependabot (`.github/dependabot.yml`) proposes their updates;
 pinning them to commit SHAs would be stricter still. A failed test job keeps its test results (`TestResults/*.trx`) as
@@ -2057,7 +2126,7 @@ node scripts/docker-smoke.mjs --no-build --keep       # the last build again; th
 node scripts/docker-smoke.mjs --prepare-only          # only build and lay out the plugin folders
 ```
 
-The six plugins in Jellyfin's official Docker image, each confirmed to load: what CI's `docker-smoke` job runs, on
+Every plugin built for Jellyfin 12 (each `plugins/*/build.12.yaml`) in Jellyfin's official Docker image, each confirmed to load: what CI's `docker-smoke` job runs, on
 Linux. It runs by hand wherever Docker and the .NET 10 SDK are (Linux, macOS, or Windows with Docker Desktop), with
 Node 22.
 
@@ -2069,8 +2138,11 @@ Node 22.
    `127.0.0.1:<port>` only, and as the current user off Windows (so the files Jellyfin writes stay yours to delete).
    The script waits until `GET /System/Info/Public` answers. That says only that the process is up: while Jellyfin
    starts (database, migrations, plugins), its start-up server answers that route and 503 to every other one.
-3. For each plugin: its anonymous `GET /<RoutePrefix>/ClientScript` answers 200 with JavaScript (the route prefix
-   from the plugin's `*Kit.cs`, asked again until it does, the container stops or `--timeout` runs out), the container log has a "Loaded plugin" line naming
+3. For each plugin: its anonymous script route answers 200 with JavaScript: `GET /<RoutePrefix>/ClientScript`, or
+   `GET /<RoutePrefix>/AdminScript` for a plugin whose controllers declare no ClientScript (none now: Track Names has
+   one since 0.12.8), decided by the `[HttpGet("...")]` its `Api/*.cs` declare, not by name; a plugin
+   with neither stops the script. The route prefix comes from the plugin's `*Kit.cs`; the route is asked again until it
+   answers, the container stops or `--timeout` runs out. The container log has a "Loaded plugin" line naming
    it, no error entry of the log names the plugin or its assembly, and the `meta.json` Jellyfin keeps for it says
    `Active`.
 4. It prints `ok` or `FAIL` per check (a failed request with its last answer) and a summary, and when a check fails, every log entry that names a plugin (or
@@ -2100,7 +2172,8 @@ Node 22.
 with `-Tag`, the line whose build file says the tag's version; otherwise the line of the Jellyfin in `-JellyfinDir`;
 else 10.11. A default `-JellyfinDir` of the other line skips the reference check with a warning.
 
-Every `plugins/*/build.yaml` plugin by default. Each is built in Release (`dotnet publish`, deterministic, the
+By default every plugin built for the line (its build file: `build.yaml` for 10.11, `build.12.yaml` for 12; a plugin
+built for Jellyfin 12 only isn't packaged for 10.11, and `-Plugin` naming it there is refused). Each is built in Release (`dotnet publish`, deterministic, the
 checkout's path mapped to `/_/`, no git or source-link data, so the build depends on neither the checkout's folder nor
 its commit) and checked like `Deploy-Plugin.ps1` does: only build.yaml's DLLs, the file version is build.yaml's, and,
 when `-JellyfinDir` (default the installed server's program folder, only read; skipped in CI) holds Jellyfin 10.11, no

@@ -1,0 +1,70 @@
+/* The rename dialog, appended to the kit's KIT_CSS in the ClientScript. Layout only: colours inherit or are neutral, the
+   accent and the status colours are the kit's variables (kit/web/kit.css); never --jf-palette-background-*, -text-* or
+   -primary-contrastText. Long names wrap anywhere, so a 375 px phone never scrolls sideways. */
+.jftn-rename-panel .jftn-native-dialog-body{padding-bottom:1em;line-height:1.4;overflow-wrap:anywhere}
+/* Never taller than the window, whatever dialogHelper's size rules say (a size it has no rule for let the dialog grow past
+   it, and the footer with Save went off-screen): the header and the footer stay, the content between them scrolls. */
+.jftn-native-dialog.jftn-rename-panel{max-height:100%}
+.jftn-rename-intro{margin:.3em 0 .6em}
+.jftn-rename-item{margin:0;font-weight:600}
+.jftn-rename-file{margin:.1em 0 0;font-size:.85em;opacity:.7}
+.jftn-rename-tools{display:flex;flex-wrap:wrap;gap:.5em;margin:0 0 .6em}
+.jftn-rename-message:empty,.jftn-rename-status:empty,.jftn-rename-track-error:empty{display:none}
+.jftn-rename-hint{margin:.2em 0 .6em;font-size:.9em;opacity:.8}
+.jftn-rename-empty{margin:.8em 0}
+.jftn-rename-tracks{list-style:none;margin:0;padding:0}
+.jftn-rename-track{margin:0 0 .8em;padding:.6em .7em;border:1px solid var(--jftn-divider);border-radius:.4em}
+.jftn-rename-track-head{display:flex;align-items:flex-start;gap:.7em}
+.jftn-rename-number{flex:none;min-width:1.8em;height:1.8em;line-height:1.8em;text-align:center;border-radius:50%;border:1px solid currentColor;font-weight:600;opacity:.85}
+.jftn-rename-track-text{flex:1;min-width:0}
+.jftn-rename-now{margin:0;font-weight:500}
+.jftn-rename-facts,.jftn-rename-file-name{margin:.1em 0 0;font-size:.85em;opacity:.75}
+/* Read by screen readers only: "Track 2 now shows:" before the name the number badge stands beside. */
+.jftn-rename-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.jftn-rename-edit{margin:.5em 0 0}
+.jftn-rename-name-label{display:block;font-size:.85em;opacity:.8;margin:0 0 .2em}
+.jftn-rename-edit-row{display:flex;flex-wrap:wrap;align-items:center;gap:.4em}
+.jftn-rename-edit-row .jftn-rename-name{flex:1 1 14em;min-width:0;width:auto}
+.jftn-rename-edit-row .jftn-button{margin:0}
+.jftn-rename-edit-row .jftn-rename-kind{flex:0 1 11em;width:auto;min-width:0}
+.jftn-rename-track-gone .jftn-rename-edit-row{margin:.5em 0 0}
+.jftn-rename-reset[aria-pressed="true"]{border-color:var(--jftn-warning)}
+.jftn-rename-same{margin:.4em 0 0;font-size:.9em;padding:.25em .5em;border-left:3px solid var(--jftn-divider)}
+.jftn-rename-pending{margin:.4em 0 0;font-size:.9em;padding:.25em .5em;border-left:3px solid var(--jftn-warning)}
+.jftn-rename-track-error{margin:.35em 0 0;font-size:.9em;color:var(--jftn-danger)}
+.jftn-rename-name[aria-invalid="true"]{outline:2px solid var(--jftn-danger);outline-offset:1px}
+.jftn-rename-stale{margin:.5em 0 0;padding:.4em .6em;border-left:3px solid var(--jftn-warning);background:rgba(128,128,128,.1);border-radius:.2em}
+.jftn-rename-stale p{margin:.1em 0}
+.jftn-rename-stale-title{font-weight:600}
+.jftn-rename-stale-help{font-size:.85em;opacity:.8}
+.jftn-rename-stale-actions{margin:.3em 0 0}
+.jftn-rename-stale-actions .jftn-button{margin:0}
+.jftn-rename-where{margin:1em 0 0;padding:.5em .8em .7em;border:1px solid var(--jftn-divider);border-radius:.4em}
+.jftn-rename-where-title{padding:0 .3em;font-weight:500}
+.jftn-rename-where-choice{margin:.3em 0}
+.jftn-rename-where-option{display:inline-flex;align-items:center;gap:.45em;cursor:pointer}
+.jftn-rename-where-later .jftn-rename-where-option{cursor:default;opacity:.6}
+.jftn-rename-where-hint,.jftn-rename-where-facts,.jftn-rename-where-none{margin:.1em 0 0 1.9em;font-size:.85em;opacity:.8}
+.jftn-rename-where-none{margin-left:0}
+.jftn-rename-refusals{margin:.35em 0 0 1.9em;font-size:.85em}
+.jftn-rename-refusals-title{margin:0}
+.jftn-rename-refusal-list{margin:.15em 0 0;padding-left:1.2em}
+.jftn-rename-preview-title{font-size:1.05em;font-weight:500;margin:.6em 0 .5em}
+.jftn-rename-changes{margin:0;padding-left:1.2em}
+.jftn-rename-change{margin:.25em 0}
+.jftn-rename-change-track{font-weight:500}
+.jftn-rename-change-none,.jftn-rename-change-note{opacity:.7}
+.jftn-rename-preview-note{margin:.8em 0 0;font-size:.9em;opacity:.8}
+.jftn-rename-error{margin:.5em 0;padding:.5em .7em;border-left:3px solid var(--jftn-danger);background:rgba(128,128,128,.1)}
+.jftn-rename-error p{margin:.1em 0}
+.jftn-rename-error-title{font-weight:600;color:var(--jftn-danger)}
+/* The footer is the dialog's last row, below the scrolling content (50-dialog.js), so Save never scrolls away. Its
+   sides as jellyfin-web's .dialogContentInner (1em, 1.5em from 50em, 2em from 80em), or kit.dialog's fallback panel. */
+.jftn-rename-footer{flex-shrink:0;border-top:1px solid var(--jftn-divider);padding:.6em 1em;overflow-wrap:anywhere}
+.jftn-panel>.jftn-rename-footer{padding:.6em 1.1em}
+.jftn-rename-status{margin:0 0 .5em;font-size:.9em}
+.jftn-rename-footer-buttons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.5em}
+.jftn-rename-footer-buttons .jftn-button{margin:0}
+.jftn-rename-footer-buttons [aria-disabled="true"]{opacity:.6;pointer-events:none}
+@media (min-width:50em){.jftn-native-dialog>.jftn-rename-footer{padding-left:1.5em;padding-right:1.5em}}
+@media (min-width:80em){.jftn-native-dialog>.jftn-rename-footer{padding-left:2em;padding-right:2em}}

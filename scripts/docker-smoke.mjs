@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Docker smoke test: the six plugins, built for Jellyfin 12, installed in Jellyfin's official Docker image, and each one
-// confirmed to load. CI's docker-smoke job runs it on Linux; it also runs by hand against a local Docker (Linux, macOS,
-// or Windows with Docker Desktop).
+// Docker smoke test: every plugin built for Jellyfin 12 (build.12.yaml), installed in Jellyfin's official Docker image,
+// and each one confirmed to load. CI's docker-smoke job runs it on Linux; it also runs by hand against a local Docker
+// (Linux, macOS, or Windows with Docker Desktop).
 //
 //   node scripts/docker-smoke.mjs [--image jellyfin/jellyfin:12.4] [--port 8296] [--work <folder>] [--timeout <s>]
 //                                 [--no-build] [--prepare-only] [--keep]
@@ -14,10 +14,12 @@
 //    127.0.0.1:<port>, as the current user off Windows (so the files it writes stay removable), and waits until
 //    GET /System/Info/Public answers. That says only that the process is up: while Jellyfin starts (database, migrations,
 //    plugins), its start-up server answers that route and 503 to every other one.
-// 3. Checks each plugin: its anonymous GET /<RoutePrefix>/ClientScript answers 200 with JavaScript (the route prefix is
-//    read from the plugin's *Kit.cs; asked again until it does, the container stops or --timeout, counted from the
-//    container's start, runs out), the container log says it was loaded, no error entry in the log names it, and the
-//    meta.json Jellyfin keeps for it says Active.
+// 3. Checks each plugin: its anonymous script route answers 200 with JavaScript (the route prefix is read from the
+//    plugin's *Kit.cs; asked again until it does, the container stops or --timeout, counted from the container's start,
+//    runs out), the container log says it was loaded, no error entry in the log names it, and the meta.json Jellyfin
+//    keeps for it says Active. The script route is the one the plugin's controllers declare (scriptRoute): GET
+//    /<RoutePrefix>/ClientScript, the web client's script (every plugin has one now, Track Names' since 0.12.8), or for
+//    a plugin without one (a Dashboard page only) GET /<RoutePrefix>/AdminScript, its Dashboard page's module.
 // 4. Prints one line per check (a failed request with its last answer), the log lines that matter when one fails, and
 //    exits 1 when any check failed. The container is removed at the end unless --keep.
 //
@@ -103,8 +105,25 @@ function readBuildFile(file) {
     };
 }
 
-function findPlugins() {
-    const root = path.join(repoRoot, 'plugins');
+// The anonymous script route a plugin's controllers declare ([HttpGet("ClientScript")] or [HttpGet("AdminScript")] in
+// its Api/*.cs): ClientScript when it has one, else AdminScript, else null (nothing to ask).
+export function scriptRoute(controllerSources) {
+    const declares = (route) => controllerSources.some((source) => source.includes(`[HttpGet("${route}")]`));
+    if (declares('ClientScript')) return 'ClientScript';
+    if (declares('AdminScript')) return 'AdminScript';
+    return null;
+}
+
+function controllerSources(projectFolder) {
+    const api = path.join(projectFolder, 'Api');
+    if (!fs.existsSync(api)) return [];
+    return fs.readdirSync(api, { withFileTypes: true })
+        .filter((f) => f.isFile() && f.name.endsWith('.cs'))
+        .map((f) => fs.readFileSync(path.join(api, f.name), 'utf8'));
+}
+
+// Every plugin built for Jellyfin 12 (a build.12.yaml), with its project, route prefix, script route and build file.
+export function findPlugins(root = path.join(repoRoot, 'plugins')) {
     return fs.readdirSync(root, { withFileTypes: true })
         .filter((d) => d.isDirectory() && fs.existsSync(path.join(root, d.name, 'build.12.yaml')))
         .map((d) => {
@@ -113,7 +132,8 @@ function findPlugins() {
             const kitFile = path.join(folder, `Jellyfin.Plugin.${d.name}`, `${d.name}Kit.cs`);
             const kit = fs.existsSync(kitFile) ? fs.readFileSync(kitFile, 'utf8') : '';
             const prefix = (kit.match(/RoutePrefix\s*=\s*"([A-Za-z0-9]+)"/) || [])[1] || null;
-            return { folder: d.name, project, prefix, build: readBuildFile(path.join(folder, 'build.12.yaml')), image: path.join(folder, 'image.png') };
+            const script = scriptRoute(controllerSources(path.dirname(project)));
+            return { folder: d.name, project, prefix, script, build: readBuildFile(path.join(folder, 'build.12.yaml')), image: path.join(folder, 'image.png') };
         })
         .sort((a, b) => a.folder.localeCompare(b.folder));
 }
@@ -218,11 +238,12 @@ async function main() {
     if (plugins.length === 0) throw new Error('No plugins/*/build.12.yaml found.');
     for (const plugin of plugins) {
         if (!plugin.prefix) throw new Error(`No RoutePrefix in plugins/${plugin.folder}/Jellyfin.Plugin.${plugin.folder}/${plugin.folder}Kit.cs.`);
+        if (!plugin.script) throw new Error(`No [HttpGet("ClientScript")] or [HttpGet("AdminScript")] in plugins/${plugin.folder}/Jellyfin.Plugin.${plugin.folder}/Api/*.cs: nothing to ask whether it loaded.`);
     }
 
     const pluginsDir = install(plugins, opts);
     if (opts.prepareOnly) {
-        for (const plugin of plugins) console.log(`Laid out ${path.relative(repoRoot, plugin.installed)}`);
+        for (const plugin of plugins) console.log(`Laid out ${path.relative(repoRoot, plugin.installed)}; its check: GET /${plugin.prefix}/${plugin.script}`);
         return;
     }
     const container = `jfp-docker-smoke-${opts.port}`;
@@ -261,9 +282,9 @@ async function main() {
         // The start-up server answers 503 until Jellyfin and its plugins are up: each route is asked again until then.
         const isScript = (r) => r.status === 200 && /javascript/i.test(r.type) && r.text.length > 0;
         for (const plugin of plugins) {
-            const response = await waitFor(() => get(`${base}/${plugin.prefix}/ClientScript`), isScript, { deadline, stopped });
+            const response = await waitFor(() => get(`${base}/${plugin.prefix}/${plugin.script}`), isScript, { deadline, stopped });
             const body = response.status === 200 ? '' : `: ${response.text.replace(/\s+/g, ' ').slice(0, 200)}`;
-            check(`${plugin.build.name}: GET /${plugin.prefix}/ClientScript answers 200 with JavaScript`, isScript(response),
+            check(`${plugin.build.name}: GET /${plugin.prefix}/${plugin.script} answers 200 with JavaScript`, isScript(response),
                 `last answer HTTP ${response.status}, ${response.type || 'no content type'}, ${response.text.length} characters, ${after()}${body}`);
         }
 

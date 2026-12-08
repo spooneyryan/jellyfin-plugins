@@ -1,12 +1,12 @@
 // node --test scripts/tests/docker-smoke.test.mjs (run by tests/Repo.Tests ScriptsTests): docker-smoke.mjs's work-folder
-// guard and its wait for the server, without Docker.
+// guard, its wait for the server and the script route it asks each plugin for, without Docker.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkWorkFolder, parseArgs, waitFor, WORK_MARKER } from '../docker-smoke.mjs';
+import { checkWorkFolder, findPlugins, parseArgs, scriptRoute, waitFor, WORK_MARKER } from '../docker-smoke.mjs';
 
 function tempRoot(t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jfp-docker-smoke-'));
@@ -75,4 +75,25 @@ test('waitFor asks again until the answer is ready, and stops at the deadline or
     asked = 0;
     await waitFor(async () => { asked++; return { status: 503 }; }, () => false, { ...timing, deadline: -1 });
     assert.equal(asked, 1);
+});
+
+test('the script route is the one the controllers declare: ClientScript, else AdminScript, else none', () => {
+    assert.equal(scriptRoute(['[HttpGet("ClientScript")]', '[HttpGet("AdminScript")]']), 'ClientScript');
+    assert.equal(scriptRoute(['    [AllowAnonymous]\n    [HttpGet("AdminScript")]']), 'AdminScript');
+    assert.equal(scriptRoute(['// GET ClientScript comes later', '[HttpGet("Diagnostics")]']), null);
+    assert.equal(scriptRoute([]), null);
+});
+
+test("every plugin built for Jellyfin 12 has a route prefix and a script route: its ClientScript (Track Names' since 0.12.8)", () => {
+    const plugins = findPlugins();
+    assert.ok(plugins.length >= 7, plugins.map((p) => p.folder).join(','));
+    for (const plugin of plugins) {
+        assert.ok(plugin.prefix, plugin.folder);
+        assert.ok(plugin.script, plugin.folder);
+    }
+
+    const routes = Object.fromEntries(plugins.map((p) => [p.folder, p.script]));
+    for (const folder of ['AccessRoles', 'Bookmarks', 'LibraryMaintenance', 'SmartSearch', 'TagCloud', 'TrackNames', 'UserRatings']) {
+        assert.equal(routes[folder], 'ClientScript', folder);
+    }
 });

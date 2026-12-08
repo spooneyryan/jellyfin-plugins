@@ -294,13 +294,17 @@ $networkXml = @"
 Write-Utf8NoBom -Path (Join-Path $configDir 'network.xml') -Text ($networkXml -replace "`r`n", "`n")
 
 # --- Our plugins.
+# All is every plugin built for the sandbox's Jellyfin line: a plugin built for Jellyfin 12 only (Track Names) isn't one
+# on 10.11, and naming it there is refused.
 $allPlugins = Get-PluginFolders
-if ($Plugins -contains 'All') { $selected = $allPlugins }
+$linePlugins = @(Get-PluginFolders -JellyfinTarget $jellyfinTarget)
+if ($Plugins -contains 'All') { $selected = $linePlugins }
 elseif ($Plugins -contains 'None') { $selected = @() }
 else {
     $selected = @($Plugins | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     foreach ($plugin in $selected) {
         if ($allPlugins -notcontains $plugin) { throw "Unknown plugin '$plugin'. Known: $($allPlugins -join ', ')." }
+        if ($linePlugins -notcontains $plugin) { throw "$plugin isn't built for Jellyfin $jellyfinTarget, the Jellyfin in $JellyfinDir. Built for it: $($linePlugins -join ', ')." }
     }
 }
 

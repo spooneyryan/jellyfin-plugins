@@ -1,0 +1,227 @@
+{
+  "name": "Track Names keeping chapter images through file writes, with chapter images not extracted during library scans: for Chaptered MKV (2018) and Chaptered MP4 (2017), a name written into the file and the write undone through the API, each followed by Replace all metadata; Jellyfin must show the same chapter images (the same image tags, each served) after every step. Jellyfin 12.4 names a chapter image after the item's modified date, which a write changes; with 'Extract chapter images during the library scan' off a Replace all metadata drops images named for another date, so Track Names renames them after each write. Needs the 'Track Names' movie library with Chaptered MKV (2018) and Chaptered MP4 (2017) (copies made for the sandbox; this check writes into both files and back), MKVToolNix, chapter image extraction on and 'during the library scan' off, and chapter images made for both.",
+  "timeout": 30000,
+  "steps": [
+    {
+      "name": "the helpers (a log of Track Names' requests)",
+      "initScript": {
+        "file": "probes/tracknames-rename-helpers.js"
+      }
+    },
+    {
+      "name": "sign in as admin",
+      "login": "admin"
+    },
+    {
+      "name": "home page and Track Names' script",
+      "waitFor": "!!document.querySelector('.homePage:not(.hide)') && !!window.__trr && !!window.ApiClient",
+      "timeout": 60000
+    },
+    {
+      "name": "this check's API helpers (look, write, undo, Replace all metadata)",
+      "script": "const sleep = (ms) => new Promise(r => setTimeout(r, ms)); __s.sleep = sleep; __s.api = async (path, opts) => { opts = opts || {}; const headers = { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' }; if (opts.body) headers['Content-Type'] = 'application/json'; const r = await fetch(ApiClient.getUrl(path, opts.query || {}), { method: opts.method || 'GET', headers: headers, body: opts.body ? JSON.stringify(opts.body) : undefined }); const text = await r.text(); let body = null; try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; } return { status: r.status, body: body }; }; __s.look = async (id) => { const item = await ApiClient.getItem(ApiClient.getCurrentUserId(), id); const chapters = item.Chapters || []; const served = []; for (let i = 0; i < chapters.length; i++) { if (!chapters[i].ImageTag) { served.push(0); continue; } const r = await fetch(ApiClient.getUrl('Items/' + id + '/Images/Chapter/' + i, { tag: chapters[i].ImageTag })); served.push(r.status); } return { audio: await __trr.audio(id), tags: chapters.map(c => c.ImageTag || null), served: served }; }; __s.job = async (jobId) => { for (let i = 0; i < 360; i++) { const r = await __s.api('TrackNames/Jobs/' + jobId); if (r.body && r.body.Finished) return { Outcome: r.body.Outcome, State: r.body.State, HistoryIds: r.body.HistoryIds, Message: r.body.Message }; await sleep(500); } return null; }; __s.write = async (id, name) => { const r = await __s.api('TrackNames/Items/' + id + '/Tracks', { method: 'POST', body: { Tracks: [{ AudioPosition: 2, Name: name, Kind: null, Target: 'file' }] } }); if (r.status !== 202 || !r.body || !r.body.FileJob) return { status: r.status, body: r.body }; return { status: r.status, job: await __s.job(r.body.FileJob.Id) }; }; __s.undo = async (id, entryId) => { const before = ((await __s.api('TrackNames/Jobs', { query: { itemId: id } })).body || []).map(j => j.Id); const r = await __s.api('TrackNames/History/' + entryId + '/Undo', { method: 'POST' }); if (r.status !== 200) return { status: r.status, body: r.body }; for (let i = 0; i < 120; i++) { const jobs = (await __s.api('TrackNames/Jobs', { query: { itemId: id } })).body || []; const job = jobs.find(j => before.indexOf(j.Id) < 0); if (job) return { status: r.status, job: await __s.job(job.Id) }; await sleep(500); } return { status: r.status, job: null }; }; __s.replaceAll = async (id) => { const u = ApiClient.getCurrentUserId(); const item = await ApiClient.getItem(u, id); item.Overview = 'tn chapter-images marker'; delete item.Trickplay; await ApiClient.updateItem(item); if ((await ApiClient.getItem(u, id)).Overview !== 'tn chapter-images marker') return 'no marker'; await ApiClient.refreshItem(id, { Recursive: true, ImageRefreshMode: 'FullRefresh', MetadataRefreshMode: 'FullRefresh', ReplaceAllImages: false, ReplaceAllMetadata: true }); for (let i = 0; i < 120; i++) { if (!(await ApiClient.getItem(u, id)).Overview) { await sleep(2000); return true; } await sleep(500); } return false; }; return true;"
+    },
+    {
+      "name": "the test items, no kept names on them, what their files call track 2, and the library's chapter image options",
+      "script": "const u = ApiClient.getCurrentUserId(); const lib = (await ApiClient.getVirtualFolders()).find(f => f.Name === 'Track Names'); const views = (await ApiClient.getUserViews({}, u)).Items; const view = views.find(v => v.Name === 'Track Names'); if (!lib || !view) return null; const items = (await ApiClient.getItems(u, { ParentId: view.Id, Recursive: true, IncludeItemTypes: 'Movie' })).Items; const id = (n) => (items.find(i => i.Name.indexOf(n) === 0) || {}).Id; __s.mkv = id('Chaptered MKV'); __s.mp4 = id('Chaptered MP4'); if (!__s.mkv || !__s.mp4) return { names: items.map(i => i.Name) }; const forgot = await __trr.forget([__s.mkv, __s.mp4]); const mkv = (await __s.api('TrackNames/Items/' + __s.mkv + '/Tracks')).body; const mp4 = (await __s.api('TrackNames/Items/' + __s.mp4 + '/Tracks')).body; return { mkv: __s.mkv, mp4: __s.mp4, forgot: forgot, extract: lib.LibraryOptions.EnableChapterImageExtraction === true, duringScan: lib.LibraryOptions.ExtractChapterImagesDuringLibraryScan === true, mkvTitle: mkv.Tracks[1].FileTitle, mp4Title: mp4.Tracks[1].FileTitle, mkvWrite: mkv.FileWrite, mp4Write: mp4.FileWrite };",
+      "save": "ids",
+      "full": true
+    },
+    {
+      "assert": "!!__vars.ids && !!__vars.ids.mkv && !!__vars.ids.mp4",
+      "message": "the Track Names library with Chaptered MKV and Chaptered MP4 is missing"
+    },
+    {
+      "assert": "__vars.ids.extract === true && __vars.ids.duringScan === false",
+      "message": "the Track Names library must extract chapter images, but not during the library scan (the case this check is for): set both for it while this check runs"
+    },
+    {
+      "assert": "__vars.ids.mkvTitle === 'ENG - DOLBY' && __vars.ids.mp4Title === 'ENG - DOLBY'",
+      "message": "a file doesn't call track 2 ENG - DOLBY (an earlier run stopped half way?): copy the file into the sandbox again"
+    },
+    {
+      "assert": "!!__vars.ids.mkvWrite && __vars.ids.mkvWrite.Available && __vars.ids.mkvWrite.Container === 'mkv' && !!__vars.ids.mp4Write && __vars.ids.mp4Write.Available && __vars.ids.mp4Write.Container === 'mp4'",
+      "message": "a file can't be written now (MKVToolNix missing, or a refusal)"
+    },
+    {
+      "name": "Chaptered MKV: the chapter images Jellyfin serves before the write",
+      "script": "return await __s.look(__s.mkv);",
+      "save": "before_mkv",
+      "full": true
+    },
+    {
+      "assert": "__vars.before_mkv.tags.length === 3 && __vars.before_mkv.tags.every(t => !!t) && __vars.before_mkv.served.every(s => s === 200) && __vars.before_mkv.audio[1].indexOf('ENG - DOLBY') === 0",
+      "message": "Chaptered MKV has no chapter images (turn chapter image extraction on for the library and run Extract Chapter Images), or its track 2 isn't ENG - DOLBY"
+    },
+    {
+      "name": "Chaptered MKV, 1. a name written into the file (POST with Target file), the job followed to its end",
+      "script": "return await __s.write(__s.mkv, 'Commentary with Ridley Scott');",
+      "save": "written_mkv",
+      "full": true
+    },
+    {
+      "assert": "__vars.written_mkv.status === 202 && !!__vars.written_mkv.job && __vars.written_mkv.job.Outcome === 'Written' && __vars.written_mkv.job.HistoryIds.length >= 1",
+      "message": "the write into Chaptered MKV's file didn't end Written"
+    },
+    {
+      "name": "Chaptered MKV, 1. Jellyfin shows the new name, with the same chapter images, served",
+      "script": "return await __s.look(__s.mkv);",
+      "save": "after1_mkv",
+      "full": true
+    },
+    {
+      "assert": "__vars.after1_mkv.audio[1].indexOf('Commentary with Ridley Scott') === 0 && JSON.stringify(__vars.after1_mkv.tags) === JSON.stringify(__vars.before_mkv.tags) && __vars.after1_mkv.served.every(s => s === 200)",
+      "message": "after the write into Chaptered MKV's file the name or the chapter images aren't right"
+    },
+    {
+      "name": "Chaptered MKV, 2. Replace all metadata (seen to run by an overview marker it clears), with chapter images not extracted during the scan",
+      "script": "return await __s.replaceAll(__s.mkv);",
+      "save": "refresh2_mkv"
+    },
+    {
+      "assert": "__vars.refresh2_mkv === true",
+      "message": "the Replace all metadata refresh of Chaptered MKV didn't run within a minute"
+    },
+    {
+      "name": "Chaptered MKV, 2. after the refresh: the name, and the same chapter images, served",
+      "script": "return await __s.look(__s.mkv);",
+      "save": "after2_mkv",
+      "full": true
+    },
+    {
+      "assert": "__vars.after2_mkv.audio[1].indexOf('Commentary with Ridley Scott') === 0 && JSON.stringify(__vars.after2_mkv.tags) === JSON.stringify(__vars.before_mkv.tags) && __vars.after2_mkv.served.every(s => s === 200)",
+      "message": "Replace all metadata after the write lost Chaptered MKV's chapter images (or the name)"
+    },
+    {
+      "name": "Chaptered MKV, 3. the write undone from its History entry (the old name written back into the file), the job followed to its end",
+      "script": "return await __s.undo(__s.mkv, __vars.written_mkv.job.HistoryIds[0]);",
+      "save": "undone3_mkv",
+      "full": true
+    },
+    {
+      "assert": "__vars.undone3_mkv.status === 200 && !!__vars.undone3_mkv.job && __vars.undone3_mkv.job.Outcome === 'Written'",
+      "message": "the undo of Chaptered MKV's write didn't end Written"
+    },
+    {
+      "name": "Chaptered MKV, 3. Jellyfin shows the old name, with the same chapter images, served",
+      "script": "return await __s.look(__s.mkv);",
+      "save": "after3_mkv",
+      "full": true
+    },
+    {
+      "assert": "__vars.after3_mkv.audio[1].indexOf('ENG - DOLBY') === 0 && JSON.stringify(__vars.after3_mkv.tags) === JSON.stringify(__vars.before_mkv.tags) && __vars.after3_mkv.served.every(s => s === 200)",
+      "message": "after the undo of Chaptered MKV's write the name or the chapter images aren't right"
+    },
+    {
+      "name": "Chaptered MKV, 4. Replace all metadata again",
+      "script": "return await __s.replaceAll(__s.mkv);",
+      "save": "refresh4_mkv"
+    },
+    {
+      "assert": "__vars.refresh4_mkv === true",
+      "message": "the second Replace all metadata refresh of Chaptered MKV didn't run within a minute"
+    },
+    {
+      "name": "Chaptered MKV, 4. after the refresh: the old name, and the same chapter images, served",
+      "script": "return await __s.look(__s.mkv);",
+      "save": "after4_mkv",
+      "full": true
+    },
+    {
+      "assert": "__vars.after4_mkv.audio[1].indexOf('ENG - DOLBY') === 0 && JSON.stringify(__vars.after4_mkv.tags) === JSON.stringify(__vars.before_mkv.tags) && __vars.after4_mkv.served.every(s => s === 200)",
+      "message": "Replace all metadata after the undo lost Chaptered MKV's chapter images (or the name)"
+    },
+    {
+      "name": "Chaptered MP4: the chapter images Jellyfin serves before the write",
+      "script": "return await __s.look(__s.mp4);",
+      "save": "before_mp4",
+      "full": true
+    },
+    {
+      "assert": "__vars.before_mp4.tags.length === 3 && __vars.before_mp4.tags.every(t => !!t) && __vars.before_mp4.served.every(s => s === 200) && __vars.before_mp4.audio[1].indexOf('ENG - DOLBY') === 0",
+      "message": "Chaptered MP4 has no chapter images (turn chapter image extraction on for the library and run Extract Chapter Images), or its track 2 isn't ENG - DOLBY"
+    },
+    {
+      "name": "Chaptered MP4, 1. a name written into the file (POST with Target file), the job followed to its end",
+      "script": "return await __s.write(__s.mp4, 'Commentary with Ridley Scott');",
+      "save": "written_mp4",
+      "full": true
+    },
+    {
+      "assert": "__vars.written_mp4.status === 202 && !!__vars.written_mp4.job && __vars.written_mp4.job.Outcome === 'Written' && __vars.written_mp4.job.HistoryIds.length >= 1",
+      "message": "the write into Chaptered MP4's file didn't end Written"
+    },
+    {
+      "name": "Chaptered MP4, 1. Jellyfin shows the new name, with the same chapter images, served",
+      "script": "return await __s.look(__s.mp4);",
+      "save": "after1_mp4",
+      "full": true
+    },
+    {
+      "assert": "__vars.after1_mp4.audio[1].indexOf('Commentary with Ridley Scott') === 0 && JSON.stringify(__vars.after1_mp4.tags) === JSON.stringify(__vars.before_mp4.tags) && __vars.after1_mp4.served.every(s => s === 200)",
+      "message": "after the write into Chaptered MP4's file the name or the chapter images aren't right"
+    },
+    {
+      "name": "Chaptered MP4, 2. Replace all metadata (seen to run by an overview marker it clears), with chapter images not extracted during the scan",
+      "script": "return await __s.replaceAll(__s.mp4);",
+      "save": "refresh2_mp4"
+    },
+    {
+      "assert": "__vars.refresh2_mp4 === true",
+      "message": "the Replace all metadata refresh of Chaptered MP4 didn't run within a minute"
+    },
+    {
+      "name": "Chaptered MP4, 2. after the refresh: the name, and the same chapter images, served",
+      "script": "return await __s.look(__s.mp4);",
+      "save": "after2_mp4",
+      "full": true
+    },
+    {
+      "assert": "__vars.after2_mp4.audio[1].indexOf('Commentary with Ridley Scott') === 0 && JSON.stringify(__vars.after2_mp4.tags) === JSON.stringify(__vars.before_mp4.tags) && __vars.after2_mp4.served.every(s => s === 200)",
+      "message": "Replace all metadata after the write lost Chaptered MP4's chapter images (or the name)"
+    },
+    {
+      "name": "Chaptered MP4, 3. the write undone from its History entry (the old name written back into the file), the job followed to its end",
+      "script": "return await __s.undo(__s.mp4, __vars.written_mp4.job.HistoryIds[0]);",
+      "save": "undone3_mp4",
+      "full": true
+    },
+    {
+      "assert": "__vars.undone3_mp4.status === 200 && !!__vars.undone3_mp4.job && __vars.undone3_mp4.job.Outcome === 'Written'",
+      "message": "the undo of Chaptered MP4's write didn't end Written"
+    },
+    {
+      "name": "Chaptered MP4, 3. Jellyfin shows the old name, with the same chapter images, served",
+      "script": "return await __s.look(__s.mp4);",
+      "save": "after3_mp4",
+      "full": true
+    },
+    {
+      "assert": "__vars.after3_mp4.audio[1].indexOf('ENG - DOLBY') === 0 && JSON.stringify(__vars.after3_mp4.tags) === JSON.stringify(__vars.before_mp4.tags) && __vars.after3_mp4.served.every(s => s === 200)",
+      "message": "after the undo of Chaptered MP4's write the name or the chapter images aren't right"
+    },
+    {
+      "name": "Chaptered MP4, 4. Replace all metadata again",
+      "script": "return await __s.replaceAll(__s.mp4);",
+      "save": "refresh4_mp4"
+    },
+    {
+      "assert": "__vars.refresh4_mp4 === true",
+      "message": "the second Replace all metadata refresh of Chaptered MP4 didn't run within a minute"
+    },
+    {
+      "name": "Chaptered MP4, 4. after the refresh: the old name, and the same chapter images, served",
+      "script": "return await __s.look(__s.mp4);",
+      "save": "after4_mp4",
+      "full": true
+    },
+    {
+      "assert": "__vars.after4_mp4.audio[1].indexOf('ENG - DOLBY') === 0 && JSON.stringify(__vars.after4_mp4.tags) === JSON.stringify(__vars.before_mp4.tags) && __vars.after4_mp4.served.every(s => s === 200)",
+      "message": "Replace all metadata after the undo lost Chaptered MP4's chapter images (or the name)"
+    },
+    {
+      "name": "no script errors on the way",
+      "noExceptions": true
+    }
+  ]
+}

@@ -1,0 +1,475 @@
+{
+  "name": "Track Names' Rename audio tracks: the entry on a details page and a card, the dialog, a rename the player's audio menu shows, and a reset. Needs the 'Track Names' movie library (Gladiator Test (2000), Three Tracks MP4 (2020), Shortcut Movie (2019)); forgets their kept names first (sandbox data only, never a media file).",
+  "timeout": 30000,
+  "steps": [
+    {
+      "name": "the helpers (a log of Track Names' requests, short names)",
+      "initScript": {
+        "file": "probes/tracknames-rename-helpers.js"
+      }
+    },
+    {
+      "name": "sign in as admin",
+      "login": "admin"
+    },
+    {
+      "name": "home page, Track Names' script and its menu settings",
+      "waitFor": "!!document.querySelector('.homePage:not(.hide)') && !!window.__jfkit && !!window.__jfkit.jftn && __trr.log('/TrackNames/Items/Menu').length > 0",
+      "timeout": 60000
+    },
+    {
+      "name": "the test items, and no kept names on them",
+      "script": "const u = ApiClient.getCurrentUserId(); const views = (await ApiClient.getUserViews({}, u)).Items; const lib = views.find(v => v.Name === 'Track Names'); if (!lib) return null; const items = (await ApiClient.getItems(u, { ParentId: lib.Id, Recursive: true, IncludeItemTypes: 'Movie' })).Items; const id = (n) => (items.find(i => i.Name.indexOf(n) === 0) || {}).Id; __s.lib = lib.Id; __s.gladiator = id('Gladiator Test'); __s.mp4 = id('Three Tracks MP4'); __s.strm = id('Shortcut Movie'); if (!__s.gladiator || !__s.mp4 || !__s.strm) return { names: items.map(i => i.Name) }; const forgot = await __trr.forget([__s.gladiator, __s.mp4]); return { lib: __s.lib, gladiator: __s.gladiator, mp4: __s.mp4, strm: __s.strm, forgot: forgot };",
+      "save": "ids",
+      "full": true
+    },
+    {
+      "assert": "!!__vars.ids && !!__vars.ids.gladiator && !!__vars.ids.mp4 && !!__vars.ids.strm",
+      "message": "the Track Names library with Gladiator Test, Three Tracks MP4 and Shortcut Movie is missing"
+    },
+    {
+      "name": "what Jellyfin shows for Gladiator Test's audio before",
+      "eval": "__trr.audio(__s.gladiator)",
+      "save": "before",
+      "full": true
+    },
+    {
+      "assert": "__vars.before.length === 3 && __vars.before[1].indexOf('ENG - DOLBY') === 0"
+    },
+    {
+      "name": "1. the details page of Gladiator Test",
+      "script": "location.hash = '#/details?id=' + __s.gladiator; return location.hash;"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnMoreCommands:not(.hide)') && __trr.log('/TrackNames/Items/Menu').some(e => (e.query.ids || '') === __s.gladiator)"
+    },
+    {
+      "sleep": 800
+    },
+    {
+      "name": "1. More: the entry right after Refresh metadata, with its text and icon",
+      "script": "__s.more = __trr.page().querySelector('.mainDetailButtons .btnMoreCommands'); __s.more.click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.afterRefresh('jftn-rename-tracks')"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "eval": "(() => { const r = __trr.sheet().querySelector('[data-id=jftn-rename-tracks]'); const s = __trr.sheet().querySelector('[data-id=refresh]'); const icon = r.querySelector('.material-icons'); return { same: r.className === s.className, text: r.textContent.trim(), icon: icon && icon.className, glyph: icon && getComputedStyle(icon, '::before').content }; })()",
+      "save": "row",
+      "full": true
+    },
+    {
+      "assert": "__vars.row.same && __vars.row.text === 'Rename audio tracks…' && /(^| )drive_file_rename_outline( |$)/.test(__vars.row.icon) && !!__vars.row.glyph && __vars.row.glyph !== 'none'"
+    },
+    {
+      "screenshot": "tr5-1-details-menu.png"
+    },
+    {
+      "name": "1. a real click on the entry",
+      "click": ".dialogContainer > .actionSheet [data-id=\"jftn-rename-tracks\"]"
+    },
+    {
+      "name": "the sheet closes itself, then the dialog opens and loads",
+      "waitFor": "!__trr.sheet() && !!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "name": "1. the dialog: its rows, what Jellyfin shows now, where to save, the focus on the first name box",
+      "eval": "({ title: __trr.dialog().querySelector('.formDialogHeader h3').textContent, item: __trr.text('.jftn-rename-item'), tracks: __trr.tracks(), where: __trr.where(), tools: __trr.q('.jftn-rename-tools').classList.contains('hide'), focus: document.activeElement === __trr.row(1).querySelector('input.jftn-rename-name'), buttons: [__trr.text('.jftn-rename-cancel'), __trr.text('.jftn-rename-save')] })",
+      "save": "dialog1",
+      "full": true
+    },
+    {
+      "assert": "__vars.dialog1.title === 'Rename audio tracks' && __vars.dialog1.item.indexOf('Gladiator Test') === 0 && __vars.dialog1.tracks.length === 3 && __vars.dialog1.tracks[1].now.indexOf('ENG - DOLBY') === 0 && /^English · AC-?3 · 2[.]0$/.test(__vars.dialog1.tracks[1].facts) && __vars.dialog1.tracks.every(t => t.name === '' && !t.reset) && __vars.dialog1.tools && __vars.dialog1.focus && __vars.dialog1.buttons.join('|') === 'Cancel|Save'"
+    },
+    {
+      "name": "1. where to save: In Jellyfin only, chosen, and Also in the file (an MKV: written with MKVToolNix, tracknames-file-write.json)",
+      "assert": "__vars.dialog1.where.options.length === 2 && __vars.dialog1.where.options[0].value === 'jellyfin' && __vars.dialog1.where.options[0].checked && __vars.dialog1.where.options[1].value === 'file' && !__vars.dialog1.where.options[1].checked"
+    },
+    {
+      "screenshot": "tr5-1-dialog.png"
+    },
+    {
+      "name": "1. track 2: typed by keyboard, with the kind Commentary",
+      "click": ".dialogContainer .jftn-rename-panel li.jftn-rename-track[data-position=\"2\"] input.jftn-rename-name"
+    },
+    {
+      "type": "Commentary with Ridley Scott"
+    },
+    {
+      "script": "const k = __trr.row(2).querySelector('select.jftn-rename-kind'); k.value = 'commentary'; k.dispatchEvent(new Event('change', { bubbles: true })); return __trr.row(2).querySelector('input.jftn-rename-name').value;",
+      "save": "typed"
+    },
+    {
+      "assert": "__vars.typed === 'Commentary with Ridley Scott'"
+    },
+    {
+      "name": "1. track 3: the Commentary button (NamePattern with no people known)",
+      "click": ".dialogContainer .jftn-rename-panel li.jftn-rename-track[data-position=\"3\"] .jftn-rename-commentary"
+    },
+    {
+      "assert": "__trr.row(3).querySelector('input.jftn-rename-name').value === 'Commentary' && __trr.row(3).querySelector('select.jftn-rename-kind').value === 'commentary'"
+    },
+    {
+      "name": "1. Save: the preview first, nothing saved yet",
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "__trr.previewShown()"
+    },
+    {
+      "eval": "({ title: __trr.text('#jftn-rename-preview-title'), changes: __trr.changes(), posts: __trr.log(/\\/Tracks$/, 'POST').length, buttons: [__trr.text('.jftn-rename-cancel'), __trr.text('.jftn-rename-save')] })",
+      "save": "preview1",
+      "full": true
+    },
+    {
+      "assert": "__vars.preview1.title === 'Save these 2 changes?' && __vars.preview1.changes[0] === 'Track 2: ENG - DOLBY → Commentary with Ridley Scott (Commentary)' && __vars.preview1.changes[1] === 'Track 3: ENG - DOLBY → Commentary (Commentary)' && __vars.preview1.posts === 0 && __vars.preview1.buttons.join('|') === 'Back|Save changes'"
+    },
+    {
+      "screenshot": "tr5-1-preview.png"
+    },
+    {
+      "name": "a person's pause: Save ignores clicks for 400 ms after it became Save changes",
+      "sleep": 500
+    },
+    {
+      "name": "1. Save changes",
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "!__trr.dialog()"
+    },
+    {
+      "eval": "({ toast: __trr.toast(), posts: __trr.log(/\\/Tracks$/, 'POST').map(e => e.path), focus: document.activeElement === __s.more, hash: location.hash })",
+      "save": "saved1",
+      "full": true
+    },
+    {
+      "assert": "__vars.saved1.toast === 'Saved the changes to 2 tracks.' && __vars.saved1.posts.length === 1 && __vars.saved1.focus",
+      "message": "no toast, not one POST, or the focus isn't back on More"
+    },
+    {
+      "screenshot": "tr5-1-saved.png"
+    },
+    {
+      "name": "1. what Jellyfin shows now",
+      "eval": "__trr.audio(__s.gladiator)",
+      "save": "after1",
+      "full": true
+    },
+    {
+      "assert": "__vars.after1[1].indexOf('Commentary with Ridley Scott') === 0 && __vars.after1[2].indexOf('Commentary') === 0"
+    },
+    {
+      "name": "2. the player: reload the details page, then play",
+      "script": "location.reload(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnPlay:not(.hide)')",
+      "timeout": 60000
+    },
+    {
+      "sleep": 1500
+    },
+    {
+      "name": "2. the details page's own audio select",
+      "eval": "(() => { const sel = __trr.page().querySelector('select.selectAudio'); return sel ? Array.prototype.map.call(sel.options, o => o.textContent.trim()) : null; })()",
+      "save": "select2",
+      "full": true
+    },
+    {
+      "script": "__trr.page().querySelector('.mainDetailButtons .btnPlay:not(.hide)').click(); return true;"
+    },
+    {
+      "name": "2. the video player and its controls",
+      "waitFor": "!!document.querySelector('.videoOsdBottom .btnAudio') && !!document.querySelector('video')",
+      "timeout": 60000
+    },
+    {
+      "sleep": 3000
+    },
+    {
+      "name": "2. the player's audio menu",
+      "script": "document.querySelector('.videoOsdBottom').classList.remove('hide'); const b = document.querySelector('.videoOsdBottom .btnAudio'); if (!b || b.classList.contains('hide')) return 'hidden'; b.click(); return 'clicked';",
+      "save": "audioButton"
+    },
+    {
+      "assert": "__vars.audioButton === 'clicked'"
+    },
+    {
+      "waitFor": "!!__trr.sheet()"
+    },
+    {
+      "sleep": 800
+    },
+    {
+      "eval": "__trr.playerAudio()",
+      "save": "player",
+      "full": true
+    },
+    {
+      "screenshot": "tr5-2-player-audio.png"
+    },
+    {
+      "assert": "__vars.player.some(t => t.indexOf('Commentary with Ridley Scott') >= 0) && __vars.player.some(t => /^Commentary( |$)/.test(t) || t.indexOf('Commentary - ') >= 0)",
+      "message": "the player's audio menu doesn't show the new names"
+    },
+    {
+      "name": "2. choose the renamed commentary, as a user does (the sheet closes)",
+      "script": "const rows = Array.prototype.slice.call(__trr.sheet().querySelectorAll('.actionSheetMenuItem')); const pick = rows.filter(r => r.textContent.indexOf('Commentary with Ridley Scott') !== -1)[0]; pick.click(); return true;"
+    },
+    {
+      "waitFor": "!__trr.sheet()"
+    },
+    {
+      "script": "history.back(); return true;"
+    },
+    {
+      "waitFor": "!document.querySelector('video')",
+      "timeout": 30000,
+      "optional": true
+    },
+    {
+      "name": "the ids again (the reload started the helpers anew)",
+      "script": "Object.assign(__s, { lib: __vars.ids.lib, gladiator: __vars.ids.gladiator, mp4: __vars.ids.mp4, strm: __vars.ids.strm }); return __s.lib;"
+    },
+    {
+      "name": "3. the Track Names library's grid",
+      "script": "location.hash = '#/movies?topParentId=' + __s.lib + '&collectionType=movies'; return location.hash;"
+    },
+    {
+      "waitFor": "!!__trr.cardNamed('Three Tracks MP4') && !!__trr.cardNamed('Shortcut Movie')",
+      "timeout": 30000
+    },
+    {
+      "name": "3. a .strm card: its menu asks about it, and the next one has no entry",
+      "script": "__trr.menu(__trr.cardNamed('Shortcut Movie')); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet()"
+    },
+    {
+      "waitFor": "__trr.log('/TrackNames/Items/Menu').some(e => (e.query.ids || '').indexOf(__s.strm) >= 0)"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "script": "history.back(); return true;"
+    },
+    {
+      "waitFor": "!__trr.sheet()"
+    },
+    {
+      "script": "__trr.menu(__trr.cardNamed('Shortcut Movie')); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.ids().indexOf('refresh') >= 0"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "assert": "__trr.ids().indexOf('jftn-rename-tracks') < 0",
+      "message": "a .strm still has the entry once the server said why not"
+    },
+    {
+      "script": "history.back(); return true;"
+    },
+    {
+      "waitFor": "!__trr.sheet()"
+    },
+    {
+      "name": "3. the MP4's card menu",
+      "script": "__s.mp4Button = __trr.cardNamed('Three Tracks MP4').querySelector('.itemAction[data-action=\"menu\"]'); __trr.menu(__trr.cardNamed('Three Tracks MP4')); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.afterRefresh('jftn-rename-tracks')"
+    },
+    {
+      "screenshot": "tr5-3-card-menu.png"
+    },
+    {
+      "click": ".dialogContainer > .actionSheet [data-id=\"jftn-rename-tracks\"]"
+    },
+    {
+      "waitFor": "!__trr.sheet() && !!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "name": "3. an MP4: Also in the file can be chosen, with the time and the space a copy needs",
+      "eval": "({ item: __trr.text('.jftn-rename-item'), tracks: __trr.tracks().length, where: __trr.where(), facts: __trr.text('.jftn-rename-where-facts') })",
+      "save": "dialog3",
+      "full": true
+    },
+    {
+      "assert": "__vars.dialog3.item.indexOf('Three Tracks MP4') === 0 && __vars.dialog3.tracks === 3 && !__vars.dialog3.where.options[1].disabled && __vars.dialog3.where.hints.join('|').indexOf('later version') < 0 && __vars.dialog3.facts.indexOf('An MP4 is copied with the new name') === 0"
+    },
+    {
+      "name": "3. Commentary on track 2, Save, Save changes",
+      "click": ".dialogContainer .jftn-rename-panel li.jftn-rename-track[data-position=\"2\"] .jftn-rename-commentary"
+    },
+    {
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "__trr.previewShown()"
+    },
+    {
+      "assert": "JSON.stringify(__trr.changes()) === JSON.stringify(['Track 2: ENG - DOLBY → Commentary (Commentary)'])"
+    },
+    {
+      "name": "a person's pause: Save ignores clicks for 400 ms after it became Save changes",
+      "sleep": 500
+    },
+    {
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "!__trr.dialog()"
+    },
+    {
+      "assert": "__trr.toast() === 'Saved the change to 1 track.' && document.activeElement === __s.mp4Button",
+      "message": "no toast, or the focus isn't back on the card's menu button"
+    },
+    {
+      "eval": "__trr.audio(__s.mp4)",
+      "save": "after3",
+      "full": true
+    },
+    {
+      "assert": "__vars.after3[1].indexOf('Commentary') === 0"
+    },
+    {
+      "name": "4. back on Gladiator Test: the kept names, the file's own under them",
+      "script": "location.hash = '#/details?id=' + __s.gladiator; return location.hash;"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnMoreCommands:not(.hide)')"
+    },
+    {
+      "sleep": 800
+    },
+    {
+      "script": "__s.more = __trr.page().querySelector('.mainDetailButtons .btnMoreCommands'); __s.more.click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.afterRefresh('jftn-rename-tracks')"
+    },
+    {
+      "click": ".dialogContainer > .actionSheet [data-id=\"jftn-rename-tracks\"]"
+    },
+    {
+      "waitFor": "!__trr.sheet() && !!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "eval": "__trr.tracks()",
+      "save": "kept4",
+      "full": true
+    },
+    {
+      "assert": "__vars.kept4[1].name === 'Commentary with Ridley Scott' && __vars.kept4[1].kind === 'commentary' && __vars.kept4[1].file === 'In the file: ENG - DOLBY' && __vars.kept4[1].reset && __vars.kept4[1].now.indexOf('Commentary with Ridley Scott') === 0"
+    },
+    {
+      "screenshot": "tr5-4-kept.png"
+    },
+    {
+      "name": "4. Reset track 2, Save: the preview says the file's own name",
+      "click": ".dialogContainer .jftn-rename-panel li.jftn-rename-track[data-position=\"2\"] .jftn-rename-reset"
+    },
+    {
+      "assert": "__trr.row(2).querySelector('.jftn-rename-reset').getAttribute('aria-pressed') === 'true' && __trr.row(2).querySelector('input.jftn-rename-name').disabled"
+    },
+    {
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "__trr.previewShown()"
+    },
+    {
+      "assert": "JSON.stringify(__trr.changes()) === JSON.stringify(['Track 2: Commentary with Ridley Scott → ENG - DOLBY (the file\\'s own name)'])"
+    },
+    {
+      "screenshot": "tr5-4-reset-preview.png"
+    },
+    {
+      "name": "a person's pause: Save ignores clicks for 400 ms after it became Save changes",
+      "sleep": 500
+    },
+    {
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "!__trr.dialog()"
+    },
+    {
+      "assert": "__trr.toast() === 'Saved the change to 1 track.' && __trr.log(/\\/Tracks\\/2$/, 'DELETE').length >= 1"
+    },
+    {
+      "eval": "__trr.audio(__s.gladiator)",
+      "save": "after4",
+      "full": true
+    },
+    {
+      "assert": "__vars.after4[1].indexOf('ENG - DOLBY') === 0 && __vars.after4[2].indexOf('Commentary') === 0",
+      "message": "the reset didn't put the file's own name back, or touched track 3"
+    },
+    {
+      "name": "5. Escape closes the dialog from a name box, and nothing is saved",
+      "script": "__s.more = __trr.page().querySelector('.mainDetailButtons .btnMoreCommands'); __s.more.click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.afterRefresh('jftn-rename-tracks')"
+    },
+    {
+      "click": ".dialogContainer > .actionSheet [data-id=\"jftn-rename-tracks\"]"
+    },
+    {
+      "waitFor": "!__trr.sheet() && !!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "script": "__s.posts = __trr.log(/\\/Tracks$/, 'POST').length; __s.hash = location.hash; return true;"
+    },
+    {
+      "click": ".dialogContainer .jftn-rename-panel li.jftn-rename-track[data-position=\"1\"] input.jftn-rename-name"
+    },
+    {
+      "type": "Not kept"
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "waitFor": "!__trr.dialog()"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "assert": "__trr.log(/\\/Tracks$/, 'POST').length === __s.posts && location.hash === __s.hash && document.activeElement === __s.more",
+      "message": "Escape saved something, left the page or left the focus elsewhere"
+    },
+    {
+      "name": "clean-up: the MP4's and Gladiator Test's kept names forgotten",
+      "eval": "__trr.forget([__s.gladiator, __s.mp4])",
+      "save": "cleaned",
+      "full": true
+    },
+    {
+      "noExceptions": true
+    }
+  ]
+}

@@ -1,0 +1,227 @@
+{
+  "name": "Track Names' rename dialog with six audio tracks: in a 1366x768 window and a full-window 1200x700 one (below 80em x 45em) the header and Save stay in view and Save takes a real click after the tracks scrolled; the rows match jellyfin-web's streams by index past an external subtitle; a real double click on Save only previews; then a save. Needs 'Six Tracks (2023)' (six audio tracks, an external .srt) in the 'Track Names' movie library; forgets its kept names first and last (sandbox data only, never a media file).",
+  "timeout": 30000,
+  "steps": [
+    {
+      "name": "the helpers (a log of Track Names' requests, short names, the dialog's layout)",
+      "initScript": {
+        "file": "probes/tracknames-rename-helpers.js"
+      }
+    },
+    {
+      "name": "sign in as admin",
+      "login": "admin"
+    },
+    {
+      "name": "home page and Track Names' script",
+      "waitFor": "!!document.querySelector('.homePage:not(.hide)') && !!window.__jfkit && !!window.__jfkit.jftn && __trr.log('/TrackNames/Items/Menu').length > 0",
+      "timeout": 60000
+    },
+    {
+      "name": "Six Tracks (2023), its streams, and no kept names on it",
+      "script": "const u = ApiClient.getCurrentUserId(); const views = (await ApiClient.getUserViews({}, u)).Items; const lib = views.find(v => v.Name === 'Track Names'); if (!lib) return null; const items = (await ApiClient.getItems(u, { ParentId: lib.Id, Recursive: true, IncludeItemTypes: 'Movie' })).Items; const six = items.find(i => i.Name.indexOf('Six Tracks') === 0); if (!six) return { names: items.map(i => i.Name) }; __s.six = six.Id; const forgot = await __trr.forget([six.Id]); const item = await ApiClient.getItem(u, six.Id); const audio = item.MediaStreams.filter(s => s.Type === 'Audio'); return { six: six.Id, external: item.MediaStreams.filter(s => s.IsExternal).map(s => s.Type + ' ' + s.Index), audioIndexes: audio.map(s => s.Index), shows: audio.map(s => s.DisplayTitle), forgot: forgot };",
+      "save": "ids",
+      "full": true
+    },
+    {
+      "assert": "!!__vars.ids && !!__vars.ids.six && __vars.ids.shows.length === 6 && __vars.ids.external.indexOf('Subtitle 0') >= 0 && __vars.ids.audioIndexes[0] === 2",
+      "message": "Six Tracks (2023) with six audio tracks and an external subtitle at index 0 (which shifts the audio streams' indexes) is missing"
+    },
+    {
+      "name": "a. a 1366x768 window",
+      "emulate": {
+        "width": 1366,
+        "height": 768
+      }
+    },
+    {
+      "script": "location.hash = '#/details?id=' + __s.six; return location.hash;"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnMoreCommands:not(.hide)') && __trr.log('/TrackNames/Items/Menu').some(e => (e.query.ids || '') === __s.six)"
+    },
+    {
+      "sleep": 800
+    },
+    {
+      "script": "__s.more = __trr.page().querySelector('.mainDetailButtons .btnMoreCommands'); __s.more.click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.ids().indexOf('jftn-rename-tracks') >= 0"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "script": "__trr.sheet().querySelector('[data-id=jftn-rename-tracks]').click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "name": "a. after dialogHelper's entry animation",
+      "sleep": 800
+    },
+    {
+      "name": "a. six rows, each showing what jellyfin-web shows for the stream of its index (not of its position)",
+      "eval": "__trr.tracks().map(t => t.now)",
+      "save": "rows",
+      "full": true
+    },
+    {
+      "assert": "__vars.rows.length === 6 && __vars.rows.join('|') === __vars.ids.shows.join('|')",
+      "message": "the rows don't show jellyfin-web's streams of their index"
+    },
+    {
+      "name": "a. the header and the footer in the window, the tracks between them scrolling",
+      "eval": "__trr.layout()",
+      "save": "layout1",
+      "full": true
+    },
+    {
+      "screenshot": "tr5-5-six-1366x768.png"
+    },
+    {
+      "assert": "__vars.layout1.headerInside && __vars.layout1.saveInside && __vars.layout1.cancelInside && __vars.layout1.saveHit && __vars.layout1.scrolls",
+      "message": "at 1366x768 the header or Save is outside the window, Save can't be clicked, or the tracks don't scroll"
+    },
+    {
+      "name": "a. scrolled to the last track: Save is still in the window and takes the click",
+      "script": "return __trr.scrollToEnd();"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "eval": "__trr.layout()",
+      "save": "layout2",
+      "full": true
+    },
+    {
+      "assert": "__vars.layout2.scrollTop > 0 && __vars.layout2.headerInside && __vars.layout2.saveInside && __vars.layout2.saveHit",
+      "message": "after scrolling Save isn't in the window or can't be clicked"
+    },
+    {
+      "screenshot": "tr5-5-six-scrolled.png"
+    },
+    {
+      "name": "b. a real double click on Save: the preview, nothing saved",
+      "script": "return __trr.type(6, 'German dub');"
+    },
+    {
+      "click": ".jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "click": ".jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "sleep": 600
+    },
+    {
+      "eval": "({ preview: __trr.previewShown(), save: __trr.text('.jftn-rename-save'), changes: __trr.changes(), posts: __trr.log(/^\\/TrackNames\\/Items\\/[^/]+\\/Tracks$/, 'POST').length })",
+      "save": "double",
+      "full": true
+    },
+    {
+      "assert": "__vars.double.preview && __vars.double.save === 'Save changes' && __vars.double.posts === 0 && __vars.double.changes.length === 1",
+      "message": "a double click on Save skipped the preview or saved"
+    },
+    {
+      "name": "b. a real double click on Back: the rows again, the dialog open",
+      "click": ".jftn-rename-panel .jftn-rename-cancel"
+    },
+    {
+      "click": ".jftn-rename-panel .jftn-rename-cancel"
+    },
+    {
+      "sleep": 600
+    },
+    {
+      "assert": "!!__trr.dialog() && !__trr.previewShown() && __trr.text('.jftn-rename-cancel') === 'Cancel' && __trr.row(6).querySelector('input.jftn-rename-name').value === 'German dub'",
+      "message": "a double click on Back closed the dialog or lost what was typed"
+    },
+    {
+      "name": "c. a full-window dialog at 1200x700 (below 80em x 45em)",
+      "emulate": {
+        "width": 1200,
+        "height": 700
+      }
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "eval": "__trr.layout()",
+      "save": "layout3",
+      "full": true
+    },
+    {
+      "screenshot": "tr5-5-six-1200x700.png"
+    },
+    {
+      "assert": "__vars.layout3.dialog.top === 0 && __vars.layout3.dialog.bottom === 700 && __vars.layout3.headerInside && __vars.layout3.saveInside && __vars.layout3.cancelInside && __vars.layout3.saveHit && __vars.layout3.scrolls",
+      "message": "at 1200x700 the dialog doesn't fill the window, or the header or Save is outside it"
+    },
+    {
+      "script": "return __trr.scrollToEnd();"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "eval": "__trr.layout()",
+      "save": "layout4",
+      "full": true
+    },
+    {
+      "assert": "__vars.layout4.scrollTop > 0 && __vars.layout4.saveInside && __vars.layout4.saveHit",
+      "message": "at 1200x700, after scrolling, Save isn't in the window or can't be clicked"
+    },
+    {
+      "name": "d. slow clicks: the preview, then the save, once",
+      "click": ".jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "__trr.previewShown()"
+    },
+    {
+      "sleep": 600
+    },
+    {
+      "click": ".jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "!__trr.dialog() && !!__trr.toast()"
+    },
+    {
+      "eval": "({ toast: __trr.toast(), posts: __trr.log(/^\\/TrackNames\\/Items\\/[^/]+\\/Tracks$/, 'POST').length })",
+      "save": "saved",
+      "full": true
+    },
+    {
+      "assert": "__vars.saved.posts === 1 && __vars.saved.toast === 'Saved the change to 1 track.'",
+      "message": "the save wasn't sent once"
+    },
+    {
+      "eval": "__trr.audio(__s.six)",
+      "save": "after",
+      "full": true
+    },
+    {
+      "assert": "__vars.after.length === 6 && __vars.after[5].indexOf('German dub') === 0 && __vars.after[0] === __vars.ids.shows[0]",
+      "message": "Jellyfin doesn't show the new name on track 6"
+    },
+    {
+      "name": "clean-up: the kept name forgotten (sandbox data only)",
+      "script": "return await __trr.forget([__s.six]);",
+      "save": "cleaned",
+      "full": true
+    },
+    {
+      "emulate": "desktop"
+    },
+    {
+      "noExceptions": true
+    }
+  ]
+}

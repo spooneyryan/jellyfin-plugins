@@ -64,13 +64,17 @@ internal static partial class PluginIdentityChecks
         throw new DirectoryNotFoundException($"No {SolutionFileName} above {start ?? AppContext.BaseDirectory}.");
     }
 
-    /// <summary>Lists the plugin folders under <c>plugins/</c> that have a build.yaml, by folder name.</summary>
+    /// <summary>
+    /// Lists the plugin folders under <c>plugins/</c> built for the test assembly's Jellyfin line, by folder name: those
+    /// with the line's build file (<see cref="JellyfinLine.BuildYamlName"/>, build.yaml on 10.11 and build.12.yaml on 12).
+    /// A plugin built for Jellyfin 12 only (build.12.yaml alone) isn't one on 10.11, whose build skips its projects.
+    /// </summary>
     public static IReadOnlyList<string> FindPluginFolders(string repositoryRoot)
     {
         var plugins = Path.Combine(repositoryRoot, "plugins");
         return Directory.Exists(plugins)
             ? Directory.GetDirectories(plugins)
-                .Where(dir => File.Exists(Path.Combine(dir, "build.yaml")))
+                .Where(dir => File.Exists(Path.Combine(dir, JellyfinLine.BuildYamlName)))
                 .Select(Path.GetFileName)
                 .OfType<string>()
                 .Order(StringComparer.Ordinal)

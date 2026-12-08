@@ -3,4 +3,7 @@
     <Error Condition="'$(JellyfinTarget)' != '10.11' and '$(JellyfinTarget)' != '12'"
            Text="JellyfinTarget '$(JellyfinTarget)' is not supported: use 10.11 (the default) or 12." />
   </Target>
+
+  <!-- A project of a plugin that isn't built for this Jellyfin line (KitSkipForLine, Directory.Build.props). -->
+  <Import Project="$(KitRoot)build\SkipLine.targets" Condition="'$(KitSkipForLine)' == 'true'" />
 </Project>

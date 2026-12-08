@@ -1,0 +1,410 @@
+{
+  "name": "Track Names' rename dialog writing into an MKV file: Also in the file on Gladiator Test (2000), the preview, the write followed to its end, Jellyfin showing the file's new name with no kept name left, Replace all metadata keeping it, the dialog read again, the History tab's entry In the file and its Undo writing the old name back; then the refusals the dialog shows: the item playing in a session (reported through the API, ended after), and Hard Linked (2006), whose file has a second hard link. Needs the 'Track Names' movie library with Gladiator Test (2000) and Hard Linked (2006) (copies made for the sandbox; this check writes into Gladiator Test's file and back), and MKVToolNix installed.",
+  "timeout": 30000,
+  "steps": [
+    {
+      "name": "the helpers (a log of Track Names' requests, the dialog's parts)",
+      "initScript": {
+        "file": "probes/tracknames-rename-helpers.js"
+      }
+    },
+    {
+      "name": "the Dashboard page's helpers",
+      "initScript": {
+        "file": "probes/tracknames-admin-helpers.js"
+      }
+    },
+    {
+      "name": "sign in as admin",
+      "login": "admin"
+    },
+    {
+      "name": "home page, Track Names' script and its menu settings",
+      "waitFor": "!!document.querySelector('.homePage:not(.hide)') && !!window.__jfkit && !!window.__jfkit.jftn && __trr.log('/TrackNames/Items/Menu').length > 0",
+      "timeout": 60000
+    },
+    {
+      "name": "the test items, no kept names on them, and what their files call track 2",
+      "script": "const u = ApiClient.getCurrentUserId(); const views = (await ApiClient.getUserViews({}, u)).Items; const lib = views.find(v => v.Name === 'Track Names'); if (!lib) return null; const items = (await ApiClient.getItems(u, { ParentId: lib.Id, Recursive: true, IncludeItemTypes: 'Movie' })).Items; const id = (n) => (items.find(i => i.Name.indexOf(n) === 0) || {}).Id; __s.gladiator = id('Gladiator Test'); __s.linked = id('Hard Linked'); if (!__s.gladiator || !__s.linked) return { names: items.map(i => i.Name) }; const forgot = await __trr.forget([__s.gladiator, __s.linked]); const headers = { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' }; const tracks = await (await fetch(ApiClient.getUrl('TrackNames/Items/' + __s.gladiator + '/Tracks'), { headers: headers })).json(); return { gladiator: __s.gladiator, linked: __s.linked, forgot: forgot, fileTitle: tracks.Tracks[1].FileTitle, fileWrite: tracks.FileWrite };",
+      "save": "ids",
+      "full": true
+    },
+    {
+      "assert": "!!__vars.ids && !!__vars.ids.gladiator && !!__vars.ids.linked",
+      "message": "the Track Names library with Gladiator Test and Hard Linked is missing"
+    },
+    {
+      "assert": "__vars.ids.fileTitle === 'ENG - DOLBY'",
+      "message": "Gladiator Test's file doesn't call track 2 ENG - DOLBY (an earlier run stopped half way?): copy the file into the sandbox again"
+    },
+    {
+      "assert": "!!__vars.ids.fileWrite && __vars.ids.fileWrite.Available && __vars.ids.fileWrite.MkvToolNix.Found",
+      "message": "the file can't be written now (is MKVToolNix installed?)"
+    },
+    {
+      "name": "1. the details page of Gladiator Test",
+      "script": "location.hash = '#/details?id=' + __s.gladiator; return __tra.watchToasts();"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnMoreCommands:not(.hide)') && __trr.log('/TrackNames/Items/Menu').some(e => (e.query.ids || '') === __s.gladiator)"
+    },
+    {
+      "sleep": 800
+    },
+    {
+      "name": "1. More, then Rename audio tracks…",
+      "script": "__s.more = __trr.page().querySelector('.mainDetailButtons .btnMoreCommands'); __s.more.click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.afterRefresh('jftn-rename-tracks')"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "click": ".dialogContainer > .actionSheet [data-id=\"jftn-rename-tracks\"]"
+    },
+    {
+      "waitFor": "!__trr.sheet() && !!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "name": "1. where to save: Also in the file can be chosen, with MKVToolNix's version, and nothing refuses",
+      "eval": "({ where: __trr.where(), facts: __trr.text('.jftn-rename-where-facts'), tracks: __trr.tracks().map(t => t.now) })",
+      "save": "dialog1",
+      "full": true
+    },
+    {
+      "assert": "__vars.dialog1.where.options.length === 2 && __vars.dialog1.where.options[0].checked && __vars.dialog1.where.options[1].value === 'file' && !__vars.dialog1.where.options[1].disabled && __vars.dialog1.where.refusals.length === 0 && /^An MKV is changed in place with MKVToolNix [0-9]/.test(__vars.dialog1.facts) && __vars.dialog1.where.hints.join('|').indexOf('later version') < 0"
+    },
+    {
+      "name": "1. track 2: typed, with the kind Commentary",
+      "click": ".dialogContainer .jftn-rename-panel li.jftn-rename-track[data-position=\"2\"] input.jftn-rename-name"
+    },
+    {
+      "type": "Commentary with Ridley Scott"
+    },
+    {
+      "script": "const k = __trr.row(2).querySelector('select.jftn-rename-kind'); k.value = 'commentary'; k.dispatchEvent(new Event('change', { bubbles: true })); return true;"
+    },
+    {
+      "name": "1. Also in the file: scrolled to, then a real click on its label",
+      "script": "__trr.q('input.jftn-rename-where-file').closest('label').scrollIntoView({ block: 'center' }); return true;"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "click": ".dialogContainer .jftn-rename-panel label:has(input.jftn-rename-where-file)"
+    },
+    {
+      "assert": "__trr.where().options[1].checked"
+    },
+    {
+      "screenshot": "tr7-1-dialog-file.png"
+    },
+    {
+      "name": "1. Save: the preview says the name goes into the file",
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "__trr.previewShown()"
+    },
+    {
+      "eval": "({ changes: __trr.changes(), note: __trr.text('.jftn-rename-preview-note'), posts: __trr.log(/\\/Tracks$/, 'POST').length })",
+      "save": "preview1",
+      "full": true
+    },
+    {
+      "assert": "JSON.stringify(__vars.preview1.changes) === JSON.stringify(['Track 2: ENG - DOLBY → Commentary with Ridley Scott (Commentary)']) && __vars.preview1.note.indexOf('written into the file with MKVToolNix') >= 0 && __vars.preview1.posts === 0"
+    },
+    {
+      "screenshot": "tr7-1-preview-file.png"
+    },
+    {
+      "name": "1. the dialog's status line as the write goes (watched from here on)",
+      "script": "__s.steps = []; const status = __trr.q('.jftn-rename-status'); new MutationObserver(() => { const t = status.textContent; if (t && __s.steps[__s.steps.length - 1] !== t) __s.steps.push(t); }).observe(status, { childList: true, characterData: true, subtree: true }); return true;"
+    },
+    {
+      "name": "a person's pause: Save ignores clicks for 400 ms after it became Save changes",
+      "sleep": 500
+    },
+    {
+      "name": "1. Save changes",
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "name": "1. the write followed to its end: the dialog closes with the toast",
+      "waitFor": "!__trr.dialog() && __tra.seen.indexOf('Wrote the name into the file.') >= 0",
+      "timeout": 120000
+    },
+    {
+      "eval": "({ steps: __s.steps, posts: __trr.log(/\\/Tracks$/, 'POST').length, polls: __trr.log(/^\\/TrackNames\\/Jobs\\//, 'GET').length, toasts: __tra.seen })",
+      "save": "written1",
+      "full": true
+    },
+    {
+      "assert": "__vars.written1.posts === 1 && __vars.written1.polls >= 1 && __vars.written1.steps.length >= 1",
+      "message": "not one POST, or the job wasn't followed"
+    },
+    {
+      "screenshot": "tr7-1-written.png"
+    },
+    {
+      "name": "1. Jellyfin reads the file's new name, no name is kept for the track, and the job says Written",
+      "script": "const headers = { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' }; const tracks = await (await fetch(ApiClient.getUrl('TrackNames/Items/' + __s.gladiator + '/Tracks'), { headers: headers })).json(); const jobs = await (await fetch(ApiClient.getUrl('TrackNames/Jobs', { itemId: __s.gladiator }), { headers: headers })).json(); return { audio: await __trr.audio(__s.gladiator), track: tracks.Tracks[1], job: jobs[0] };",
+      "save": "after1",
+      "full": true
+    },
+    {
+      "assert": "__vars.after1.audio[1].indexOf('Commentary with Ridley Scott') === 0 && __vars.after1.track.FileTitle === 'Commentary with Ridley Scott' && __vars.after1.track.Title === 'Commentary with Ridley Scott' && !__vars.after1.track.Name && __vars.after1.job.State === 'Done' && __vars.after1.job.Outcome === 'Written' && __vars.after1.job.Written",
+      "message": "Jellyfin doesn't show the file's new name, a kept name is left, or the job didn't end Written"
+    },
+    {
+      "name": "2. a marker in the item's overview, which Replace all metadata clears (the library has no metadata fetchers): so the refresh is seen to have run; without the item's Trickplay, which 12.4's POST /Items can't read back",
+      "script": "const item = await ApiClient.getItem(ApiClient.getCurrentUserId(), __s.gladiator); item.Overview = 'tr7 replace-all marker'; delete item.Trickplay; await ApiClient.updateItem(item); return (await ApiClient.getItem(ApiClient.getCurrentUserId(), __s.gladiator)).Overview;",
+      "save": "marker"
+    },
+    {
+      "assert": "__vars.marker === 'tr7 replace-all marker'"
+    },
+    {
+      "name": "2. Refresh metadata with Replace all metadata (as jellyfin-web's refresh dialog sends it)",
+      "script": "await ApiClient.refreshItem(__s.gladiator, { Recursive: true, ImageRefreshMode: 'FullRefresh', MetadataRefreshMode: 'FullRefresh', ReplaceAllImages: false, ReplaceAllMetadata: true }); return true;"
+    },
+    {
+      "name": "2. the refresh ran (the marker gone), and what Jellyfin shows for the audio then",
+      "script": "let item = null; for (let i = 0; i < 120; i++) { item = await ApiClient.getItem(ApiClient.getCurrentUserId(), __s.gladiator); if (!item.Overview) break; await new Promise(r => setTimeout(r, 500)); } return { overview: item.Overview || null, audio: (item.MediaStreams || []).filter(s => s.Type === 'Audio').map(s => s.DisplayTitle) };",
+      "save": "refreshed2",
+      "full": true
+    },
+    {
+      "assert": "__vars.refreshed2.overview === null",
+      "message": "the Replace all metadata refresh didn't run within a minute"
+    },
+    {
+      "eval": "__trr.audio(__s.gladiator)",
+      "save": "replaced2",
+      "full": true
+    },
+    {
+      "assert": "__vars.replaced2[1].indexOf('Commentary with Ridley Scott') === 0",
+      "message": "Replace all metadata lost the name written into the file"
+    },
+    {
+      "name": "2. the dialog again: the track's name is the file's own now",
+      "script": "location.reload(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnMoreCommands:not(.hide)') && !!window.__jfkit && !!window.__jfkit.jftn",
+      "timeout": 60000
+    },
+    {
+      "script": "Object.assign(__s, { gladiator: __vars.ids.gladiator, linked: __vars.ids.linked }); __tra.watchToasts(); return true;"
+    },
+    {
+      "sleep": 1500
+    },
+    {
+      "script": "__trr.page().querySelector('.mainDetailButtons .btnMoreCommands').click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.afterRefresh('jftn-rename-tracks')"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "click": ".dialogContainer > .actionSheet [data-id=\"jftn-rename-tracks\"]"
+    },
+    {
+      "waitFor": "!__trr.sheet() && !!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "eval": "({ tracks: __trr.tracks(), where: __trr.where() })",
+      "save": "dialog2",
+      "full": true
+    },
+    {
+      "assert": "__vars.dialog2.tracks[1].now.indexOf('Commentary with Ridley Scott') === 0 && !__vars.dialog2.tracks[1].reset && !__vars.dialog2.where.options[1].disabled"
+    },
+    {
+      "screenshot": "tr7-2-dialog-after.png"
+    },
+    {
+      "script": "__trr.q('.jftn-rename-cancel').click(); return true;"
+    },
+    {
+      "waitFor": "!__trr.dialog() && !document.querySelector('.dialogBackdrop')"
+    },
+    {
+      "name": "3. Track Names' page, the History tab",
+      "goto": "/web/index.html#/configurationpage?name=TrackNames"
+    },
+    {
+      "waitFor": "!!__tra.page() && __tra.page().querySelectorAll('[role=tab]').length === 4",
+      "timeout": 30000
+    },
+    {
+      "script": "Object.assign(__s, { gladiator: __vars.ids.gladiator, linked: __vars.ids.linked }); return __tra.watchToasts();"
+    },
+    {
+      "click": "#TrackNamesTabHistory"
+    },
+    {
+      "name": "3. the write, the newest first: In the file, with Undo",
+      "waitFor": "__tra.history().length > 0 && __tra.history()[0].kind === 'rename'"
+    },
+    {
+      "eval": "__tra.history()[0]",
+      "save": "history3",
+      "full": true
+    },
+    {
+      "assert": "__vars.history3.who === 'admin' && __vars.history3.item.indexOf('Gladiator Test') === 0 && __vars.history3.track === 'Track 2' && __vars.history3.change.indexOf('ENG - DOLBY → Commentary with Ridley Scott') >= 0 && __vars.history3.where === 'In the file' && __vars.history3.undoButton",
+      "message": "the History entry of the write isn't as expected"
+    },
+    {
+      "screenshot": "tr7-3-history.png"
+    },
+    {
+      "name": "3. Undo: a real click (the old name is written back into the file)",
+      "click": "#TrackNamesHistoryTable tbody tr:first-child button.jftn-page-undo"
+    },
+    {
+      "waitFor": "__tra.seen.indexOf('Undone.') >= 0 && __tra.history().length >= 2 && __tra.history()[1].undo === 'Undone'",
+      "timeout": 120000
+    },
+    {
+      "name": "3. Jellyfin reads the old name again once it has read the file",
+      "script": "const headers = { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' }; let audio = []; for (let i = 0; i < 120; i++) { audio = await __trr.audio(__s.gladiator); if (audio[1].indexOf('ENG - DOLBY') === 0) break; await new Promise(r => setTimeout(r, 500)); } const tracks = await (await fetch(ApiClient.getUrl('TrackNames/Items/' + __s.gladiator + '/Tracks'), { headers: headers })).json(); return { audio: audio, track: tracks.Tracks[1], history: __tra.history().slice(0, 2) };",
+      "save": "undone3",
+      "full": true
+    },
+    {
+      "assert": "__vars.undone3.audio[1].indexOf('ENG - DOLBY') === 0 && __vars.undone3.track.FileTitle === 'ENG - DOLBY' && !__vars.undone3.track.Name && __vars.undone3.history[0].where === 'In the file'",
+      "message": "the undo didn't write the old name back into the file"
+    },
+    {
+      "screenshot": "tr7-3-history-undone.png"
+    },
+    {
+      "name": "4. Gladiator Test playing in a session (this browser's, reported through the API as a player does)",
+      "script": "__s.play = { ItemId: __s.gladiator, MediaSourceId: __s.gladiator, PlaySessionId: 'tr7-file-write', CanSeek: true, IsPaused: true, PlayMethod: 'DirectPlay', PositionTicks: 0 }; await ApiClient.reportPlaybackStart(__s.play); return true;"
+    },
+    {
+      "script": "location.hash = '#/details?id=' + __s.gladiator; return true;"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnMoreCommands:not(.hide)')"
+    },
+    {
+      "sleep": 800
+    },
+    {
+      "script": "__trr.page().querySelector('.mainDetailButtons .btnMoreCommands').click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.afterRefresh('jftn-rename-tracks')"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "click": ".dialogContainer > .actionSheet [data-id=\"jftn-rename-tracks\"]"
+    },
+    {
+      "waitFor": "!__trr.sheet() && !!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "name": "4. Also in the file can't be chosen, and why is said",
+      "eval": "({ where: __trr.where(), text: __trr.text('.jftn-rename-refusals') })",
+      "save": "playing4",
+      "full": true
+    },
+    {
+      "assert": "__vars.playing4.where.options[1].disabled && __vars.playing4.where.refusals.indexOf('Playing') >= 0 && __vars.playing4.text.indexOf('playing in a session') >= 0",
+      "message": "the dialog doesn't refuse the file while it plays"
+    },
+    {
+      "script": "__trr.q('fieldset.jftn-rename-where').scrollIntoView({ block: 'end' }); return true;"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "screenshot": "tr7-4-refused-playing.png"
+    },
+    {
+      "name": "4. the playback ended",
+      "script": "__trr.q('.jftn-rename-cancel').click(); await ApiClient.reportPlaybackStopped(__s.play); return true;"
+    },
+    {
+      "waitFor": "!__trr.dialog() && !document.querySelector('.dialogBackdrop')"
+    },
+    {
+      "name": "5. Hard Linked (2006): the details page and the dialog",
+      "script": "location.hash = '#/details?id=' + __s.linked; return true;"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnMoreCommands:not(.hide)') && __trr.log('/TrackNames/Items/Menu').some(e => (e.query.ids || '') === __s.linked)"
+    },
+    {
+      "sleep": 800
+    },
+    {
+      "script": "__trr.page().querySelector('.mainDetailButtons .btnMoreCommands').click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.afterRefresh('jftn-rename-tracks')"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "click": ".dialogContainer > .actionSheet [data-id=\"jftn-rename-tracks\"]"
+    },
+    {
+      "waitFor": "!__trr.sheet() && !!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "eval": "({ item: __trr.text('.jftn-rename-item'), where: __trr.where(), text: __trr.text('.jftn-rename-refusals') })",
+      "save": "linked5",
+      "full": true
+    },
+    {
+      "assert": "__vars.linked5.item.indexOf('Hard Linked') === 0 && __vars.linked5.where.options[1].disabled && JSON.stringify(__vars.linked5.where.refusals) === JSON.stringify(['HardLinked']) && __vars.linked5.text.indexOf('2 hard links') >= 0",
+      "message": "the dialog doesn't refuse the hard-linked file"
+    },
+    {
+      "script": "__trr.q('fieldset.jftn-rename-where').scrollIntoView({ block: 'end' }); return true;"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "screenshot": "tr7-5-refused-hard-linked.png"
+    },
+    {
+      "script": "__trr.q('.jftn-rename-cancel').click(); return true;"
+    },
+    {
+      "waitFor": "!__trr.dialog()"
+    },
+    {
+      "name": "no script errors on the way",
+      "noExceptions": true
+    }
+  ]
+}

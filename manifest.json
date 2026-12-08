@@ -279,6 +279,25 @@
     ]
   },
   {
+    "guid": "9eccd8e1-3e90-4015-a66f-304b04fa1285",
+    "name": "Track Names",
+    "description": "Track Names gives audio tracks real names, such as \"Commentary with Ridley Scott\" instead of \"ENG - DOLBY\". Admins rename a video's audio tracks from its menu and keep the names in Jellyfin, or write them into MKV files (with MKVToolNix) and MP4 files (with Jellyfin's ffmpeg), checked and put back on any problem. A weekly check lists tracks that look like an unnamed commentary, and every change is kept in a history with Undo.",
+    "overview": "Give your audio tracks real names, such as the commentary tracks a file calls ENG - DOLBY",
+    "owner": "NoRepine",
+    "category": "General",
+    "imageUrl": "https://raw.githubusercontent.com/spooneyryan/jellyfin-plugins/main/plugins/TrackNames/image.png",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "- The first release, for Jellyfin 12.4. Admins get \"Rename audio\n  tracks...\" on a video's menu: type a name or press Commentary,\n  choose a kind, Reset a track to the file's own name, and see every\n  change before it is saved.\n- Names kept in Jellyfin: every app shows them, the player's audio\n  menu too, through library scans, refreshes, Replace all metadata\n  and restarts. A file that is replaced keeps a name only on the same\n  track; otherwise the name is set aside to look at.\n- Names written into the file: MKV files with MKVToolNix's\n  mkvpropedit, MP4 and M4V files by a checked copy made with\n  Jellyfin's ffmpeg. Every write is checked and put back on any\n  problem, and one cut off by a restart is finished or put back at\n  the next start. Files a write could harm are refused with the\n  reason: playing, hard-linked, read-only, on a network share, a\n  TITLE tag, an MP4 with parts a copy wouldn't keep, an encrypted or\n  QuickTime file, and more.\n- The Track Names page: Candidates (a weekly check finds tracks that\n  look like an unnamed commentary, audio description or isolated\n  score), History with Undo, and Settings.\n- The AI research that looks up who is on a commentary is planned\n  for a later version; its settings are there but unused.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/spooneyryan/jellyfin-plugins/releases/download/tracknames%2Fv1.0.0/tracknames_1.0.0.0.zip",
+        "checksum": "1ff3894b2e71a8be0bb68e68f57e65d7",
+        "timestamp": "2026-12-08T06:57:30Z"
+      }
+    ]
+  },
+  {
     "guid": "f53c7c34-8cba-4846-b43b-956816b2f6ae",
     "name": "User Ratings And Reviews",
     "description": "User Ratings And Reviews lets the people on your server rate movies, shows, episodes, albums, books and more from half a star to five stars, and write a review if they like. Everyone sees each other's ratings and reviews on the titles they can open, with the members' average, a histogram and spoilers kept blurred. As an admin you choose who may rate and what can be rated, and remove reviews that don't belong, with a log of each removal. You can back up, restore and move every rating with export, import and daily snapshots, and ratings stay with their titles when files move. If you used Jellyfin Enhanced's reviews, you can bring them over, or send them back.",

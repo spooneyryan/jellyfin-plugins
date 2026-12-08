@@ -1,0 +1,387 @@
+{
+  "name": "Track Names' Dashboard page: the Candidates tab after Run the check now (the task's progress, the rows with their tracks, reasons and score), Not a commentary on Distinct MKV (2022) with its toast, the Dismissed list and its Undo, the next check listing it again; the bulk question (cancelled); Rename… on Gladiator Test (2000) opening the web client's rename dialog, a save, and the row without the named track; the History tab's entry (who, the item, old → new, where, the source), the dismissal taken back marked Undone, the item filter, and its Undo, with jellyfin-web's item showing the file's name again; then track 3 renamed twice through the API, the History tab read again when shown again, and Undo on the older rename refused (409) next to its row. Needs the 'Track Names' movie library (Gladiator Test (2000), Distinct MKV (2022)); forgets Gladiator Test's kept names (tracks 2 and 3) and Distinct MKV's dismissal first and last (sandbox data only, never a media file).",
+  "timeout": 30000,
+  "steps": [
+    {
+      "name": "the helpers (a log of Track Names' requests, the dialog's parts)",
+      "initScript": {
+        "file": "probes/tracknames-rename-helpers.js"
+      }
+    },
+    {
+      "name": "the Dashboard page's helpers",
+      "initScript": {
+        "file": "probes/tracknames-admin-helpers.js"
+      }
+    },
+    {
+      "name": "sign in as admin",
+      "login": "admin"
+    },
+    {
+      "name": "home page and Track Names' script",
+      "waitFor": "!!document.querySelector('.homePage:not(.hide) .sections .verticalSection') && !!window.__jfkit && !!window.__jfkit.jftn && typeof window.__jfkit.jftn.openRenameDialog === 'function'",
+      "timeout": 60000
+    },
+    {
+      "sleep": 1500
+    },
+    {
+      "name": "the test items; no kept names on Gladiator Test and Distinct MKV not dismissed",
+      "script": "const u = ApiClient.getCurrentUserId(); const views = (await ApiClient.getUserViews({}, u)).Items; const lib = views.find(v => v.Name === 'Track Names'); if (!lib) return null; const items = (await ApiClient.getItems(u, { ParentId: lib.Id, Recursive: true, IncludeItemTypes: 'Movie' })).Items; const id = (n) => (items.find(i => i.Name.indexOf(n) === 0) || {}).Id; __s.gladiator = id('Gladiator Test'); __s.mkv = id('Distinct MKV'); if (!__s.gladiator || !__s.mkv) return { names: items.map(i => i.Name) }; return { gladiator: __s.gladiator, mkv: __s.mkv, forgot: await __trr.forget([__s.gladiator]), undismissed: await __tra.undismiss([__s.mkv]) };",
+      "save": "ids",
+      "full": true
+    },
+    {
+      "assert": "!!__vars.ids && !!__vars.ids.gladiator && !!__vars.ids.mkv",
+      "message": "the Track Names library with Gladiator Test and Distinct MKV is missing"
+    },
+    {
+      "eval": "__vars.ids.gladiator",
+      "save": "gladiator"
+    },
+    {
+      "eval": "__vars.ids.mkv",
+      "save": "mkv"
+    },
+    {
+      "name": "what Jellyfin shows for Gladiator Test's audio before",
+      "eval": "__trr.audio(__s.gladiator)",
+      "save": "before",
+      "full": true
+    },
+    {
+      "assert": "__vars.before.length === 3 && __vars.before[1].indexOf('ENG - DOLBY') === 0"
+    },
+    {
+      "name": "1. open Track Names' page",
+      "goto": "/web/index.html#/configurationpage?name=TrackNames"
+    },
+    {
+      "name": "1. the tabs, Candidates selected, the scan task found",
+      "waitFor": "!!__tra.page() && __tra.page().querySelectorAll('[role=tab]').length === 4 && __tra.q('#TrackNamesTabCandidates').getAttribute('aria-selected') === 'true' && __tra.runEnabled()",
+      "timeout": 30000
+    },
+    {
+      "script": "Object.assign(__s, { gladiator: __vars.ids.gladiator, mkv: __vars.ids.mkv }); return __tra.watchToasts();"
+    },
+    {
+      "name": "1. Run the check now: a real click",
+      "click": "#TrackNamesCandidatesRun"
+    },
+    {
+      "name": "1. the check runs: Run is off and the status says so",
+      "waitFor": "!__tra.runEnabled() && /Checking the library|Starting/.test(__tra.scanText()) || __tra.candidates().length > 0 && /^Last check: /.test(__tra.scanText())"
+    },
+    {
+      "eval": "__tra.scanText()",
+      "save": "running"
+    },
+    {
+      "name": "1. the check ends and the list is read again",
+      "waitFor": "__tra.runEnabled() && /^Last check: /.test(__tra.scanText()) && !!__tra.candidate('Gladiator Test') && !!__tra.candidate('Distinct MKV')",
+      "timeout": 120000
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "eval": "({ scan: __tra.scanText(), rows: __tra.candidates(), polls: __trr.log('/TrackNames/Candidates').length, toolbar: __tra.shown(__tra.q('#TrackNamesCandidatesSelectAll')), dismissedLink: __tra.shown(__tra.q('#TrackNamesCandidatesShowDismissed')) })",
+      "save": "list",
+      "full": true
+    },
+    {
+      "name": "1. Gladiator Test's row: tracks 2 and 3 with their reasons and a score, Rename… and Not a commentary",
+      "assert": "(() => { const g = __vars.list.rows.find(r => r.title === 'Gladiator Test (2000)'); return !!g && g.tracks.join(',') === '2,3' && g.reasons.length >= 2 && Number(g.score) > 0 && g.buttons.join('|') === 'Rename…|Not a commentary' && __vars.list.toolbar && !__vars.list.dismissedLink && __vars.list.polls >= 2; })()",
+      "message": "Gladiator Test's row isn't as expected, or the list wasn't read again after the check"
+    },
+    {
+      "screenshot": "tr6-1-candidates.png"
+    },
+    {
+      "name": "2. Not a commentary on Distinct MKV: a real click",
+      "script": "__tra.candidate('Distinct MKV').querySelector('button.jftn-page-dismiss').scrollIntoView({ block: 'center' }); return true;"
+    },
+    {
+      "click": "#TrackNamesCandidatesTable tr.jftn-page-candidate[data-id=\"${mkv}\"] button.jftn-page-dismiss"
+    },
+    {
+      "name": "2. the row leaves, a toast with Undo, the Dismissed link counts it",
+      "waitFor": "!__tra.candidate('Distinct MKV') && __tra.seen.some(t => t.indexOf('is marked \"Not a commentary\"') > 0) && __tra.shown(__tra.q('#TrackNamesCandidatesShowDismissed')) && __tra.q('#TrackNamesCandidatesShowDismissed').textContent === 'Dismissed (1)'"
+    },
+    {
+      "eval": "({ toasts: __tra.seen, focus: document.activeElement && document.activeElement.className, posts: __trr.log('/TrackNames/Candidates/' + __s.mkv + '/Dismiss', 'POST').length })",
+      "save": "dismissed",
+      "full": true
+    },
+    {
+      "assert": "__vars.dismissed.posts === 1 && /jftn-page-dismiss/.test(__vars.dismissed.focus)",
+      "message": "not one POST, or the focus isn't on the next row's Not a commentary"
+    },
+    {
+      "screenshot": "tr6-2-dismissed-toast.png"
+    },
+    {
+      "name": "2. Dismissed (1): a real click",
+      "click": "#TrackNamesCandidatesShowDismissed"
+    },
+    {
+      "name": "2. the Dismissed list: Distinct MKV, by admin",
+      "waitFor": "__tra.shown(__tra.q('#TrackNamesDismissedView')) && !__tra.shown(__tra.q('#TrackNamesCandidatesList')) && __tra.dismissed().length === 1"
+    },
+    {
+      "eval": "({ rows: __tra.dismissed(), focus: document.activeElement && document.activeElement.id })",
+      "save": "dismissedList",
+      "full": true
+    },
+    {
+      "assert": "__vars.dismissedList.rows[0].title === 'Distinct MKV (2022)' && / by admin$/.test(__vars.dismissedList.rows[0].by) && __vars.dismissedList.focus === 'TrackNamesDismissedBack'"
+    },
+    {
+      "screenshot": "tr6-3-dismissed-list.png"
+    },
+    {
+      "name": "2. Undo: a real click",
+      "click": "#TrackNamesDismissedTable tr[data-id=\"${mkv}\"] button.jftn-page-undo"
+    },
+    {
+      "name": "2. Dismissed is empty, and the toast says it can be listed again",
+      "waitFor": "__tra.dismissed().length === 0 && /No item is marked/.test(__tra.q('#TrackNamesDismissedMessage').textContent) && __tra.seen.some(t => / can be listed again\\.$/.test(t))"
+    },
+    {
+      "name": "2. Back to the candidates",
+      "click": "#TrackNamesDismissedBack"
+    },
+    {
+      "waitFor": "__tra.shown(__tra.q('#TrackNamesCandidatesList')) && !__tra.shown(__tra.q('#TrackNamesCandidatesShowDismissed')) && !__tra.candidate('Distinct MKV')"
+    },
+    {
+      "name": "2. the next check lists Distinct MKV again",
+      "click": "#TrackNamesCandidatesRun"
+    },
+    {
+      "waitFor": "__tra.runEnabled() && !!__tra.candidate('Distinct MKV')",
+      "timeout": 120000
+    },
+    {
+      "name": "3. the bulk question: two rows selected, Not a commentary (2), Cancel",
+      "script": "['Distinct MKV', 'Gladiator Test'].forEach(n => __tra.candidate(n).querySelector('input[type=checkbox]').click()); return __tra.q('#TrackNamesCandidatesDismissSelected').textContent;",
+      "save": "bulkLabel"
+    },
+    {
+      "click": "#TrackNamesCandidatesDismissSelected"
+    },
+    {
+      "waitFor": "!!document.querySelector('.jftn-backdrop .jftn-panel')"
+    },
+    {
+      "eval": "({ label: __vars.bulkLabel, title: document.querySelector('.jftn-backdrop .jftn-panel h3') && document.querySelector('.jftn-backdrop .jftn-panel h3').textContent, buttons: Array.prototype.map.call(document.querySelectorAll('.jftn-backdrop .jftn-panel button'), b => b.textContent) })",
+      "save": "bulk",
+      "full": true
+    },
+    {
+      "screenshot": "tr6-4-bulk-question.png"
+    },
+    {
+      "name": "3. Cancel: nothing dismissed",
+      "script": "Array.prototype.filter.call(document.querySelectorAll('.jftn-backdrop .jftn-panel button'), b => b.textContent === 'Cancel')[0].click(); return true;"
+    },
+    {
+      "waitFor": "!document.querySelector('.jftn-backdrop .jftn-panel') && !!__tra.candidate('Distinct MKV') && __trr.log('/TrackNames/Candidates/Dismiss', 'POST').length === 0"
+    },
+    {
+      "assert": "/Not a commentary \\(2\\)|2/.test(__vars.bulk.label) && /2 items/.test(__vars.bulk.title)",
+      "message": "the bulk button or question doesn't count the two rows"
+    },
+    {
+      "name": "3. the selection cleared again",
+      "script": "['Distinct MKV', 'Gladiator Test'].forEach(n => __tra.candidate(n).querySelector('input[type=checkbox]').click()); return __tra.q('#TrackNamesCandidatesDismissSelected').getAttribute('aria-disabled');",
+      "save": "bulkOff"
+    },
+    {
+      "assert": "__vars.bulkOff === 'true'"
+    },
+    {
+      "name": "4. Rename… on Gladiator Test: a real click",
+      "script": "__tra.candidate('Gladiator Test').querySelector('button.jftn-page-rename').scrollIntoView({ block: 'center' }); return true;"
+    },
+    {
+      "click": "#TrackNamesCandidatesTable tr.jftn-page-candidate[data-id=\"${gladiator}\"] button.jftn-page-rename"
+    },
+    {
+      "name": "4. the web client's rename dialog opens over the Dashboard and loads",
+      "waitFor": "!!__trr.dialog() && __trr.loaded() && __trr.tracks().length === 3"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "screenshot": "tr6-5-rename-dialog.png"
+    },
+    {
+      "name": "4. track 2: a name typed by keyboard",
+      "click": ".dialogContainer .jftn-rename-panel li.jftn-rename-track[data-position=\"2\"] input.jftn-rename-name"
+    },
+    {
+      "type": "Commentary with Ridley Scott"
+    },
+    {
+      "name": "4. Save: the preview",
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "__trr.previewShown()"
+    },
+    {
+      "name": "a person's pause: Save ignores clicks for 400 ms after it became Save changes",
+      "sleep": 500
+    },
+    {
+      "name": "4. Save changes",
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "name": "4. the dialog closes and the list is read again: Gladiator Test keeps only track 3",
+      "waitFor": "!__trr.dialog() && !!__tra.candidate('Gladiator Test') && __tra.candidates().find(r => r.title === 'Gladiator Test (2000)').tracks.join(',') === '3'"
+    },
+    {
+      "eval": "({ focus: document.activeElement && document.activeElement.className, row: document.activeElement && document.activeElement.closest('tr') && document.activeElement.closest('tr').getAttribute('data-id'), audio: await __trr.audio(__s.gladiator) })",
+      "save": "renamed",
+      "full": true
+    },
+    {
+      "assert": "__vars.renamed.audio[1].indexOf('Commentary with Ridley Scott') === 0 && /jftn-page-rename/.test(__vars.renamed.focus) && __vars.renamed.row === __s.gladiator",
+      "message": "jellyfin-web's item doesn't show the name, or the focus isn't back on Rename…"
+    },
+    {
+      "screenshot": "tr6-6-after-rename.png"
+    },
+    {
+      "name": "4. jellyfin-web's dialog backdrop gone (it fades after the dialog closes, over the tabs)",
+      "waitFor": "!document.querySelector('.dialogBackdrop')"
+    },
+    {
+      "name": "5. the History tab: a real click",
+      "click": "#TrackNamesTabHistory"
+    },
+    {
+      "name": "5. the rename, the newest first, with Undo",
+      "waitFor": "__tra.history().length > 0 && __tra.history()[0].kind === 'rename'"
+    },
+    {
+      "eval": "__tra.history().slice(0, 4)",
+      "save": "history",
+      "full": true
+    },
+    {
+      "assert": "(() => { const e = __vars.history[0]; return e.who === 'admin' && e.item.indexOf('Gladiator Test') === 0 && e.track === 'Track 2' && e.change.indexOf('ENG - DOLBY → Commentary with Ridley Scott') >= 0 && e.undoButton; })()",
+      "message": "the History entry isn't as expected"
+    },
+    {
+      "assert": "__vars.history.some(e => e.kind === 'undismiss') && __vars.history.some(e => e.kind === 'dismiss')",
+      "message": "the dismissal and its undo aren't in the History"
+    },
+    {
+      "screenshot": "tr6-7-history.png"
+    },
+    {
+      "name": "5. the dismissal taken back from Dismissed is marked Undone: no Undo that could only fail",
+      "eval": "__tra.history().filter(e => e.kind === 'dismiss').slice(0, 1).map(e => ({ undo: e.undo, button: e.undoButton }))[0]",
+      "save": "dismissRow",
+      "full": true
+    },
+    {
+      "assert": "!!__vars.dismissRow && __vars.dismissRow.undo === 'Undone' && !__vars.dismissRow.button",
+      "message": "the dismissal taken back still offers Undo"
+    },
+    {
+      "name": "5. Only this item: Gladiator Test's entries",
+      "script": "__tra.page().querySelector('#TrackNamesHistoryTable tbody tr .jftn-page-only').click(); return true;"
+    },
+    {
+      "waitFor": "__tra.shown(__tra.q('#TrackNamesHistoryFilterClear')) && __tra.history().length > 0 && __tra.history().every(e => e.item.indexOf('Gladiator Test') === 0) && __trr.log('/TrackNames/History').some(e => !!e.query.itemId)"
+    },
+    {
+      "name": "5. Undo: a real click",
+      "click": "#TrackNamesHistoryTable tbody tr:first-child button.jftn-page-undo"
+    },
+    {
+      "name": "5. the toast, and the page read again: the undo's own entry first, the rename marked Undone",
+      "waitFor": "__tra.seen.indexOf('Undone.') >= 0 && __tra.history().length >= 2 && __tra.history()[1].kind === 'rename' && __tra.history()[1].undo === 'Undone' && !!__tra.history()[0]"
+    },
+    {
+      "eval": "({ history: __tra.history().slice(0, 2), audio: await __trr.audio(__s.gladiator), focus: document.activeElement && document.activeElement.className })",
+      "save": "undone",
+      "full": true
+    },
+    {
+      "assert": "__vars.undone.audio[1].indexOf('ENG - DOLBY') === 0",
+      "message": "jellyfin-web's item doesn't show the file's name again after the undo"
+    },
+    {
+      "screenshot": "tr6-8-history-undone.png"
+    },
+    {
+      "name": "5. the filter cleared",
+      "click": "#TrackNamesHistoryFilterClear"
+    },
+    {
+      "waitFor": "!__tra.shown(__tra.q('#TrackNamesHistoryFilterClear')) && __tra.history().length > 0"
+    },
+    {
+      "name": "6. another administrator renames track 3 twice (through the API, the page's session)",
+      "script": "const headers = { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"', 'Content-Type': 'application/json' }; const out = []; for (const name of ['Commentary one', 'Commentary two']) { const r = await fetch(ApiClient.getUrl('TrackNames/Items/' + __s.gladiator + '/Tracks'), { method: 'POST', headers: headers, body: JSON.stringify({ Tracks: [{ AudioPosition: 3, Name: name, Target: 'jellyfin' }] }) }); out.push(r.status); } return out;",
+      "save": "apiRenames"
+    },
+    {
+      "assert": "__vars.apiRenames === '[200,200]' || (Array.isArray(__vars.apiRenames) && __vars.apiRenames.join() === '200,200')",
+      "message": "the API renames failed"
+    },
+    {
+      "name": "6. Candidates, then History again: the tab is read again when shown",
+      "click": "#TrackNamesTabCandidates"
+    },
+    {
+      "waitFor": "__tra.q('#TrackNamesTabCandidates').getAttribute('aria-selected') === 'true' && __tra.runEnabled()"
+    },
+    {
+      "script": "__s.historyReads = __trr.log('/TrackNames/History').length; return __s.historyReads;"
+    },
+    {
+      "click": "#TrackNamesTabHistory"
+    },
+    {
+      "waitFor": "__trr.log('/TrackNames/History').length > __s.historyReads && __tra.history().length > 1 && __tra.history()[0].track === 'Track 3' && __tra.history()[0].change.indexOf('Commentary two') >= 0"
+    },
+    {
+      "name": "6. Undo on the older rename of track 3: the server refuses (409, renamed since), and why is next to its row",
+      "script": "__s.olderRow = __tra.page().querySelector('#TrackNamesHistoryTable tbody tr:nth-child(2)'); __s.olderRow.querySelector('button.jftn-page-undo').click(); return __s.olderRow.getAttribute('data-id');",
+      "save": "olderEntry"
+    },
+    {
+      "waitFor": "!!__s.olderRow.querySelector('.jftn-page-refusal[role=alert]') && __s.olderRow.querySelector('button.jftn-page-undo').getAttribute('aria-disabled') === 'false'"
+    },
+    {
+      "eval": "({ refusal: __s.olderRow.querySelector('.jftn-page-refusal').textContent, stillThere: __s.olderRow.isConnected, undos: __trr.log('/TrackNames/History/' + __vars.olderEntry + '/Undo', 'POST').length })",
+      "save": "refused",
+      "full": true
+    },
+    {
+      "assert": "__vars.refused.refusal.length > 10 && __vars.refused.stillThere && __vars.refused.undos === 1",
+      "message": "no refusal next to the row, or the page was read again"
+    },
+    {
+      "screenshot": "tr6-7b-history-refused.png"
+    },
+    {
+      "name": "no uncaught exception",
+      "noExceptions": true
+    },
+    {
+      "name": "clean-up: no kept names on Gladiator Test, Distinct MKV not dismissed",
+      "script": "return { forgot: await __trr.forget([__vars.ids.gladiator]), undismissed: await __tra.undismiss([__vars.ids.mkv]) };",
+      "finally": true,
+      "full": true
+    }
+  ]
+}

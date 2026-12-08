@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Framework, nullable, warnings-as-errors, analyzers and InternalsVisibleTo come from the root Directory.Build.props. -->
+  <!-- The shared kit (kit/src) compiles into this assembly. -->
+  <Import Project="$(KitRoot)build\Kit.props" />
+
+  <!-- Built for Jellyfin 12 only: the folder has build.12.yaml and no build.yaml, so a 10.11 build skips this project
+       (kit/build/SkipLine.targets). -->
+  <PropertyGroup>
+    <RootNamespace>Jellyfin.Plugin.TrackNames</RootNamespace>
+    <!-- Keep equal to build.12.yaml's version (checked by tests/Repo.Tests). -->
+    <Version>1.0.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- The server provides these at runtime; never ship copies of them with the plugin. -->
+  <ItemGroup>
+    <PackageReference Include="Jellyfin.Controller">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+    <PackageReference Include="Jellyfin.Model">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <!-- The Dashboard page: its HTML, and the TrackNamesJs stub (an embedded .js, so the server serves it as JavaScript)
+       that imports the AdminScript module the kit builds from Web/admin/js and Web/admin/css (Kit.props embeds those). -->
+  <ItemGroup>
+    <None Remove="Configuration\configPage.html" />
+    <EmbeddedResource Include="Configuration\configPage.html" />
+    <None Remove="Configuration\TrackNamesJs.js" />
+    <EmbeddedResource Include="Configuration\TrackNamesJs.js" />
+  </ItemGroup>
+
+</Project>

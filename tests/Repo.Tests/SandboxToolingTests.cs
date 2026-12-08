@@ -163,10 +163,11 @@ public sealed partial class SandboxToolingTests
             + $"'scalar|' + (@(Set-SandboxPluginLogLevel -ConfigDir '{scalar}' -WarningAction SilentlyContinue) -join ',')\n");
         Assert.True(run.ExitCode == 0, run.Output);
 
-        // A new sandbox: every plugin folder of this repository at Debug; the next start adds nothing.
-        var plugins = Directory.GetDirectories(Path.Combine(Root, "plugins")).Where(d => File.Exists(Path.Combine(d, "build.yaml")))
+        // A new sandbox: every plugin folder of this repository at Debug, whichever lines it is built for (Track Names has
+        // build.12.yaml only); the next start adds nothing.
+        var plugins = Directory.GetDirectories(Path.Combine(Root, "plugins")).Where(d => Directory.GetFiles(d, "build*.yaml").Length > 0)
             .Select(d => "Jellyfin.Plugin." + Path.GetFileName(d)).Order(StringComparer.OrdinalIgnoreCase).ToList();
-        Assert.Equal(6, plugins.Count);
+        Assert.Equal(7, plugins.Count);
         Assert.Equal(["fresh|" + string.Join(',', plugins), "again|", "own|Jellyfin.Plugin.TagCloud", "scalar|"], run.Lines);
         using (var written = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(fresh, "logging.json"), token)))
         {

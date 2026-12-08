@@ -45,6 +45,13 @@
     <Project Path="plugins/TagCloud/Jellyfin.Plugin.TagCloud/Jellyfin.Plugin.TagCloud.csproj" />
     <Project Path="plugins/TagCloud/tests/Jellyfin.Plugin.TagCloud.Tests/Jellyfin.Plugin.TagCloud.Tests.csproj" />
   </Folder>
+  <Folder Name="/plugins/TrackNames/">
+    <File Path="plugins/TrackNames/build.12.yaml" />
+    <File Path="plugins/TrackNames/DEVELOPMENT.md" />
+    <File Path="plugins/TrackNames/README.md" />
+    <Project Path="plugins/TrackNames/Jellyfin.Plugin.TrackNames/Jellyfin.Plugin.TrackNames.csproj" />
+    <Project Path="plugins/TrackNames/tests/Jellyfin.Plugin.TrackNames.Tests/Jellyfin.Plugin.TrackNames.Tests.csproj" />
+  </Folder>
   <Folder Name="/plugins/UserRatings/">
     <File Path="plugins/UserRatings/build.yaml" />
     <File Path="plugins/UserRatings/DEVELOPMENT.md" />

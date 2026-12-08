@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- xunit v3, Moq, Jellyfin.Controller with runtime assets and RollForward=Major come from TestSupport.props. -->
+  <Import Project="$(KitRoot)build\TestSupport.props" />
+
+  <!-- Track Names is built for Jellyfin 12 only: a 10.11 build skips this project too (kit\build\SkipLine.targets). -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\Jellyfin.Plugin.TrackNames\Jellyfin.Plugin.TrackNames.csproj" />
+  </ItemGroup>
+
+</Project>

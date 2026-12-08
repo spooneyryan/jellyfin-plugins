@@ -28,6 +28,19 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
   </PropertyGroup>
 
+  <!--
+    The lines a plugin is built for are the build files in its folder: build.yaml for 10.11, build.12.yaml for 12. A
+    plugin with build.12.yaml only (Track Names) is built for Jellyfin 12 only, so a 10.11 build skips its projects,
+    the plugin's and its tests' (KitSkipForLine: Directory.Build.targets then imports kit\build\SkipLine.targets). The
+    plugin folder is the project's parent (plugins\<Folder>\Jellyfin.Plugin.<Folder>) or the one above it
+    (plugins\<Folder>\tests\Jellyfin.Plugin.<Folder>.Tests).
+  -->
+  <PropertyGroup>
+    <KitPluginFolder Condition="Exists('$(MSBuildProjectDirectory)\..\build.12.yaml')">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..'))</KitPluginFolder>
+    <KitPluginFolder Condition="'$(KitPluginFolder)' == '' and Exists('$(MSBuildProjectDirectory)\..\..\build.12.yaml')">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..'))</KitPluginFolder>
+    <KitSkipForLine Condition="'$(KitPluginFolder)' != '' and '$(JellyfinTarget)' == '10.11' and !Exists('$(KitPluginFolder)build.yaml')">true</KitSkipForLine>
+  </PropertyGroup>
+
   <PropertyGroup>
     <IsTestProject Condition="'$(IsTestProject)' == '' and $(MSBuildProjectName.EndsWith('.Tests'))">true</IsTestProject>
     <Nullable>enable</Nullable>

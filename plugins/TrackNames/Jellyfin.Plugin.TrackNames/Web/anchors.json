@@ -1,0 +1,12 @@
+{
+  "comment": "The jellyfin-web anchors Track Names' own code uses, the one place their selectors are written. Kit.props embeds this file as Web.anchors.json: the kit's EmbeddedScript puts it into the ClientScript (kit.anchors, reached through Web/js/10-selectors.js), the server accepts only these names, the kit's own and their views in ClientHealth reports, and scripts/Test-WebAnchors.ps1 looks for them in the installed jellyfin-web bundle. The item menu itself (the sheet, its rows, the card, row and details triggers, the version select) is the kit's (kit/web/anchors.json). The Dashboard page (Web/admin) uses none.",
+  "anchors": [
+    {
+      "name": "renameIcon",
+      "css": [".material-icons.drive_file_rename_outline"],
+      "required": false,
+      "views": ["menus"],
+      "note": "The glyph of the Rename audio tracks row in the item menu (the kit builds the row's icon span with this class; the rule is in jellyfin-web's material-icons stylesheet). Test-WebAnchors.ps1 looks for the class in the bundle; the browser checks the row's icon has a glyph and warns in its console when it hasn't. Missing: the row shows its text only."
+    }
+  ]
+}

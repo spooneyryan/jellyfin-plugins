@@ -1,0 +1,42 @@
+---
+name: "Track Names"
+guid: "9eccd8e1-3e90-4015-a66f-304b04fa1285"
+version: "1.0.0.0"
+targetAbi: "12.4.0.0"
+framework: "net10.0"
+overview: "Give your audio tracks real names, such as the commentary tracks a file calls ENG - DOLBY"
+description: >
+  Track Names gives audio tracks real names, such as "Commentary with
+  Ridley Scott" instead of "ENG - DOLBY". Admins rename a video's audio
+  tracks from its menu and keep the names in Jellyfin, or write them
+  into MKV files (with MKVToolNix) and MP4 files (with Jellyfin's
+  ffmpeg), checked and put back on any problem. A weekly check lists
+  tracks that look like an unnamed commentary, and every change is kept
+  in a history with Undo.
+category: "General"
+owner: "NoRepine"
+artifacts:
+- "Jellyfin.Plugin.TrackNames.dll"
+changelog: |
+  1.0.0
+  - The first release, for Jellyfin 12.4. Admins get "Rename audio
+    tracks..." on a video's menu: type a name or press Commentary,
+    choose a kind, Reset a track to the file's own name, and see every
+    change before it is saved.
+  - Names kept in Jellyfin: every app shows them, the player's audio
+    menu too, through library scans, refreshes, Replace all metadata
+    and restarts. A file that is replaced keeps a name only on the same
+    track; otherwise the name is set aside to look at.
+  - Names written into the file: MKV files with MKVToolNix's
+    mkvpropedit, MP4 and M4V files by a checked copy made with
+    Jellyfin's ffmpeg. Every write is checked and put back on any
+    problem, and one cut off by a restart is finished or put back at
+    the next start. Files a write could harm are refused with the
+    reason: playing, hard-linked, read-only, on a network share, a
+    TITLE tag, an MP4 with parts a copy wouldn't keep, an encrypted or
+    QuickTime file, and more.
+  - The Track Names page: Candidates (a weekly check finds tracks that
+    look like an unnamed commentary, audio description or isolated
+    score), History with Undo, and Settings.
+  - The AI research that looks up who is on a commentary is planned
+    for a later version; its settings are there but unused.

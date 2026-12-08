@@ -1,0 +1,34 @@
+<Project>
+  <!--
+    Imported by Directory.Build.targets, last, for a project of a plugin that isn't built for the Jellyfin line being
+    built: in a 10.11 build, a plugin with build.12.yaml and no build.yaml (KitSkipForLine, Directory.Build.props). The
+    solution, Repo.Tests' project references and `dotnet test` still list such a project; these targets make each of
+    them a no-op that builds and tests nothing, and publishing or packing one an error. Restore still runs (the packages are the line's own), so a
+    solution restore needs nothing special.
+    A project that references a skipped one gets no assembly from it: Build returns no output.
+  -->
+  <PropertyGroup>
+    <IsTestProject>false</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+  <Target Name="Build">
+    <Message Importance="high" Text="$(MSBuildProjectName): skipped, its plugin isn't built for Jellyfin $(JellyfinTarget) ($(KitPluginFolder) has no build.yaml)." />
+  </Target>
+
+  <Target Name="Rebuild" DependsOnTargets="Build" />
+
+  <Target Name="VSTest">
+    <Message Importance="high" Text="$(MSBuildProjectName): skipped, its plugin isn't built for Jellyfin $(JellyfinTarget)." />
+  </Target>
+
+  <!--
+    Publish and Pack are errors. Not by redefining them: the SDK's own Publish and Pack are imported after this file, so
+    they win, and with IsPublishable/IsPackable false they would publish nothing and succeed. A target that runs before
+    them runs even when their condition skips them.
+  -->
+  <Target Name="KitRefusePublishForLine" BeforeTargets="Publish;Pack">
+    <Error Text="$(MSBuildProjectName) isn't built for Jellyfin $(JellyfinTarget): $(KitPluginFolder) has no build.yaml. Build it with -p:JellyfinTarget=12." />
+  </Target>
+</Project>

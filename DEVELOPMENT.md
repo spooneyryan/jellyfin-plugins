@@ -1,6 +1,6 @@
 # Developing the plugins
 
-Six Jellyfin server plugins that share a source-only kit. Each plugin's `README.md` is its user guide and its
+Seven Jellyfin server plugins that share a source-only kit. Each plugin's `README.md` is its user guide and its
 `DEVELOPMENT.md` the developer documentation (design, data, API and tests). The root [README.md](README.md) is the
 page for people who install the plugins.
 
@@ -11,6 +11,7 @@ page for people who install the plugins.
 | Library Maintenance | `plugins/LibraryMaintenance` | Find duplicate movies across your libraries, compare their copies and, on a Windows server, preview moving media ([README](plugins/LibraryMaintenance/README.md), [DEVELOPMENT](plugins/LibraryMaintenance/DEVELOPMENT.md)) |
 | Smart Search And Dynamic Collections | `plugins/SmartSearch` | An Advanced Search page with rules over title, year, library and more, saved searches, and dynamic collections (called auto-collections in the code) ([README](plugins/SmartSearch/README.md), [DEVELOPMENT](plugins/SmartSearch/DEVELOPMENT.md)) |
 | Tag Cloud | `plugins/TagCloud` | A word cloud of the library's tags, genres, people and studios, counted for each viewer, with saved clouds and a full-screen view ([README](plugins/TagCloud/README.md), [DEVELOPMENT](plugins/TagCloud/DEVELOPMENT.md)) |
+| Track Names | `plugins/TrackNames` | Real names for audio tracks, such as the commentary tracks a file calls "ENG - DOLBY"; for administrators, built for Jellyfin 12 only, versions 1.x ([README](plugins/TrackNames/README.md), [DEVELOPMENT](plugins/TrackNames/DEVELOPMENT.md)) |
 | User Ratings And Reviews | `plugins/UserRatings` | Five-star ratings with half stars and reviews, shared by every member of the server ([README](plugins/UserRatings/README.md), [DEVELOPMENT](plugins/UserRatings/DEVELOPMENT.md)) |
 
 The folder name is also the plugin's route prefix and assembly name (`Jellyfin.Plugin.<Folder>`); three plugins have a
@@ -18,7 +19,7 @@ longer display name.
 
 ## Two Jellyfin lines
 
-Every plugin builds for two Jellyfin lines from the same sources:
+The released plugins build for two Jellyfin lines from the same sources:
 
 | Line | Build file | Framework | Versions | Built with | Released |
 | --- | --- | --- | --- | --- | --- |
@@ -32,6 +33,22 @@ in CI, and the catalog keeps the last 1.x version of each plugin for Jellyfin 10
 releases. Code that differs between the lines is under `#if JELLYFIN_12`.
 
 A plain `dotnet build` builds the 10.11 line: pass `-p:JellyfinTarget=12` for the released one.
+
+The lines a plugin is built for are the build files in its folder. A new plugin may be built for Jellyfin 12 only: it
+has `build.12.yaml` and no `build.yaml` (Track Names). Its projects stay in the solution, and the 10.11 build skips
+them: `Directory.Build.props` sets `KitSkipForLine` for a project whose plugin folder (the project's parent, or the one
+above it for the tests) has `build.12.yaml` without `build.yaml`, and `Directory.Build.targets` then imports
+`kit/build/SkipLine.targets`, which makes Build, Rebuild and VSTest no-ops that say why ("skipped, its plugin isn't
+built for Jellyfin 10.11") and refuses Publish and Pack. A project that references a skipped one (Repo.Tests references
+every plugin) gets no assembly from it. The repository's checks list the plugins of the line being tested (the line's
+build file: `PluginIdentityChecks.FindPluginFolders`), and the scripts do the same: `dev-server.ps1 -Plugins All` and
+`Package-Release.ps1` without `-Plugin` take the line's plugins, and naming a plugin on a line it isn't built for is
+refused with that reason. Such a plugin has no 10.11 line: its versions are 0.12.x while it is in development, and its
+first release is 1.0.0 (Track Names 1.0.0), so its 12.4 line counts from 1.x where the others are at 2.x.
+`tests/Repo.Tests/PluginLinesTests` pins the set of plugins built for Jellyfin 12 only (Track Names alone), so a
+released plugin's `build.yaml` deleted by mistake fails it, as does a plugin in `manifest.json` for 10.11 without one; a
+new plugin built for 12 only is added there. It also runs the module's line functions, `dev-server.ps1`'s refusal,
+`Package-Release.ps1`'s selection (`Select-PackagePlugins`) and `SkipLine.targets` on their own.
 
 ## What you need
 
@@ -76,13 +93,15 @@ one it skips on your machine and fails in CI. See [plugins/AccessRoles/DEVELOPME
 ## Layout
 
 - `Directory.Build.props`: the Jellyfin line (`JellyfinTarget`: `net9.0` or `net10.0`, `JELLYFIN_12`, the `j12` output
-  folders), nullable, warnings as errors, `AnalysisMode=AllEnabledByDefault` and the StyleCop, Serilog and
-  multithreading analyzers for every non-test project. `Directory.Build.targets` refuses any other `JellyfinTarget`.
+  folders, `KitSkipForLine`), nullable, warnings as errors, `AnalysisMode=AllEnabledByDefault` and the StyleCop,
+  Serilog and multithreading analyzers for every non-test project. `Directory.Build.targets` refuses any other
+  `JellyfinTarget` and skips a plugin's projects on a line it isn't built for.
   `Directory.Packages.props`: central package versions, one set per line, with the server packages pinned to what
   that line's Jellyfin ships; project files carry none. `nuget.config`: nuget.org only.
 - `kit/`: the shared kit, compiled into each plugin rather than shipped as a DLL ([kit/README.md](kit/README.md) shows
   how a plugin uses it and documents every part):
-  - `build/`: `Kit.props` for plugin projects, `TestSupport.props` for test projects.
+  - `build/`: `Kit.props` for plugin projects, `TestSupport.props` for test projects, `SkipLine.targets` for the
+    projects of a plugin a line isn't built for.
   - `src/`: the server side: `Api`, `Hosting`, `Web`, `Diagnostics`, `Storage`, `Sqlite` (only with `KitUseSqlite`),
     `Library`, `Users` and `Interop`.
   - `web/`: `kit.js`, `kit.css`, the kit's `anchors.json` and the Node tests.
@@ -90,16 +109,17 @@ one it skips on your machine and fails in CI. See [plugins/AccessRoles/DEVELOPME
     suite, the web host harness, the web script checks, a fake library and small helpers.
   - `testdata/`: pinned lists and synthetic fixtures.
   - `tests/Kit.Tests`: tests `src/` and `testsupport/`. `VERSION`: the kit's own version.
-- `plugins/<Folder>/`: one folder per plugin with its two build files (`build.12.yaml`, `build.yaml`), project, tests,
-  `README.md`, `DEVELOPMENT.md` and `image.png` (its card on the Dashboard's Plugins page).
+- `plugins/<Folder>/`: one folder per plugin with its build files (`build.12.yaml`, and `build.yaml` unless it is built
+  for Jellyfin 12 only), project, tests, `README.md`, `DEVELOPMENT.md` and `image.png` (its card on the Dashboard's
+  Plugins page).
 - `branding/`: the sources of the plugins' images and the script that renders them ([branding/README.md](branding/README.md)).
 - `scripts/`: deploy, sandbox, check and release tooling ([scripts/README.md](scripts/README.md) documents every script,
   probe and webcheck, and the safety rules): `JellyfinSandbox.psm1` (the module the PowerShell scripts share),
   `dev-server.ps1` and the other sandbox scripts, the headless browser checker `webcheck.mjs` with `webchecks/*.json`,
   the plugins' and the kit's sandbox probes (`*-probe.mjs`), `Package-Release.ps1` and `Test-ReleaseCatalog.ps1` for
-  releases ([the release procedure](scripts/README.md#releasing-a-plugin)), `docker-smoke.mjs` (the six plugins loaded
-  in Jellyfin's Docker image), and the optional `Install-RealServer.ps1`, which installs a release tag's build on your
-  own server after a cold backup.
+  releases ([the release procedure](scripts/README.md#releasing-a-plugin)), `docker-smoke.mjs` (the plugins built for
+  Jellyfin 12 loaded in Jellyfin's Docker image), and the optional `Install-RealServer.ps1`, which installs a release
+  tag's build on your own server after a cold backup.
 - `tests/Repo.Tests`: repository-wide checks: each plugin's build file of the line being built against its source,
   project and assembly (`PluginIdentityTests`), its image (`PluginImageTests`), the kit's adoption and conventions
   (`KitAdoptionTests`, `ApiConventionCoverageTests`, `WebConventionCoverageTests`, `KitUsersCoverageTests`,
@@ -121,7 +141,7 @@ one it skips on your machine and fails in CI. See [plugins/AccessRoles/DEVELOPME
 - **test**: on Windows, builds and tests both lines, the PowerShell script tests included.
 - **test-linux**: on Linux, builds and tests both lines. It is being brought up: some tests still assume Windows, so
   it can't fail the run yet (`continue-on-error`).
-- **docker-smoke**: builds the six plugins for Jellyfin 12.4, starts the `jellyfin/jellyfin:12.4` image with them
+- **docker-smoke**: builds every plugin for Jellyfin 12.4, starts the `jellyfin/jellyfin:12.4` image with them
   installed and checks that each one loads (`scripts/docker-smoke.mjs`).
 - **release**: for a pushed tag `<plugin>/v<x.y.z>`, after the tests: packages that plugin, checks the zip against
   `manifest.json`, publishes it as the tag's GitHub release and downloads it back as Jellyfin would. Run by hand

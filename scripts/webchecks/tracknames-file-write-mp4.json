@@ -1,0 +1,339 @@
+{
+  "name": "Track Names' rename dialog writing into an MP4 file: Also in the file on Chaptered MP4 (2017) with the time and the space a copy takes, the preview, the write followed to its end, Jellyfin showing the file's new name with no kept name left and the subtitle's name kept, trickplay and chapter images kept, Replace all metadata keeping the name, a library scan adding no item for the copy or the backup, the History tab's entry In the file and its Undo (another copy) writing the old name back; then Too Big MP4 (2016), a sparse file larger than its drive's free space, refused with NotEnoughSpace. Needs the 'Track Names' movie library with Chaptered MP4 (2017) and Too Big MP4 (2016) (copies made for the sandbox; this check writes into Chaptered MP4's file and back), with trickplay and chapter images made for Chaptered MP4.",
+  "timeout": 30000,
+  "steps": [
+    {
+      "name": "the helpers (a log of Track Names' requests, the dialog's parts)",
+      "initScript": {
+        "file": "probes/tracknames-rename-helpers.js"
+      }
+    },
+    {
+      "name": "the Dashboard page's helpers",
+      "initScript": {
+        "file": "probes/tracknames-admin-helpers.js"
+      }
+    },
+    {
+      "name": "sign in as admin",
+      "login": "admin"
+    },
+    {
+      "name": "home page, Track Names' script and its menu settings",
+      "waitFor": "!!document.querySelector('.homePage:not(.hide)') && !!window.__jfkit && !!window.__jfkit.jftn && __trr.log('/TrackNames/Items/Menu').length > 0",
+      "timeout": 60000
+    },
+    {
+      "name": "the test items, no kept names on them, what the file calls track 2, its trickplay and chapter images, and the library's items",
+      "script": "const u = ApiClient.getCurrentUserId(); const views = (await ApiClient.getUserViews({}, u)).Items; const lib = views.find(v => v.Name === 'Track Names'); if (!lib) return null; __s.lib = lib.Id; const items = (await ApiClient.getItems(u, { ParentId: lib.Id, Recursive: true, IncludeItemTypes: 'Movie' })).Items; const id = (n) => (items.find(i => i.Name.indexOf(n) === 0) || {}).Id; __s.mp4 = id('Chaptered MP4'); __s.big = id('Too Big MP4'); if (!__s.mp4 || !__s.big) return { names: items.map(i => i.Name) }; const forgot = await __trr.forget([__s.mp4, __s.big]); const headers = { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' }; const tracks = await (await fetch(ApiClient.getUrl('TrackNames/Items/' + __s.mp4 + '/Tracks'), { headers: headers })).json(); const item = await ApiClient.getItem(u, __s.mp4); const all = (await ApiClient.getItems(u, { ParentId: lib.Id, Recursive: true, Fields: 'Path' })).Items; return { lib: lib.Id, mp4: __s.mp4, big: __s.big, forgot: forgot, fileTitle: tracks.Tracks[1].FileTitle, fileWrite: tracks.FileWrite, trickplay: JSON.stringify(item.Trickplay || null), chapters: (item.Chapters || []).map(c => c.ImageTag || null), paths: all.map(i => i.Path || i.Name).sort() };",
+      "save": "ids",
+      "full": true
+    },
+    {
+      "assert": "!!__vars.ids && !!__vars.ids.mp4 && !!__vars.ids.big",
+      "message": "the Track Names library with Chaptered MP4 and Too Big MP4 is missing"
+    },
+    {
+      "assert": "__vars.ids.fileTitle === 'ENG - DOLBY'",
+      "message": "Chaptered MP4's file doesn't call track 2 ENG - DOLBY (an earlier run stopped half way?): copy the file into the sandbox again"
+    },
+    {
+      "assert": "!!__vars.ids.fileWrite && __vars.ids.fileWrite.Available && __vars.ids.fileWrite.Container === 'mp4' && __vars.ids.fileWrite.NeededBytes > __vars.ids.fileWrite.SizeBytes",
+      "message": "the MP4 can't be written now"
+    },
+    {
+      "assert": "__vars.ids.trickplay !== 'null' && __vars.ids.trickplay !== '{}' && __vars.ids.chapters.length === 3 && __vars.ids.chapters.every(t => !!t)",
+      "message": "Chaptered MP4 has no trickplay or chapter images: turn both on for the library and make them first"
+    },
+    {
+      "name": "the Track Names library extracts chapter images (Replace all metadata reads the chapters again and drops their images otherwise)",
+      "script": "const lib = (await ApiClient.getVirtualFolders()).find(f => f.Name === 'Track Names'); return !!lib && !!lib.LibraryOptions && lib.LibraryOptions.EnableChapterImageExtraction === true;",
+      "save": "chapterImages"
+    },
+    {
+      "assert": "__vars.chapterImages === true",
+      "message": "the Track Names library doesn't extract chapter images: turn chapter image extraction on for it while this check runs (Replace all metadata would drop Chaptered MP4's chapter images)"
+    },
+    {
+      "name": "1. the details page of Chaptered MP4",
+      "script": "location.hash = '#/details?id=' + __s.mp4; return __tra.watchToasts();"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnMoreCommands:not(.hide)') && __trr.log('/TrackNames/Items/Menu').some(e => (e.query.ids || '') === __s.mp4)"
+    },
+    {
+      "sleep": 800
+    },
+    {
+      "name": "1. More, then Rename audio tracks…",
+      "script": "__trr.page().querySelector('.mainDetailButtons .btnMoreCommands').click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.afterRefresh('jftn-rename-tracks')"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "click": ".dialogContainer > .actionSheet [data-id=\"jftn-rename-tracks\"]"
+    },
+    {
+      "waitFor": "!__trr.sheet() && !!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "name": "1. where to save: Also in the file can be chosen, with the time and the space the copy takes, and nothing refuses",
+      "eval": "({ where: __trr.where(), facts: __trr.text('.jftn-rename-where-facts'), tracks: __trr.tracks().map(t => t.now) })",
+      "save": "dialog1",
+      "full": true
+    },
+    {
+      "assert": "__vars.dialog1.where.options.length === 2 && __vars.dialog1.where.options[0].checked && __vars.dialog1.where.options[1].value === 'file' && !__vars.dialog1.where.options[1].disabled && __vars.dialog1.where.refusals.length === 0 && __vars.dialog1.facts.indexOf('An MP4 is copied with the new name beside itself, the copy checked, then swapped in: for this file under a minute. It needs ') === 0 && /free on its drive \\([0-9.]+ [KMGT]?i?B free now\\)\\.$/.test(__vars.dialog1.facts) && __vars.dialog1.where.hints.join('|').indexOf('later version') < 0"
+    },
+    {
+      "name": "1. track 2: typed, with the kind Commentary",
+      "click": ".dialogContainer .jftn-rename-panel li.jftn-rename-track[data-position=\"2\"] input.jftn-rename-name"
+    },
+    {
+      "type": "Commentary with Ridley Scott"
+    },
+    {
+      "script": "const k = __trr.row(2).querySelector('select.jftn-rename-kind'); k.value = 'commentary'; k.dispatchEvent(new Event('change', { bubbles: true })); return true;"
+    },
+    {
+      "name": "1. Also in the file: scrolled to, then a real click on its label",
+      "script": "__trr.q('input.jftn-rename-where-file').closest('label').scrollIntoView({ block: 'center' }); return true;"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "click": ".dialogContainer .jftn-rename-panel label:has(input.jftn-rename-where-file)"
+    },
+    {
+      "assert": "__trr.where().options[1].checked"
+    },
+    {
+      "screenshot": "tr8-1-dialog-mp4.png"
+    },
+    {
+      "name": "1. Save: the preview says the file is copied and swapped in, and what its encoder tag will say",
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "waitFor": "__trr.previewShown()"
+    },
+    {
+      "eval": "({ changes: __trr.changes(), note: __trr.text('.jftn-rename-preview-note'), posts: __trr.log(/\\/Tracks$/, 'POST').length })",
+      "save": "preview1",
+      "full": true
+    },
+    {
+      "assert": "JSON.stringify(__vars.preview1.changes) === JSON.stringify(['Track 2: ENG - DOLBY → Commentary with Ridley Scott (Commentary)']) && __vars.preview1.note.indexOf('The file is copied with the new names beside itself') === 0 && __vars.preview1.note.indexOf('tag will say Lavf') > 0 && __vars.preview1.note.indexOf('own) instead of ') > 0 && __vars.preview1.posts === 0"
+    },
+    {
+      "screenshot": "tr8-1-preview-mp4.png"
+    },
+    {
+      "name": "1. the dialog's status line as the write goes (watched from here on)",
+      "script": "__s.steps = []; const status = __trr.q('.jftn-rename-status'); new MutationObserver(() => { const t = status.textContent; if (t && __s.steps[__s.steps.length - 1] !== t) __s.steps.push(t); }).observe(status, { childList: true, characterData: true, subtree: true }); return true;"
+    },
+    {
+      "name": "a person's pause: Save ignores clicks for 400 ms after it became Save changes",
+      "sleep": 500
+    },
+    {
+      "name": "1. Save changes",
+      "click": ".dialogContainer .jftn-rename-panel .jftn-rename-save"
+    },
+    {
+      "name": "1. the write followed to its end: the dialog closes with the toast",
+      "waitFor": "!__trr.dialog() && __tra.seen.indexOf('Wrote the name into the file.') >= 0",
+      "timeout": 180000
+    },
+    {
+      "eval": "({ steps: __s.steps, posts: __trr.log(/\\/Tracks$/, 'POST').length, polls: __trr.log(/^\\/TrackNames\\/Jobs\\//, 'GET').length, toasts: __tra.seen })",
+      "save": "written1",
+      "full": true
+    },
+    {
+      "assert": "__vars.written1.posts === 1 && __vars.written1.polls >= 1 && __vars.written1.steps.length >= 1",
+      "message": "not one POST, or the job wasn't followed"
+    },
+    {
+      "screenshot": "tr8-1-written.png"
+    },
+    {
+      "name": "1. Jellyfin reads the file's new name, the subtitle keeps its name, no name is kept for the track, the job says Written, and the trickplay and chapter images are the same",
+      "script": "const u = ApiClient.getCurrentUserId(); const headers = { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' }; const tracks = await (await fetch(ApiClient.getUrl('TrackNames/Items/' + __s.mp4 + '/Tracks'), { headers: headers })).json(); const jobs = await (await fetch(ApiClient.getUrl('TrackNames/Jobs', { itemId: __s.mp4 }), { headers: headers })).json(); const item = await ApiClient.getItem(u, __s.mp4); return { audio: await __trr.audio(__s.mp4), subtitles: (item.MediaStreams || []).filter(s => s.Type === 'Subtitle').map(s => s.Title || null), track: tracks.Tracks[1], job: jobs[0], trickplay: JSON.stringify(item.Trickplay || null), chapters: (item.Chapters || []).map(c => c.ImageTag || null) };",
+      "save": "after1",
+      "full": true
+    },
+    {
+      "assert": "__vars.after1.audio[1].indexOf('Commentary with Ridley Scott') === 0 && __vars.after1.track.FileTitle === 'Commentary with Ridley Scott' && __vars.after1.track.Title === 'Commentary with Ridley Scott' && !__vars.after1.track.Name && __vars.after1.job.State === 'Done' && __vars.after1.job.Outcome === 'Written' && __vars.after1.job.Written && __vars.after1.job.Container === 'mp4'",
+      "message": "Jellyfin doesn't show the file's new name, a kept name is left, or the job didn't end Written"
+    },
+    {
+      "assert": "JSON.stringify(__vars.after1.subtitles) === JSON.stringify(['English SDH'])",
+      "message": "the subtitle track lost its name in the copy"
+    },
+    {
+      "assert": "__vars.after1.trickplay === __vars.ids.trickplay && JSON.stringify(__vars.after1.chapters) === JSON.stringify(__vars.ids.chapters)",
+      "message": "the write changed the item's trickplay or chapter images"
+    },
+    {
+      "name": "2. a marker in the item's overview, which Replace all metadata clears (the library has no metadata fetchers): so the refresh is seen to have run; without the item's Trickplay, which 12.4's POST /Items can't read back",
+      "script": "const item = await ApiClient.getItem(ApiClient.getCurrentUserId(), __s.mp4); item.Overview = 'tr8 replace-all marker'; delete item.Trickplay; await ApiClient.updateItem(item); return (await ApiClient.getItem(ApiClient.getCurrentUserId(), __s.mp4)).Overview;",
+      "save": "marker"
+    },
+    {
+      "assert": "__vars.marker === 'tr8 replace-all marker'"
+    },
+    {
+      "name": "2. Refresh metadata with Replace all metadata (as jellyfin-web's refresh dialog sends it)",
+      "script": "await ApiClient.refreshItem(__s.mp4, { Recursive: true, ImageRefreshMode: 'FullRefresh', MetadataRefreshMode: 'FullRefresh', ReplaceAllImages: false, ReplaceAllMetadata: true }); return true;"
+    },
+    {
+      "name": "2. the refresh ran (the marker gone), then what Jellyfin shows for the audio, and the trickplay and chapter images",
+      "script": "let item = null; for (let i = 0; i < 120; i++) { item = await ApiClient.getItem(ApiClient.getCurrentUserId(), __s.mp4); if (!item.Overview) break; await new Promise(r => setTimeout(r, 500)); } await new Promise(r => setTimeout(r, 2000)); item = await ApiClient.getItem(ApiClient.getCurrentUserId(), __s.mp4); return { overview: item.Overview || null, audio: await __trr.audio(__s.mp4), trickplay: JSON.stringify(item.Trickplay || null), chapters: (item.Chapters || []).map(c => c.ImageTag || null) };",
+      "save": "refreshed2",
+      "full": true
+    },
+    {
+      "assert": "__vars.refreshed2.overview === null",
+      "message": "the Replace all metadata refresh didn't run within a minute"
+    },
+    {
+      "assert": "__vars.refreshed2.audio[1].indexOf('Commentary with Ridley Scott') === 0",
+      "message": "Replace all metadata lost the name written into the file"
+    },
+    {
+      "assert": "__vars.refreshed2.trickplay === __vars.ids.trickplay && __vars.refreshed2.chapters.length === 3 && __vars.refreshed2.chapters.every(t => !!t)",
+      "message": "the refresh after the write lost the trickplay or chapter images"
+    },
+    {
+      "name": "3. a library scan, then the library's items: none for a .tntmp or .tnbak, the same as before",
+      "script": "await fetch(ApiClient.getUrl('Library/Refresh'), { method: 'POST', headers: { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' } }); const headers = { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' }; await new Promise(r => setTimeout(r, 2000)); for (let i = 0; i < 240; i++) { const tasks = await (await fetch(ApiClient.getUrl('ScheduledTasks', { IsHidden: false }), { headers: headers })).json(); const scan = tasks.find(t => t.Key === 'RefreshLibrary'); if (!scan || scan.State === 'Idle') break; await new Promise(r => setTimeout(r, 500)); } const all = (await ApiClient.getItems(ApiClient.getCurrentUserId(), { ParentId: __vars.ids.lib, Recursive: true, Fields: 'Path' })).Items; return { paths: all.map(i => i.Path || i.Name).sort() };",
+      "save": "scan3",
+      "full": true
+    },
+    {
+      "assert": "JSON.stringify(__vars.scan3.paths) === JSON.stringify(__vars.ids.paths) && __vars.scan3.paths.every(p => p.indexOf('.tntmp') < 0 && p.indexOf('.tnbak') < 0)",
+      "message": "the library has other items after the write (a .tntmp or .tnbak item?)"
+    },
+    {
+      "name": "4. Track Names' page, the History tab",
+      "goto": "/web/index.html#/configurationpage?name=TrackNames"
+    },
+    {
+      "waitFor": "!!__tra.page() && __tra.page().querySelectorAll('[role=tab]').length === 4",
+      "timeout": 30000
+    },
+    {
+      "script": "Object.assign(__s, { mp4: __vars.ids.mp4, big: __vars.ids.big }); return __tra.watchToasts();"
+    },
+    {
+      "click": "#TrackNamesTabHistory"
+    },
+    {
+      "name": "4. the write, the newest first: In the file, with Undo",
+      "waitFor": "__tra.history().length > 0 && __tra.history()[0].kind === 'rename'"
+    },
+    {
+      "eval": "__tra.history()[0]",
+      "save": "history4",
+      "full": true
+    },
+    {
+      "assert": "__vars.history4.who === 'admin' && __vars.history4.item.indexOf('Chaptered MP4') === 0 && __vars.history4.track === 'Track 2' && __vars.history4.change.indexOf('ENG - DOLBY → Commentary with Ridley Scott') >= 0 && __vars.history4.where === 'In the file' && __vars.history4.undoButton",
+      "message": "the History entry of the write isn't as expected"
+    },
+    {
+      "screenshot": "tr8-4-history.png"
+    },
+    {
+      "name": "4. Undo: a real click (the old name written back by another copy)",
+      "click": "#TrackNamesHistoryTable tbody tr:first-child button.jftn-page-undo"
+    },
+    {
+      "waitFor": "__tra.seen.indexOf('Undone.') >= 0 && __tra.history().length >= 2 && __tra.history()[1].undo === 'Undone'",
+      "timeout": 180000
+    },
+    {
+      "name": "4. Jellyfin reads the old name again, with the trickplay and chapter images kept",
+      "script": "const headers = { Authorization: 'MediaBrowser Token=\"' + ApiClient.accessToken() + '\"' }; let audio = []; for (let i = 0; i < 120; i++) { audio = await __trr.audio(__s.mp4); if (audio[1].indexOf('ENG - DOLBY') === 0) break; await new Promise(r => setTimeout(r, 500)); } const tracks = await (await fetch(ApiClient.getUrl('TrackNames/Items/' + __s.mp4 + '/Tracks'), { headers: headers })).json(); const item = await ApiClient.getItem(ApiClient.getCurrentUserId(), __s.mp4); return { audio: audio, track: tracks.Tracks[1], history: __tra.history().slice(0, 2), trickplay: JSON.stringify(item.Trickplay || null), chapters: (item.Chapters || []).map(c => c.ImageTag || null) };",
+      "save": "undone4",
+      "full": true
+    },
+    {
+      "assert": "__vars.undone4.audio[1].indexOf('ENG - DOLBY') === 0 && __vars.undone4.track.FileTitle === 'ENG - DOLBY' && !__vars.undone4.track.Name && __vars.undone4.history[0].where === 'In the file'",
+      "message": "the undo didn't write the old name back into the file"
+    },
+    {
+      "assert": "__vars.undone4.trickplay === __vars.ids.trickplay && __vars.undone4.chapters.length === 3 && __vars.undone4.chapters.every(t => !!t)",
+      "message": "the undo lost the trickplay or chapter images"
+    },
+    {
+      "screenshot": "tr8-4-history-undone.png"
+    },
+    {
+      "name": "5. Too Big MP4 (2016): the details page and the dialog",
+      "script": "location.hash = '#/details?id=' + __s.big; return true;"
+    },
+    {
+      "waitFor": "!!__trr.page().querySelector('.mainDetailButtons .btnMoreCommands:not(.hide)') && __trr.log('/TrackNames/Items/Menu').some(e => (e.query.ids || '') === __s.big)"
+    },
+    {
+      "sleep": 800
+    },
+    {
+      "script": "__trr.page().querySelector('.mainDetailButtons .btnMoreCommands').click(); return true;"
+    },
+    {
+      "waitFor": "!!__trr.sheet() && __trr.afterRefresh('jftn-rename-tracks')"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "click": ".dialogContainer > .actionSheet [data-id=\"jftn-rename-tracks\"]"
+    },
+    {
+      "waitFor": "!__trr.sheet() && !!__trr.dialog() && __trr.loaded()"
+    },
+    {
+      "sleep": 500
+    },
+    {
+      "name": "5. Also in the file can't be chosen: the drive hasn't room for a copy, with how much is needed and free",
+      "eval": "({ item: __trr.text('.jftn-rename-item'), where: __trr.where(), text: __trr.text('.jftn-rename-refusals'), facts: __trr.text('.jftn-rename-where-facts') })",
+      "save": "big5",
+      "full": true
+    },
+    {
+      "assert": "__vars.big5.item.indexOf('Too Big MP4') === 0 && __vars.big5.where.options[1].disabled && JSON.stringify(__vars.big5.where.refusals) === JSON.stringify(['NotEnoughSpace']) && /needs [0-9.]+ GB free/.test(__vars.big5.text) && __vars.big5.facts.indexOf('An MP4 is copied') === 0 && __vars.big5.facts.indexOf('free now') < 0",
+      "message": "the dialog doesn't refuse the file too big for its drive"
+    },
+    {
+      "script": "__trr.q('fieldset.jftn-rename-where').scrollIntoView({ block: 'end' }); return true;"
+    },
+    {
+      "sleep": 300
+    },
+    {
+      "screenshot": "tr8-5-not-enough-space.png"
+    },
+    {
+      "script": "__trr.q('.jftn-rename-cancel').click(); return true;"
+    },
+    {
+      "waitFor": "!__trr.dialog()"
+    },
+    {
+      "name": "no script errors on the way",
+      "noExceptions": true
+    }
+  ]
+}

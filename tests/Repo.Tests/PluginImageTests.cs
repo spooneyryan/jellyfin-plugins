@@ -30,8 +30,9 @@ public sealed class PluginImageTests
     [Fact]
     public void EachPlugin_HasItsImage_A1280x720Png_RenderedFromBranding()
     {
-        var plugins = Directory.GetDirectories(Path.Combine(Root, "plugins")).Where(d => File.Exists(Path.Combine(d, "build.yaml"))).Select(Path.GetFileName).ToList();
-        Assert.Equal(6, plugins.Count);
+        // Every plugin folder, whichever Jellyfin lines it is built for (Track Names has build.12.yaml only).
+        var plugins = Directory.GetDirectories(Path.Combine(Root, "plugins")).Where(d => Directory.GetFiles(d, "build*.yaml").Length > 0).Select(Path.GetFileName).ToList();
+        Assert.Equal(7, plugins.Count);
         var render = File.ReadAllText(Path.Combine(Root, "branding", "render.mjs"));
         foreach (var plugin in plugins)
         {

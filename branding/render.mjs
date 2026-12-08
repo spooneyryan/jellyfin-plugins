@@ -3,6 +3,7 @@
 //   <Plugin>.svg       -> plugins/<Plugin>/image.png (the plugin's image on the Dashboard's Plugins page)
 //   AutoCollection.svg -> plugins/SmartSearch/Jellyfin.Plugin.SmartSearch/AutoCollections/AutoCollection.png (embedded)
 // Usage: node branding/gen.mjs && node branding/render.mjs   (CHROME=<path to chrome.exe or msedge.exe> to pick one)
+//        node branding/render.mjs TrackNames                 (only the images named, by their SVG's name)
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,9 +18,16 @@ const targets = {
   LibraryMaintenance: 'plugins/LibraryMaintenance/image.png',
   SmartSearch: 'plugins/SmartSearch/image.png',
   TagCloud: 'plugins/TagCloud/image.png',
+  TrackNames: 'plugins/TrackNames/image.png',
   UserRatings: 'plugins/UserRatings/image.png',
   AutoCollection: 'plugins/SmartSearch/Jellyfin.Plugin.SmartSearch/AutoCollections/AutoCollection.png',
 };
+
+// The images named on the command line, else every one.
+const wanted = process.argv.slice(2);
+const unknown = wanted.filter((name) => !Object.hasOwn(targets, name));
+if (unknown.length > 0) throw new Error(`Unknown image ${unknown.join(', ')}; known: ${Object.keys(targets).join(', ')}.`);
+const chosen = Object.entries(targets).filter(([name]) => wanted.length === 0 || wanted.includes(name));
 
 const candidates = [
   process.env.CHROME,
@@ -34,7 +42,7 @@ if (!chrome) throw new Error('No Chrome or Edge found; set CHROME to its path.')
 
 const work = mkdtempSync(join(tmpdir(), 'branding-'));
 try {
-  for (const [name, target] of Object.entries(targets)) {
+  for (const [name, target] of chosen) {
     const svg = join(here, `${name}.svg`);
     const size = readFileSync(svg, 'utf8').match(/<svg[^>]*\bwidth="(\d+)"[^>]*\bheight="(\d+)"/);
     const png = join(work, `${name}.png`);

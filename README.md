@@ -1,6 +1,6 @@
 # Jellyfin plugins
 
-Six plugins for [Jellyfin](https://jellyfin.org), made for people who run a home server and share it with family and
+Seven plugins for [Jellyfin](https://jellyfin.org), made for people who run a home server and share it with family and
 friends. Each one installs on its own, and none of them needs another plugin to work.
 
 | Plugin | What it does |
@@ -10,14 +10,15 @@ friends. Each one installs on its own, and none of them needs another plugin to 
 | [Library Maintenance](plugins/LibraryMaintenance/README.md) | Find the movies you have more than once, and preview what moving a title to another folder would involve. It never deletes or moves anything itself. |
 | [Smart Search And Dynamic Collections](plugins/SmartSearch/README.md) | Search your movies, shows and episodes by any mix of title, year, genre, rating, watched status and more. Save the searches you like, and turn any of them into a collection that keeps itself up to date. |
 | [Tag Cloud](plugins/TagCloud/README.md) | See your library's tags, genres, people and studios as a word cloud, with the most common words drawn biggest. Click a word to see the titles behind it. |
+| [Track Names](plugins/TrackNames/README.md) | Give your audio tracks real names, such as "Commentary with Ridley Scott" instead of "ENG - DOLBY", in Jellyfin or in the file itself. It finds the commentary tracks that need one, and every change can be undone. For admins, Jellyfin 12.4 only. |
 | [User Ratings And Reviews](plugins/UserRatings/README.md) | Let everyone on your server rate titles from half a star to five and write short reviews, with an average shown on each title's page. |
 
 Each plugin's own page explains what it does and how to use it.
 
 ## What you need
 
-- Jellyfin 12.4 or later. Jellyfin 10.11 servers are offered an older 1.x version of each plugin, which works but no
-  longer gets updates.
+- Jellyfin 12.4 or later. Jellyfin 10.11 servers are offered an older 1.x version of the other plugins, which work
+  but no longer get updates. Track Names has no version for Jellyfin 10.11.
 - Everything shows up in Jellyfin's web app. You don't need any other plugin to make it appear.
 - So far the plugins have been tested on Windows servers.
 

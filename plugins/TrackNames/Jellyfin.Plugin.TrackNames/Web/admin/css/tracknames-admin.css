@@ -1,0 +1,54 @@
+/* Track Names' Dashboard page: the tabs and the sections under the AdminScript's own classes (jftn-page-*). Layout
+   only, neutral surfaces and the kit's accent; never --jf-palette-background-*, -text-* or -primary-contrastText. */
+.jftn-page-app [hidden]{display:none!important}
+.jftn-page-app{line-height:1.4;overflow-wrap:break-word}
+.jftn-page-tabs{display:flex;flex-wrap:wrap;gap:.3em;margin:0 0 1.2em;border-bottom:1px solid var(--jftn-divider)}
+.jftn-page-tab{background:none;border:0;border-bottom:.2em solid transparent;color:inherit;font:inherit;padding:.6em 1.1em;cursor:pointer;opacity:.75}
+.jftn-page-tab:hover{opacity:1}
+.jftn-page-tab[aria-selected="true"]{border-bottom-color:var(--jftn-accent);opacity:1;font-weight:600}
+.jftn-page-tab:focus-visible{outline:2px solid var(--jftn-accent);outline-offset:-2px}
+.jftn-page-panel[tabindex="0"]:focus-visible,.layout-tv .jftn-page-panel[tabindex="0"]:focus{outline:2px solid var(--jftn-accent);outline-offset:2px}
+.jftn-page-app .jftn-button[aria-disabled="true"]{opacity:.5;cursor:default}
+.jftn-page-section{margin:0 0 1.8em;max-width:52em}
+.jftn-page-heading{margin:1.2em 0 .5em;font-weight:500}
+h3.jftn-page-heading{font-size:1.2em}
+h4.jftn-page-heading{font-size:1.05em}
+.jftn-page-hint{font-size:.88em;opacity:.7;margin:.3em 0 .8em}
+.jftn-page-key-status{margin:-.4em 0 1em}
+.jftn-page-actions{display:flex;flex-wrap:wrap;gap:.5em;align-items:center;margin:.8em 0}
+.jftn-page-number{max-width:8em}
+.jftn-page-switch{min-width:4.5em}
+.jftn-page-app .jftn-page-switch[aria-checked="true"]{border-color:var(--jftn-accent);box-shadow:inset 0 -.2em 0 var(--jftn-accent);font-weight:600}
+.jftn-page-wide{max-width:none}
+.jftn-page-status{margin:0;opacity:.85}
+.jftn-page-toolbar{display:flex;flex-wrap:wrap;gap:.6em 1em;align-items:center;margin:.8em 0}
+.jftn-page-check{display:inline-flex;align-items:center;gap:.45em;cursor:pointer}
+.jftn-page-check-input{width:1.15em;height:1.15em;margin:0;accent-color:var(--jftn-accent)}
+.jftn-page-scroll{overflow-x:auto;margin:.4em 0}
+.jftn-page-table{border-collapse:collapse;width:100%;min-width:40em}
+.jftn-page-table th,.jftn-page-table td{text-align:start;vertical-align:top;padding:.55em .6em;border-bottom:1px solid var(--jftn-divider)}
+.jftn-page-table th{font-weight:600;font-size:.9em;opacity:.85}
+.jftn-page-col-colSelect{width:2.5em}
+.jftn-page-title{font-weight:600}
+.jftn-page-series{font-size:.9em;opacity:.8}
+.jftn-page-hint-inline{font-size:.88em;opacity:.7}
+.jftn-page-tracks,.jftn-page-reasons{list-style:none;margin:0;padding:0}
+.jftn-page-track+.jftn-page-track{margin-top:.6em}
+.jftn-page-reasons{margin:.2em 0 0 1em;font-size:.9em;opacity:.85}
+.jftn-page-reasons li::before{content:"· "}
+.jftn-page-kind{font-style:italic}
+.jftn-page-score{text-align:center;font-variant-numeric:tabular-nums}
+.jftn-page-row-actions{white-space:nowrap}
+.jftn-page-row-actions>*+*{margin-inline-start:.4em}
+.jftn-page-row-actions .jftn-page-refusal{white-space:normal;max-width:22em;margin:.4em 0 0;color:var(--jftn-danger)}
+.jftn-page-undone{opacity:.7;font-style:italic}
+.jftn-page-attention{border-inline-start:.25em solid var(--jftn-danger);padding:.4em .8em;margin:.6em 0}
+.jftn-page-attention-title{margin:0 0 .3em}
+.jftn-page-attention .jftn-page-refusal{color:var(--jftn-danger)}
+.jftn-page-pager{display:flex;flex-wrap:wrap;gap:.6em;align-items:center;margin:.8em 0}
+.jftn-page-count{opacity:.85;font-variant-numeric:tabular-nums}
+.jftn-page-chips{margin:.4em 0 .8em}
+.jftn-page-chip{border-radius:1em}
+.jftn-page-change-names{overflow-wrap:anywhere}
+a.jftn-page-open{text-decoration:none;display:inline-block}
+@media (max-width:40em){.jftn-page-row-actions{white-space:normal}.jftn-page-row-actions>*{margin:.2em 0}}

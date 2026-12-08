@@ -1413,18 +1413,40 @@ function ConvertFrom-YamlScalar {
 }
 
 function Get-PluginFolders {
-    <# Names of plugins/<Name> folders that hold a build.yaml, in this repository or the checkout RepoRoot. #>
-    param([string] $RepoRoot = $script:RepoRoot)
+    <#
+    Names of plugins/<Name> folders, in this repository or the checkout RepoRoot: with no JellyfinTarget every folder that
+    holds a build file (build.yaml or build.<major>.yaml); with one, the folders built for that line (Get-BuildYamlName:
+    build.yaml for 10.11, build.12.yaml for 12). A plugin built for Jellyfin 12 only (Track Names) has build.12.yaml
+    alone.
+    #>
+    param([string] $RepoRoot = $script:RepoRoot, [string] $JellyfinTarget)
     $plugins = Join-Path $RepoRoot 'plugins'
     if (-not (Test-Path -LiteralPath $plugins -PathType Container)) { return @() }
-    return @(Get-ChildItem -LiteralPath $plugins -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'build.yaml') } |
-        Sort-Object Name | Select-Object -ExpandProperty Name)
+    $yamlName = if ($JellyfinTarget) { Get-BuildYamlName -JellyfinTarget $JellyfinTarget } else { $null }
+    return @(Get-ChildItem -LiteralPath $plugins -Directory | Where-Object {
+            if ($yamlName) { Test-Path -LiteralPath (Join-Path $_.FullName $yamlName) -PathType Leaf }
+            else { @(Get-PluginLines -Path $_.FullName).Count -gt 0 }
+        } | Sort-Object Name | Select-Object -ExpandProperty Name)
+}
+
+function Get-PluginLines {
+    <#
+    The Jellyfin lines a plugin folder is built for, by its build files: '10.11' for build.yaml, then '12' for
+    build.12.yaml (and so on), in that order.
+    #>
+    param([Parameter(Mandatory = $true)] [string] $Path)
+    $lines = @()
+    if (Test-Path -LiteralPath (Join-Path $Path 'build.yaml') -PathType Leaf) { $lines += '10.11' }
+    $lines += @(Get-ChildItem -LiteralPath $Path -File -Filter 'build.*.yaml' -ErrorAction SilentlyContinue |
+            ForEach-Object { if ($_.Name -match '^build\.(1[2-9]|[2-9][0-9])\.yaml$') { [int]$Matches[1] } } | Sort-Object | ForEach-Object { [string]$_ })
+    return $lines
 }
 
 function Get-BuildYamlName {
     <#
     The file that describes a plugin's build for a Jellyfin line: build.yaml for 10.11 (the default), build.<major>.yaml
-    from 12 on (build.12.yaml: version 2.x.y.0, targetAbi 12.x, net10.0). Every plugin folder has a build.yaml.
+    from 12 on (build.12.yaml: version 2.x.y.0, targetAbi 12.x, net10.0). A plugin built for Jellyfin 12 only (Track
+    Names) has no build.yaml (Get-PluginLines).
     #>
     param([string] $JellyfinTarget = '10.11')
     if (-not $JellyfinTarget -or $JellyfinTarget -eq '10.11') { return 'build.yaml' }
@@ -1437,16 +1459,16 @@ function Get-PluginBuildInfo {
     What plugins/<Plugin>/build.yaml says, with the project to build: in this repository, or in the checkout
     RepoRoot (Deploy-Plugin.ps1 -SourceRoot, a release tag's temporary worktree). With YamlText the file's text is
     given instead (a release tag's build.yaml read with git show, YamlSource naming it); Project is still RepoRoot's.
-    JellyfinTarget picks the line's file (Get-BuildYamlName): build.12.yaml for 12.
+    JellyfinTarget picks the line's file (Get-BuildYamlName): build.12.yaml for 12. Without one, the plugin's first line
+    (Get-PluginLines): 10.11 when it has a build.yaml, 12 for a plugin built for Jellyfin 12 only.
     #>
     param(
         [Parameter(Mandatory = $true)] [string] $Plugin,
         [string] $RepoRoot = $script:RepoRoot,
         [AllowEmptyString()] [string] $YamlText,
         [string] $YamlSource,
-        [string] $JellyfinTarget = '10.11'
+        [string] $JellyfinTarget
     )
-    $yamlName = Get-BuildYamlName -JellyfinTarget $JellyfinTarget
     # The folder's own spelling (-Plugin bookmarks is plugins\Bookmarks): it names the build's folders, the
     # backup and, through git, the release tag's files, where case matters.
     if (-not $PSBoundParameters.ContainsKey('YamlText')) {
@@ -1455,6 +1477,9 @@ function Get-PluginBuildInfo {
     }
 
     $folder = Join-Path (Join-Path $RepoRoot 'plugins') $Plugin
+    $lines = @(Get-PluginLines -Path $folder)
+    if (-not $JellyfinTarget) { $JellyfinTarget = $(if ($lines.Count -gt 0) { $lines[0] } else { '10.11' }) }
+    $yamlName = Get-BuildYamlName -JellyfinTarget $JellyfinTarget
     $yamlPath = Join-Path $folder $yamlName
     if ($PSBoundParameters.ContainsKey('YamlText')) {
         if (-not $YamlSource) { $YamlSource = $yamlPath }
@@ -1463,6 +1488,10 @@ function Get-PluginBuildInfo {
     }
     else {
         if (-not (Test-Path -LiteralPath $yamlPath)) {
+            if ($lines.Count -gt 0) {
+                throw "$Plugin isn't built for Jellyfin ${JellyfinTarget}: $folder has no $yamlName (it is built for Jellyfin $($lines -join ' and '))."
+            }
+
             throw "Unknown plugin '$Plugin': $yamlPath not found. Known: $((Get-PluginFolders -RepoRoot $RepoRoot) -join ', ')."
         }
 
@@ -1480,7 +1509,7 @@ function Get-PluginBuildInfo {
         Folder         = $Plugin
         Path           = $folder
         YamlName       = $yamlName
-        JellyfinTarget = $(if ($JellyfinTarget) { $JellyfinTarget } else { '10.11' })
+        JellyfinTarget = $JellyfinTarget
         Yaml           = $yaml
         Name           = [string]$yaml['name']
         Guid           = [string]$yaml['guid']
@@ -1488,6 +1517,65 @@ function Get-PluginBuildInfo {
         Assemblies     = [string[]]$assemblies
         Project        = Join-Path (Join-Path $folder $mainAssembly) ($mainAssembly + '.csproj')
     }
+}
+
+function Select-PackagePlugins {
+    <#
+    What Package-Release.ps1 packages, and for which Jellyfin line. The plugins: the one a release Tag belongs to, the
+    ones named by Plugin (any case; an unknown one is refused), or else every plugin built for the line, so a plugin built
+    for Jellyfin 12 only (Track Names) isn't packaged for 10.11. The line: JellyfinTarget, else the Tag's (the build
+    file that says its version), else the Jellyfin in JellyfinDir's, else 10.11. A plugin named by Plugin that isn't built
+    for the line is refused later, by Get-PluginBuildInfo.
+    #>
+    param(
+        [Parameter(Mandatory = $true)] [string] $RepoRoot,
+        [string[]] $Plugin,
+        [string] $Tag,
+        [string] $JellyfinTarget,
+        [string] $JellyfinDir
+    )
+    $known = @(Get-PluginFolders -RepoRoot $RepoRoot)
+    $selected = @()
+    if ($Tag) {
+        $match = @($known | Where-Object { $null -ne (ConvertTo-PluginReleaseTag -Plugin $_ -Name $Tag) })
+        if ($match.Count -ne 1) { throw "$Tag is not a release tag of a plugin here (<plugin in lower case>/v<x.y.z>; plugins: $($known -join ', '))." }
+        $selected = $match
+    }
+    elseif ($Plugin) {
+        foreach ($name in $Plugin) {
+            $match = @($known | Where-Object { $_ -ieq $name })
+            if ($match.Count -ne 1) { throw "Unknown plugin '$name'. Known: $($known -join ', ')." }
+            $selected += $match[0]
+        }
+    }
+    else {
+        $selected = $known
+    }
+    if ($selected.Count -eq 0) { throw "No plugins/*/build.yaml in $RepoRoot." }
+
+    if (-not $JellyfinTarget) {
+        $JellyfinTarget = '10.11'
+        if ($Tag) {
+            $tagged = ConvertTo-PluginReleaseTag -Plugin $selected[0] -Name $Tag
+            $lines = @(@('10.11', '12') | Where-Object {
+                    $lineInfo = $null
+                    try { $lineInfo = Get-PluginBuildInfo -Plugin $selected[0] -RepoRoot $RepoRoot -JellyfinTarget $_ } catch { $lineInfo = $null }
+                    $null -ne $lineInfo -and $lineInfo.Version -eq ($tagged.Text + '.0')
+                })
+            # Neither (or both): 10.11, whose version check names the mismatch.
+            if ($lines.Count -eq 1) { $JellyfinTarget = $lines[0] }
+        }
+        elseif ($JellyfinDir -and (Test-Path -LiteralPath (Join-Path $JellyfinDir 'jellyfin.dll') -PathType Leaf)) {
+            $JellyfinTarget = Get-JellyfinTargetOf -JellyfinDir $JellyfinDir
+        }
+    }
+
+    if (-not $Tag -and -not $Plugin) {
+        $selected = @(Get-PluginFolders -RepoRoot $RepoRoot -JellyfinTarget $JellyfinTarget)
+        if ($selected.Count -eq 0) { throw "No plugin in $RepoRoot is built for Jellyfin $JellyfinTarget." }
+    }
+
+    return [pscustomobject]@{ Plugins = [string[]]$selected; JellyfinTarget = $JellyfinTarget }
 }
 
 # ------------------------------------------------------------------------------------ git and release tags

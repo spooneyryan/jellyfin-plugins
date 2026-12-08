@@ -92,7 +92,7 @@ jobs:
           node-version: '22'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ matrix.jellyfin_target }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', 'kit/build/*.props', '**/*.csproj') }}
@@ -101,7 +101,7 @@ jobs:
       # Access Roles' action-manifest test reads only the DLL's metadata, so the built DLL is kept per Jellyfin tag.
       - name: Cache Jellyfin.Api ${{ matrix.jellyfin_tag }}
         id: jellyfin-api
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/jellyfin-api
           key: jellyfin-api-${{ runner.os }}-${{ matrix.jellyfin_tag }}-${{ matrix.framework }}
@@ -224,7 +224,7 @@ jobs:
 
       - name: Restore the NuGet packages' cache
         id: nuget
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ matrix.jellyfin_target }}-${{ hashFiles('Directory.Packages.props', 'Directory.Build.props', 'kit/build/*.props', '**/*.csproj') }}
@@ -232,7 +232,7 @@ jobs:
 
       - name: Restore the cached Jellyfin.Api ${{ matrix.jellyfin_tag }}
         id: jellyfin-api
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/jellyfin-api
           key: jellyfin-api-${{ runner.os }}-${{ matrix.jellyfin_tag }}-${{ matrix.framework }}
@@ -259,7 +259,7 @@ jobs:
 
       - name: Cache Jellyfin.Api ${{ matrix.jellyfin_tag }}
         if: steps.jellyfin-api.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/jellyfin-api
           key: ${{ steps.jellyfin-api.outputs.cache-primary-key }}
@@ -277,7 +277,7 @@ jobs:
       # After the build, which restored every package the tests need.
       - name: Cache the NuGet packages
         if: steps.nuget.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.nuget/packages
           key: ${{ steps.nuget.outputs.cache-primary-key }}
@@ -322,7 +322,7 @@ jobs:
           node-version: '22'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           # Its own key: it restores fewer packages than the test jobs (no test projects).

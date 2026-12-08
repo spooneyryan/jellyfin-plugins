@@ -119,8 +119,9 @@ public sealed class JellyfinSaveTests
         // The saved form: the same canonical values the Settings tab saves.
         using var other = new TempDirectory();
         var (canonical, _) = NewPlugin(other.Path);
-        canonical.UpdateConfiguration(Posted("{\"MkvToolNixFolder\":\" C:/Tools/MKV/ \",\"CandidateScanSchedule\":\"daily\",\"AutoApplyTarget\":\"file\",\"GenericNameWords\":[\"eng\",\"ENG\",\" \"]}"));
-        Assert.Equal(@"C:\Tools\MKV", canonical.Configuration.MkvToolNixFolder);
+        var (given, saved) = OperatingSystem.IsWindows() ? (" C:/Tools/MKV/ ", @"C:\Tools\MKV") : (" /opt/tools/mkv/ ", "/opt/tools/mkv");
+        canonical.UpdateConfiguration(Posted("{\"MkvToolNixFolder\":\"" + given + "\",\"CandidateScanSchedule\":\"daily\",\"AutoApplyTarget\":\"file\",\"GenericNameWords\":[\"eng\",\"ENG\",\" \"]}"));
+        Assert.Equal(saved, canonical.Configuration.MkvToolNixFolder);
         Assert.Equal("Daily", canonical.Configuration.CandidateScanSchedule);
         Assert.Equal("File", canonical.Configuration.AutoApplyTarget);
         Assert.Equal(["eng"], canonical.Configuration.GenericNameWords);

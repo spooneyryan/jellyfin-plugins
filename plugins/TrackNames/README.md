@@ -115,7 +115,7 @@ it doesn't read the whole file again: trickplay and chapter images, the overview
 
 **Never**: the video, the audio itself, subtitles, chapters, attachments and covers (they are copied as they are, and
 an MP4's copy is compared with the original packet by packet before it is used); tracks you didn't rename; any file
-you didn't ask it to write; and any file on a network share.
+you didn't ask it to write; and any file on a network share (on Linux, a network mount such as NFS or SMB).
 
 **Its own files**: its settings in `plugins/configurations/Jellyfin.Plugin.TrackNames.xml` and its data in
 `data/tracknames` (the kept names, the history, the check's findings and the file writes' records), both inside
@@ -129,8 +129,10 @@ now. Names can always be kept in Jellyfin instead. It doesn't write into a file:
 
 - that isn't an MKV, MP4 or M4V file, or isn't one file at all: a .strm or other shortcut, a Blu-ray or DVD folder or a
   disc image;
-- on a network share or mapped network drive, outside every library folder, or reached through a junction or symbolic
-  link, or whose library folder is missing (a drive that isn't mounted, say);
+- on a network share or mapped network drive, or on Linux in a network mount (NFS, SMB/CIFS, sshfs and the like, also
+  one passed into a Docker container; Track Names reads Linux's list of mounts to tell, and writes into no file when it
+  can't read it); outside every library folder, or reached through a junction or symbolic link, or whose library folder
+  is missing (a drive that isn't mounted, say);
 - that is read-only, has more than one hard link (a torrent client's seeding copy, say, which would change too), or is
   open in another program;
 - while the video is playing or being converted for someone, or while an earlier write into it is running or needs
@@ -219,7 +221,8 @@ Admins find these on the Track Names page's **Settings** tab. They are the same 
 
 - **Windows and Linux.** Track Names has been tested on Windows servers. It is written for Linux too (MKVToolNix from
   `/usr/bin`, Jellyfin's ffmpeg, a file's owner and permissions kept where Jellyfin may set them, and the job and the
-  History say when they couldn't be), but it hasn't been tried on a Linux server yet.
+  History say when they couldn't be, and files on a network mount refused). It loads on Jellyfin 12.4 on Linux (the
+  repository's automatic check starts it there), but it hasn't been tried on a Linux server with real files yet.
 - **Does a renamed track change anything else?** No. The same track plays, Jellyfin remembers the same audio choice,
   and direct play and conversion work as before. Only the name changes.
 - **A file I replaced lost its names.** When a file is replaced and its tracks moved or changed, the file's own names

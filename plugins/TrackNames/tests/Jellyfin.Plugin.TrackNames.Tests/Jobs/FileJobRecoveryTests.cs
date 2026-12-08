@@ -30,6 +30,7 @@ public sealed class FileJobRecoveryTests : IDisposable
     private const string Ridley = "Commentary with Ridley Scott";
     private readonly JobHarness _h = new();
     private FileStream? _held;
+    private IDisposable? _blocked;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -38,6 +39,7 @@ public sealed class FileJobRecoveryTests : IDisposable
     public void Dispose()
     {
         _held?.Dispose();
+        _blocked?.Dispose();
         _h.Dispose();
     }
 
@@ -63,15 +65,17 @@ public sealed class FileJobRecoveryTests : IDisposable
     [InlineData("asked")]
     public async Task ARestoreThatCantWriteTheFile_KeepsTheBackup_BlocksWrites_AndALaterTryPutsItBack(string how)
     {
+        Blocks.SkipUnlessTheyHold();
         var movie = _h.AddMovie();
         var before = Sha(movie.Path);
         Fake.ExitCode = 2;
 
-        // Something else changes the file's head and keeps it open for writing through the job and its tries.
+        // Something else changes the file's head and keeps it open for writing through the job and its tries (on Linux,
+        // where that doesn't stop another writer, the file's write permission is taken away instead).
         Fake.OnWrite = path =>
         {
             Scribble(path);
-            _held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            _blocked = Blocks.Writes(path);
         };
 
         var done = await _h.WriteAsync(movie, (3, Ridley, "commentary"));
@@ -84,7 +88,7 @@ public sealed class FileJobRecoveryTests : IDisposable
         Assert.Equal(FileRefusals.NeedsAttention, refused.Code);
         Assert.Equal(FileRefusals.NeedsAttention, _h.Service.BackupKeptRefusal(movie)!.Code);
         _h.Service.ThrowIfBusy(movie.Id); // a name kept in Jellyfin is still fine
-        await _held!.DisposeAsync();
+        _blocked!.Dispose();
 
         FileJob settled;
         if (how == "restart")

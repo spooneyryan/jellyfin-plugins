@@ -94,13 +94,16 @@ public sealed class CandidateLibraryTests
     [Fact]
     public void Videos_LeaveOutExtras_AndALibraryThatIsTurnedOff()
     {
-        var movie = new Movie { Id = Guid.NewGuid(), Path = @"C:\media\Gladiator\Gladiator.mkv" };
-        var part = new Video { Id = Guid.NewGuid(), Path = @"C:\media\Gladiator\Gladiator cd2.mkv", OwnerId = movie.Id };
-        var trailer = new Video { Id = Guid.NewGuid(), Path = @"C:\media\Gladiator\trailers\Trailer.mkv", ExtraType = ExtraType.Trailer };
-        var off = new Movie { Id = Guid.NewGuid(), Path = @"C:\old\Alien\Alien.mkv" };
-        var offPart = new Video { Id = Guid.NewGuid(), Path = "c:/OLD/Alien/Alien cd2.mkv", OwnerId = off.Id };
+        var windows = OperatingSystem.IsWindows();
+        var movie = new Movie { Id = Guid.NewGuid(), Path = windows ? @"C:\media\Gladiator\Gladiator.mkv" : "/media/Gladiator/Gladiator.mkv" };
+        var part = new Video { Id = Guid.NewGuid(), Path = windows ? @"C:\media\Gladiator\Gladiator cd2.mkv" : "/media/Gladiator/Gladiator cd2.mkv", OwnerId = movie.Id };
+        var trailer = new Video { Id = Guid.NewGuid(), Path = windows ? @"C:\media\Gladiator\trailers\Trailer.mkv" : "/media/Gladiator/trailers/Trailer.mkv", ExtraType = ExtraType.Trailer };
+        var off = new Movie { Id = Guid.NewGuid(), Path = windows ? @"C:\old\Alien\Alien.mkv" : "/old/Alien/Alien.mkv" };
+
+        // On Windows the part's path, in another case and with the other slash, is still in the turned-off library's folder.
+        var offPart = new Video { Id = Guid.NewGuid(), Path = windows ? "c:/OLD/Alien/Alien cd2.mkv" : "/old/Alien/Alien cd2.mkv", OwnerId = off.Id };
         var library = Library(
-            [LibraryFolder("Movies", true, @"C:\media"), LibraryFolder("Old", false, @"C:\old\")],
+            [LibraryFolder("Movies", true, windows ? @"C:\media" : "/media"), LibraryFolder("Old", false, windows ? @"C:\old\" : "/old/")],
             [movie, part, trailer, off, offPart]);
         var candidates = new CandidateLibrary(library.Object);
 
@@ -134,6 +137,25 @@ public sealed class CandidateLibraryTests
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows paths.");
         var folders = new LibraryFolders([@"C:\media", @"C:\old\shared\", null], [@"C:\old", " "]);
+
+        Assert.Equal(turnedOff, folders.IsTurnedOff(path));
+        Assert.False(LibraryFolders.None.IsTurnedOff(path));
+    }
+
+    // Linux compares the case: /OLD isn't /old.
+    [Theory]
+    [InlineData("/old/Alien/Alien.mkv", true)]
+    [InlineData("/OLD/alien/alien.mkv", false)]
+    [InlineData("/older/Alien.mkv", false)]
+    [InlineData("/old/shared/Both.mkv", false)]
+    [InlineData("/media/Gladiator.mkv", false)]
+    [InlineData("/old", false)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    public void LibraryFolders_OnLinux_ATurnedOffLibrary_ByFolder_InItsCase(string? path, bool turnedOff)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Linux paths.");
+        var folders = new LibraryFolders(["/media", "/old/shared/", null], ["/old", " "]);
 
         Assert.Equal(turnedOff, folders.IsTurnedOff(path));
         Assert.False(LibraryFolders.None.IsTurnedOff(path));

@@ -88,7 +88,7 @@ function trSettingsTab() {
     const commentaryFlag = trSwitch(changed);
     const words = kit.textarea({ rows: '6', spellcheck: 'false', autocomplete: 'off' });
     const schedule = kit.select({}, []);
-    const mkvToolNix = kit.input({ spellcheck: 'false', autocomplete: 'off', placeholder: 'C:\\Program Files\\MKVToolNix' });
+    const mkvToolNix = kit.input({ spellcheck: 'false', autocomplete: 'off', placeholder: 'Empty: where MKVToolNix installs itself' });
     const keyStatus = trEl('p', { id: 'TrackNamesSettingsKeyStatus', class: trClass('key-status') });
     // A password field, so the key isn't shown while it is typed; new-password, so the browser offers no saved login.
     const key = kit.input({ type: 'password', autocomplete: 'new-password', spellcheck: 'false', placeholder: 'Paste a new key to set or replace it' });
@@ -134,7 +134,7 @@ function trSettingsTab() {
         trSettingsField('TrackNamesSettingsCommentaryFlag', 'Set the commentary flag', commentaryFlag.element,
             'A name written into a file also marks the track as a commentary, which Plex, Kodi and mpv read.'),
         trSettingsField('TrackNamesSettingsMkvToolNix', 'MKVToolNix folder', mkvToolNix,
-            'The folder that holds mkvpropedit.exe. Empty: it is looked for where MKVToolNix installs itself, in Program Files.'),
+            'The folder that holds mkvpropedit (mkvpropedit.exe on Windows). Empty: it is looked for where MKVToolNix installs itself: in Program Files on Windows, in /usr/bin and /usr/local/bin on Linux.'),
         trEl('h4', { class: trClass('heading'), text: 'AI research' }),
         trEl('p', { id: 'TrackNamesSettingsAiLater', class: trClass('hint'), text: 'The AI research comes in a later version: nothing in this version uses these settings yet.' }),
         trSettingsField('TrackNamesSettingsKey', 'Anthropic API key', key,

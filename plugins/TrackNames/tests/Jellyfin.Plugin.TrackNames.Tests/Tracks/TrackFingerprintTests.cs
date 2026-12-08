@@ -201,16 +201,33 @@ public sealed class TrackFingerprintTests
     [Fact]
     public void FileIdentity_SameMovedChangedUnknown()
     {
-        var file = new FileIdentity(@"C:\media\Gladiator\Gladiator.mkv", 31_457_280_000, Written);
+        var path = OperatingSystem.IsWindows() ? @"C:\media\Gladiator\Gladiator.mkv" : "/media/Gladiator/Gladiator.mkv";
+        var file = new FileIdentity(path, 31_457_280_000, Written);
 
         Assert.Equal(FileIdentityMatch.Same, FileIdentity.Compare(file, file with { }));
-        Assert.Equal(FileIdentityMatch.Same, FileIdentity.Compare(file, file with { Path = "c:/MEDIA/Gladiator/Gladiator.mkv" }));
-        Assert.Equal(FileIdentityMatch.Moved, FileIdentity.Compare(file, file with { Path = @"C:\media\Moved\Gladiator.mkv" }));
+        Assert.Equal(FileIdentityMatch.Moved, FileIdentity.Compare(file, file with { Path = path.Replace("Gladiator", "Moved", StringComparison.Ordinal) }));
         Assert.Equal(FileIdentityMatch.Changed, FileIdentity.Compare(file, file with { Size = 31_457_280_001 }));
         Assert.Equal(FileIdentityMatch.Changed, FileIdentity.Compare(file, file with { LastWriteUtc = Written.AddSeconds(1) }));
-        Assert.Equal(FileIdentityMatch.Changed, FileIdentity.Compare(file, file with { Path = @"C:\other.mkv", Size = 1 }));
+        Assert.Equal(FileIdentityMatch.Changed, FileIdentity.Compare(file, file with { Path = OperatingSystem.IsWindows() ? @"C:\other.mkv" : "/other.mkv", Size = 1 }));
         Assert.Equal(FileIdentityMatch.Unknown, FileIdentity.Compare(file, file with { Size = null }));
         Assert.Equal(FileIdentityMatch.Unknown, FileIdentity.Compare(file with { LastWriteUtc = null }, file));
+    }
+
+    // Windows' paths ignore case and take either slash; Linux's are compared as written: another case, or a backslash
+    // (a character of a name there), is another file.
+    [Theory]
+    [InlineData(@"C:\media\Gladiator\Gladiator.mkv", "c:/MEDIA/Gladiator/Gladiator.mkv", true, false)]
+    [InlineData(@"C:\media\Gladiator\Gladiator.mkv", @"C:\media\Gladiator\Gladiator.mkv", true, true)]
+    [InlineData("/media/Gladiator/Gladiator.mkv", "/media/Gladiator/Gladiator.mkv", true, true)]
+    [InlineData("/media/Gladiator/Gladiator.mkv", "/media/gladiator/Gladiator.mkv", true, false)]
+    [InlineData("/media/Gladiator/Gladiator.mkv", @"/media\Gladiator/Gladiator.mkv", true, false)]
+    [InlineData("/media/Gladiator/Gladiator.mkv", "/media/Gladiator/Gladiator.mkv ", false, false)]
+    public void FileIdentity_APathsCaseAndSlashes_CountOnWindowsOnly(string recorded, string current, bool sameOnWindows, bool sameElsewhere)
+    {
+        var file = new FileIdentity(recorded, 31_457_280_000, Written);
+        var expected = (OperatingSystem.IsWindows() ? sameOnWindows : sameElsewhere) ? FileIdentityMatch.Same : FileIdentityMatch.Moved;
+
+        Assert.Equal(expected, FileIdentity.Compare(file, file with { Path = current }));
     }
 
     [Fact]

@@ -288,6 +288,14 @@
     "imageUrl": "https://raw.githubusercontent.com/spooneyryan/jellyfin-plugins/main/plugins/TrackNames/image.png",
     "versions": [
       {
+        "version": "1.0.1.0",
+        "changelog": "- On Linux, a file on a network mount (NFS, SMB/CIFS, sshfs and the\n  like, also one passed into a Docker container) is now recognised\n  and refused for writing, as a network share or drive already was\n  on Windows. Its names can still be kept in Jellyfin. The weekly\n  check leaves such files alone too, as it does on Windows.\n- On Linux, the MKVToolNix folder setting refuses a folder on a\n  network mount, and its message gives a Linux folder (/usr/bin) as\n  the example instead of a Windows one. The Settings tab's help for\n  the folder names the Linux folders it looks in.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/spooneyryan/jellyfin-plugins/releases/download/tracknames%2Fv1.0.1/tracknames_1.0.1.0.zip",
+        "checksum": "8e40cc81be25be034de0794a7544debc",
+        "timestamp": "2026-12-08T17:39:33Z"
+      },
+      {
         "version": "1.0.0.0",
         "changelog": "- The first release, for Jellyfin 12.4. Admins get \"Rename audio\n  tracks...\" on a video's menu: type a name or press Commentary,\n  choose a kind, Reset a track to the file's own name, and see every\n  change before it is saved.\n- Names kept in Jellyfin: every app shows them, the player's audio\n  menu too, through library scans, refreshes, Replace all metadata\n  and restarts. A file that is replaced keeps a name only on the same\n  track; otherwise the name is set aside to look at.\n- Names written into the file: MKV files with MKVToolNix's\n  mkvpropedit, MP4 and M4V files by a checked copy made with\n  Jellyfin's ffmpeg. Every write is checked and put back on any\n  problem, and one cut off by a restart is finished or put back at\n  the next start. Files a write could harm are refused with the\n  reason: playing, hard-linked, read-only, on a network share, a\n  TITLE tag, an MP4 with parts a copy wouldn't keep, an encrypted or\n  QuickTime file, and more.\n- The Track Names page: Candidates (a weekly check finds tracks that\n  look like an unnamed commentary, audio description or isolated\n  score), History with Undo, and Settings.\n- The AI research that looks up who is on a commentary is planned\n  for a later version; its settings are there but unused.",
         "targetAbi": "12.4.0.0",

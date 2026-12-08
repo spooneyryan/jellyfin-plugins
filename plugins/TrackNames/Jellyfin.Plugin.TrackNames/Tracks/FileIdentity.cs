@@ -95,13 +95,16 @@ internal sealed record FileIdentity(string? Path, long? Size, DateTime? LastWrit
     }
 
     /// <summary>
-    /// Gets whether two paths name the same file: compared ignoring case, with <c>/</c> and <c>\</c> alike (Windows).
+    /// Gets whether two paths name the same file: on Windows compared ignoring case, with <c>/</c> and <c>\</c> alike;
+    /// elsewhere as written (Linux's names differ by case, and a backslash is a character of a name there).
     /// </summary>
     /// <param name="a">One path.</param>
     /// <param name="b">The other.</param>
     /// <returns>Whether they are the same.</returns>
     internal static bool SamePath(string? a, string? b)
-        => string.Equals(a?.Replace('/', '\\'), b?.Replace('/', '\\'), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        => OperatingSystem.IsWindows()
+            ? string.Equals(a?.Replace('/', '\\'), b?.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase)
+            : string.Equals(a, b, StringComparison.Ordinal);
 
     // A time as compared: UTC (a time without a kind is taken as UTC, as Jellyfin stores them), to the whole second.
     private static long WholeSeconds(DateTime time)

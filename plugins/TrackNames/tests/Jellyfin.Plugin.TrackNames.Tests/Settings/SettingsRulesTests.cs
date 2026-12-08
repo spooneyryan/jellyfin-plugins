@@ -31,7 +31,7 @@ public sealed class SettingsRulesTests
     internal static PluginConfiguration NonDefault => new()
     {
         EnableContextMenu = false,
-        MkvToolNixFolder = @"C:\Tools\MKVToolNix",
+        MkvToolNixFolder = OperatingSystem.IsWindows() ? @"C:\Tools\MKVToolNix" : "/opt/tools/mkvtoolnix",
         SetCommentaryFlag = false,
         NamePattern = "Commentary by {people}",
         GenericNameWords = ["eng", "dts"],
@@ -51,7 +51,7 @@ public sealed class SettingsRulesTests
     internal static PluginConfiguration Other => new()
     {
         EnableContextMenu = true,
-        MkvToolNixFolder = @"C:\Other\MKVToolNix",
+        MkvToolNixFolder = OperatingSystem.IsWindows() ? @"C:\Other\MKVToolNix" : "/opt/other/mkvtoolnix",
         SetCommentaryFlag = true,
         NamePattern = "Commentary: {people}",
         GenericNameWords = ["aac"],
@@ -138,7 +138,36 @@ public sealed class SettingsRulesTests
     [InlineData(@"C:\Tools")]
     [InlineData(@"/usr/bin\x")]
     public void Elsewhere_AFolderThatIsntAPathFromTheRoot_IsRefused(string value)
-        => Assert.NotNull(SettingsRules.Folder(value, out _, NoNetworkDrive, windows: false));
+    {
+        var problem = SettingsRules.Folder(value, out var folder, NoNetworkDrive, windows: false);
+
+        // The refusal's example is a folder of the server's own system.
+        Assert.Equal("MkvToolNixFolder must be empty, to find MKVToolNix, or a full folder path on a local disk such as /usr/bin: not a network mount or a relative path.", problem);
+        Assert.Equal(string.Empty, folder);
+    }
+
+    [Fact]
+    public void OnWindows_TheRefusalsExample_IsAWindowsFolder()
+        => Assert.Contains(@"such as C:\Program Files\MKVToolNix", SettingsRules.Folder("tools", out _, NoNetworkDrive, windows: true), StringComparison.Ordinal);
+
+    [Fact]
+    public void Elsewhere_AFolderInANetworkMount_IsRefused_AndOneWhoseMountCantBeTold_IsNot()
+    {
+        var asked = new List<string>();
+        bool OnNas(string folder)
+        {
+            asked.Add(folder);
+            return folder.StartsWith("/mnt/nas/", StringComparison.Ordinal);
+        }
+
+        Assert.NotNull(SettingsRules.Folder("/mnt/nas/mkvtoolnix/", out _, OnNas, windows: false));
+        Assert.Null(SettingsRules.Folder("/usr/local/bin", out _, OnNas, windows: false));
+        Assert.Equal(["/mnt/nas/mkvtoolnix", "/usr/local/bin"], asked);
+
+        // A mount Linux can't describe isn't refused here (MKVToolNix is looked for there later, its version checked).
+        Assert.Null(SettingsRules.Folder("/opt/mkvtoolnix", out var folder, _ => throw new IOException("no list"), windows: false));
+        Assert.Equal("/opt/mkvtoolnix", folder);
+    }
 
     [Theory]
     [InlineData("/usr/bin", "/usr/bin")]

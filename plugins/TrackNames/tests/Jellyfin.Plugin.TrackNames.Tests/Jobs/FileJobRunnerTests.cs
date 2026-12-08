@@ -59,7 +59,9 @@ public sealed class FileJobRunnerTests : IDisposable
         Assert.Equal((Ridley, (bool?)true), (Fake.Audio(3).Name, Fake.Audio(3).Flag));
         Assert.Equal("ENG - DOLBY", Fake.Audio(2).Name);
         var edit = Fake.Runs.Single(r => r.Program.Contains("mkvpropedit", StringComparison.Ordinal) && !r.Arguments.Contains("--version")).Arguments;
-        Assert.Equal([movie.Path, "--ui-language", "en", "--gui-mode", "--flush-on-close", "--edit", "track:=4004", "--set", "name=" + Ridley, "--set", "flag-commentary=1"], edit);
+        // --ui-language only on Windows: elsewhere it wants a locale installed by its full name, and the C.UTF-8 locale is set.
+        string[] language = OperatingSystem.IsWindows() ? ["--ui-language", "en"] : [];
+        Assert.Equal([movie.Path, .. language, "--gui-mode", "--flush-on-close", "--edit", "track:=4004", "--set", "name=" + Ridley, "--set", "flag-commentary=1"], edit);
 
         // The kept name of track 3 is let go; track 2's stays, with the file as it is now.
         var record = await _h.Fixture.RecordAsync(movie.Id);
@@ -283,7 +285,7 @@ public sealed class FileJobRunnerTests : IDisposable
 
         Assert.Equal(("ENG - DOLBY", (bool?)null), (Fake.Audio(3).Name, Fake.Audio(3).Flag));
         var edit = Fake.Runs.Last(r => r.Program.Contains("mkvpropedit", StringComparison.Ordinal)).Arguments;
-        Assert.Equal(["--edit", "track:=4004", "--set", "name=ENG - DOLBY", "--delete", "flag-commentary"], edit.Skip(5));
+        Assert.Equal(["--edit", "track:=4004", "--set", "name=ENG - DOLBY", "--delete", "flag-commentary"], edit.SkipWhile(a => a != "--edit"));
         Assert.Equal((HistoryWhere.File, (Guid?)write.Id, "Kept"), (undo.Where, undo.UndoOf, undo.After!.Name));
         Assert.Equal(undo.Id, _h.Fixture.History.Find(write.Id)!.UndoneBy);
         Assert.Equal("Kept", (await _h.Fixture.RecordAsync(movie.Id))!.Track(3)!.Name);

@@ -117,6 +117,21 @@ public sealed class AuditLogTests : IDisposable
     [InlineData("", null)]
     public void VersionName_IsWhatJellyfinCallsTheFile(string path, string? name)
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows() || path.Length == 0, "Windows paths: a backslash is a character of a name on Linux (the Linux rows are below).");
+        Assert.Equal(name, VersionNames.Of(path));
+    }
+
+    // The same with Linux's paths, which Windows reads too.
+    [Theory]
+    [InlineData("/media/Gladiator (2000)/Gladiator (2000).mkv", "Gladiator (2000)")]
+    [InlineData("/media/Gladiator (2000)/Gladiator (2000) - Extended Edition.mkv", "Extended Edition")]
+    [InlineData("/media/Gladiator (2000)/gladiator (2000)-4K.mp4", "4K")]
+    [InlineData("/media/Gladiator (2000)/Gladiator (2000) - .mkv", "Gladiator (2000) - ")]
+    [InlineData("/media/Movies/Gladiator.mkv", "Gladiator")]
+    [InlineData("/media/Gladiator (2000)/VIDEO_TS/", "VIDEO_TS")]
+    [InlineData("/Gladiator.mkv", "Gladiator")]
+    public void VersionName_IsWhatJellyfinCallsTheFile_OnLinux(string path, string? name)
+    {
         Assert.Equal(name, VersionNames.Of(path));
     }
 

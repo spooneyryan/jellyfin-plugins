@@ -79,6 +79,43 @@ public sealed class WritePathsTests : IDisposable
         Assert.Equal(expected, WritePaths.CheckForm(path, root => root == @"N:\" ? DriveType.Network : DriveType.Fixed));
     }
 
+    [Theory]
+    [InlineData("/srv/media/a.mkv", null)]
+    [InlineData("/srv/media/Film (2000)/a b.mkv", null)]
+    [InlineData("/srv/media/Film./a.mkv", null)]
+    [InlineData("/mnt/nas/media/a.mkv", FileRefusals.NetworkPath)]
+    [InlineData("/mnt/nasty/media/a.mkv", null)]
+    [InlineData("/mnt/unknown/a.mkv", FileRefusals.NetworkPath)]
+    [InlineData("//server/share/a.mkv", FileRefusals.NetworkPath)]
+    [InlineData("/srv/media/../other/a.mkv", FileRefusals.NotFullPath)]
+    [InlineData("/srv/media/./a.mkv", FileRefusals.NotFullPath)]
+    [InlineData("/srv/media//a.mkv", FileRefusals.NotFullPath)]
+    [InlineData("srv/media/a.mkv", FileRefusals.NotFullPath)]
+    [InlineData("http://host/a.mkv", FileRefusals.NotFullPath)]
+    public void CheckForm_OnLinux_ANetworkMount_ByTheMountHoldingThePath(string path, string? expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux paths.");
+        Assert.Equal(expected, WritePaths.CheckForm(path, Mount));
+
+        static DriveType Mount(string path)
+            => path.StartsWith("/mnt/nas/", StringComparison.Ordinal) ? DriveType.Network
+                : path.StartsWith("/mnt/unknown/", StringComparison.Ordinal) ? DriveType.Unknown
+                : DriveType.Fixed;
+    }
+
+    [Fact]
+    public void LocationOf_OnLinux_ComparesTheCase()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux paths.");
+        string?[] locations = ["/media", "/media/movies/", null, " ", "/med", "/MEDIA/movies/4k"];
+
+        Assert.Equal("/media/movies/", WritePaths.LocationOf("/media/movies/4k/a.mkv", locations));
+        Assert.Equal("/MEDIA/movies/4k", WritePaths.LocationOf("/MEDIA/movies/4k/a.mkv", locations));
+        Assert.Equal("/media", WritePaths.LocationOf("/media/Movies/a.mkv", locations));
+        Assert.Null(WritePaths.LocationOf("/mediaX/a.mkv", locations));
+        Assert.Null(WritePaths.LocationOf("/media", locations));
+    }
+
     [Fact]
     public void LocationOf_IsTheDeepestLibraryFolderHoldingTheFile()
     {

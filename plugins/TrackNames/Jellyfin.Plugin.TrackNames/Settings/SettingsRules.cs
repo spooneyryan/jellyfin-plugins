@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Jellyfin.Plugin.TrackNames.Configuration;
+using Jellyfin.Plugin.TrackNames.Files;
 
 namespace Jellyfin.Plugin.TrackNames.Settings;
 
@@ -46,7 +47,9 @@ internal static partial class SettingsRules
     /// <summary>The lowest confidence at which a proposal may be applied without review.</summary>
     internal const double MinAutoApplyConfidence = 0.5;
 
-    private const string FolderRefused = @"MkvToolNixFolder must be empty, to find MKVToolNix, or a full folder path on a local drive such as C:\Program Files\MKVToolNix: not a share, a device path or a relative path.";
+    private const string FolderRefusedWindows = @"MkvToolNixFolder must be empty, to find MKVToolNix, or a full folder path on a local drive such as C:\Program Files\MKVToolNix: not a share, a device path or a relative path.";
+
+    private const string FolderRefusedElsewhere = "MkvToolNixFolder must be empty, to find MKVToolNix, or a full folder path on a local disk such as /usr/bin: not a network mount or a relative path.";
 
     private static readonly string[] Schedules = [PluginConfiguration.ScanWeekly, PluginConfiguration.ScanDaily, PluginConfiguration.ScanManual];
 
@@ -75,12 +78,15 @@ internal static partial class SettingsRules
     /// Checks the MKVToolNix folder, since a program will run from it: empty (find it), or a full local path. On Windows
     /// that is a path on a drive letter, either slash (saved with backslashes); refused are a relative path, a device or NT
     /// path (<c>\?\</c>, <c>\.\</c>, <c>\??\</c>, either slash), a network share (<c>\server\share</c>) and a mapped
-    /// network drive. Elsewhere it is a path from <c>/</c>, not <c>//</c>. A trailing slash is dropped.
+    /// network drive. Elsewhere it is a path from <c>/</c>, not <c>//</c> and without a backslash, and on Linux not in a
+    /// network mount. A trailing slash is dropped. A drive or mount whose type can't be told isn't refused: MKVToolNix is
+    /// looked for there later, and its version checked before it runs.
     /// </summary>
     /// <param name="value">The value given.</param>
     /// <param name="folder">The folder in its saved form.</param>
-    /// <param name="isNetworkDrive">Whether a drive root (<c>X:\</c>) is a mapped network drive; by default Windows says,
-    /// which knows its mappings without connecting to the share.</param>
+    /// <param name="isNetworkDrive">Whether a folder's drive is on the network, given the drive's root (<c>X:\</c>) on
+    /// Windows, the folder elsewhere; by default the system says: Windows knows its mappings without connecting to the
+    /// share, Linux lists its mounts (<see cref="Mounts"/>), and elsewhere none counts.</param>
     /// <param name="windows">Whether the server runs on Windows; by default the operating system says.</param>
     /// <returns>Null, or why the value is refused.</returns>
     internal static string? Folder(string? value, out string folder, Func<string, bool>? isNetworkDrive = null, bool? windows = null)
@@ -97,33 +103,42 @@ internal static partial class SettingsRules
             return null;
         }
 
+        var onWindows = windows ?? OperatingSystem.IsWindows();
+        var refused = onWindows ? FolderRefusedWindows : FolderRefusedElsewhere;
         if (candidate.Length > MaxFolderLength || candidate.Any(char.IsControl))
         {
-            return FolderRefused;
+            return refused;
         }
 
-        if (!(windows ?? OperatingSystem.IsWindows()))
+        string saved;
+        string drive;
+        if (onWindows)
+        {
+            candidate = candidate.Replace('/', '\\');
+            if (candidate.IndexOfAny(FolderForbidden) >= 0 || candidate.Length < 3 || !char.IsAsciiLetter(candidate[0])
+                || candidate[1] != ':' || candidate[2] != '\\' || candidate.IndexOf(':', 2) >= 0)
+            {
+                return refused;
+            }
+
+            saved = candidate.Length > 3 ? candidate.TrimEnd('\\') : candidate;
+            drive = candidate[..3];
+        }
+        else
         {
             if (candidate[0] != '/' || candidate.StartsWith("//", StringComparison.Ordinal) || candidate.Contains('\\', StringComparison.Ordinal))
             {
-                return FolderRefused;
+                return refused;
             }
 
-            folder = candidate.Length > 1 ? candidate.TrimEnd('/') : candidate;
-            return null;
-        }
-
-        candidate = candidate.Replace('/', '\\');
-        if (candidate.IndexOfAny(FolderForbidden) >= 0 || candidate.Length < 3 || !char.IsAsciiLetter(candidate[0])
-            || candidate[1] != ':' || candidate[2] != '\\' || candidate.IndexOf(':', 2) >= 0)
-        {
-            return FolderRefused;
+            saved = candidate.Length > 1 ? candidate.TrimEnd('/') : candidate;
+            drive = saved;
         }
 
         bool network;
         try
         {
-            network = (isNetworkDrive ?? DefaultIsNetworkDrive)(candidate[..3]);
+            network = (isNetworkDrive ?? (onWindows ? DefaultIsNetworkDrive : DefaultIsNetworkMount))(drive);
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {
@@ -132,10 +147,10 @@ internal static partial class SettingsRules
 
         if (network)
         {
-            return FolderRefused;
+            return refused;
         }
 
-        folder = candidate.Length > 3 ? candidate.TrimEnd('\\') : candidate;
+        folder = saved;
         return null;
     }
 
@@ -398,6 +413,8 @@ internal static partial class SettingsRules
     private static string Shorten(string text) => text.Length <= MaxWordLength + 10 ? text : text[..(MaxWordLength + 10)] + "…";
 
     private static bool DefaultIsNetworkDrive(string root) => OperatingSystem.IsWindows() && new DriveInfo(root).DriveType == DriveType.Network;
+
+    private static bool DefaultIsNetworkMount(string folder) => OperatingSystem.IsLinux() && Mounts.DriveTypeOf(folder) == DriveType.Network;
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,99}$", RegexOptions.CultureInvariant)]
     private static partial Regex ModelId();

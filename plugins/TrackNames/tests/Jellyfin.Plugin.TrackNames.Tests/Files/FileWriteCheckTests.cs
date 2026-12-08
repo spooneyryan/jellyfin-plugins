@@ -165,6 +165,26 @@ public sealed class FileWriteCheckTests : IDisposable
         Assert.Equal([FileRefusals.NetworkPath], Codes(await CheckAsync(movie)));
     }
 
+    // On Linux a file in a network mount (NFS, SMB) is refused as a share is, before its folder or the file is looked at;
+    // so is one whose mount can't be told (the list of mounts unreadable).
+    [Theory]
+    [InlineData(DriveType.Network)]
+    [InlineData(DriveType.Unknown)]
+    public async Task OnLinux_AFileInANetworkMount_IsRefused_WithoutTheDisk(DriveType type)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux's mounts.");
+        var movie = Movie("a.mp4");
+        _drive = type;
+        var check = await CheckAsync(movie);
+        Assert.Equal([FileRefusals.NetworkPath], Codes(check));
+        Assert.Contains("network share or mount", check.Refusals[0].Text, StringComparison.Ordinal);
+        Assert.Null(check.SizeBytes);
+
+        _drive = DriveType.Fixed;
+        movie.Path = "//server/share/a.mp4";
+        Assert.Equal([FileRefusals.NetworkPath], Codes(await CheckAsync(movie)));
+    }
+
     [Fact]
     public async Task PlayingAndTranscoding_AreRefused_WithTheOtherReasons()
     {

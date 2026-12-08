@@ -8,9 +8,9 @@ namespace Jellyfin.Plugin.TrackNames.Files;
 
 /// <summary>
 /// The path checks before a name is written into a file, after Library Maintenance's guards for a move: the form
-/// of the path (no device path, no share or mapped network drive, a full local path), the library folder it is in and
-/// whether that is there (the drive mounted), and no link from the library folder down to the file. The form is told
-/// without any look at the disk; the library folder is looked at before anything below it.
+/// of the path (no device path, no share, mapped network drive or Linux network mount, a full local path), the library
+/// folder it is in and whether that is there (the drive mounted), and no link from the library folder down to the file.
+/// The form is told without any look at the disk; the library folder is looked at before anything below it.
 /// </summary>
 internal static class WritePaths
 {
@@ -19,12 +19,12 @@ internal static class WritePaths
     private static char Separator => OperatingSystem.IsWindows() ? '\\' : '/';
 
     /// <summary>
-    /// Gets why a path's form rules out a write, or null when it is a full local path: a device or NT path, a share or a
-    /// mapped network drive (<see cref="DispositionProbe.IsNetworkPath"/>: Windows knows its mappings without connecting),
-    /// or not a full path.
+    /// Gets why a path's form rules out a write, or null when it is a full local path: a device or NT path, a share, a
+    /// mapped network drive or a Linux network mount (<see cref="DispositionProbe.IsNetworkPath(string, Func{string, DriveType})"/>:
+    /// Windows knows its mappings without connecting, Linux lists its mounts), or not a full path.
     /// </summary>
     /// <param name="path">The file's path.</param>
-    /// <param name="driveType">Gets a drive's type from its root.</param>
+    /// <param name="driveType">Gets a drive's type from its root on Windows, a mount's from the path on Linux.</param>
     /// <returns>One of <see cref="FileRefusals"/>, or null.</returns>
     public static string? CheckForm(string? path, Func<string, DriveType> driveType)
     {

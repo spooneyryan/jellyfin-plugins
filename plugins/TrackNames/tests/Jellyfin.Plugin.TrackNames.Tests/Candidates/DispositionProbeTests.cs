@@ -86,22 +86,27 @@ public sealed class DispositionProbeTests : IDisposable
         Assert.Empty(DispositionProbe.Parse("{\"streams\":[{\"index\":1},{\"index\":2,\"disposition\":{\"comment\":\"1\"}}]}", 2).Flags!.Commentary);
     }
 
+    // A full path on the system the tests run on: a drive letter's or a share's on Windows, one from / on Linux.
     [Theory]
-    [InlineData(@"C:\media\movie.mkv", true)]
-    [InlineData(@"\\server\share\movie.mkv", true)]
-    [InlineData("C:/media/movie.mkv", true)]
-    [InlineData(@"media\movie.mkv", false)]
-    [InlineData(@"C:movie.mkv", false)]
-    [InlineData(@"\\?\C:\media\movie.mkv", false)]
-    [InlineData(@"\\.\C:\media\movie.mkv", false)]
-    [InlineData(@"\??\C:\media\movie.mkv", false)]
-    [InlineData("//?/C:/media/movie.mkv", false)]
-    [InlineData("http://example.com/movie.mkv", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void IsProbeablePath_OnlyAFullLocalPath(string? path, bool probeable)
+    [InlineData(@"C:\media\movie.mkv", true, false)]
+    [InlineData(@"\\server\share\movie.mkv", true, false)]
+    [InlineData("C:/media/movie.mkv", true, false)]
+    [InlineData("/media/movie.mkv", false, true)]
+    [InlineData("//server/share/movie.mkv", true, true)]
+    [InlineData(@"media\movie.mkv", false, false)]
+    [InlineData("media/movie.mkv", false, false)]
+    [InlineData(@"C:movie.mkv", false, false)]
+    [InlineData(@"\\?\C:\media\movie.mkv", false, false)]
+    [InlineData(@"\\.\C:\media\movie.mkv", false, false)]
+    [InlineData(@"\??\C:\media\movie.mkv", false, false)]
+    [InlineData("//?/C:/media/movie.mkv", false, false)]
+    [InlineData("http://example.com/movie.mkv", false, false)]
+    [InlineData("", false, false)]
+    [InlineData(null, false, false)]
+    public void IsProbeablePath_OnlyAFullLocalPath(string? path, bool onWindows, bool onLinux)
     {
-        Assert.Equal(probeable, DispositionProbe.IsProbeablePath(path));
+        Assert.SkipUnless(OperatingSystem.IsWindows() || OperatingSystem.IsLinux(), "Windows' and Linux's paths.");
+        Assert.Equal(OperatingSystem.IsWindows() ? onWindows : onLinux, DispositionProbe.IsProbeablePath(path));
     }
 
     [Fact]
@@ -164,6 +169,34 @@ public sealed class DispositionProbeTests : IDisposable
         }
     }
 
+    // On Linux the mount's type is asked with the whole path; a mount whose type can't be told counts as the network (the
+    // list of mounts couldn't be read). Windows' answers stay Windows' (above), on any system the tests run on.
+    [Theory]
+    [InlineData("/mnt/nas/movie.mkv", DriveType.Network, true)]
+    [InlineData("/mnt/nas/movie.mkv", DriveType.Unknown, true)]
+    [InlineData("/srv/media/movie.mkv", DriveType.Fixed, false)]
+    [InlineData("/srv/media/movie.mkv", DriveType.Removable, false)]
+    [InlineData("/srv/media/movie.mkv", DriveType.Ram, false)]
+    [InlineData("//server/share/movie.mkv", DriveType.Fixed, true)]
+    [InlineData(@"C:\media\movie.mkv", DriveType.Network, false)]
+    public void IsNetworkPath_OnLinux_TheMountsType_AndAnUnknownOneFailsSafe(string path, DriveType type, bool network)
+    {
+        var asked = new List<string>();
+        DriveType Type(string pathOrRoot)
+        {
+            asked.Add(pathOrRoot);
+            return type;
+        }
+
+        Assert.Equal(network, DispositionProbe.IsNetworkPath(path, Type, windows: false, linux: true));
+        string[] mountAsked = path.StartsWith("/m", StringComparison.Ordinal) || path.StartsWith("/s", StringComparison.Ordinal) ? [path] : [];
+        Assert.Equal(mountAsked, asked);
+
+        // On Windows the same path's drive answers, and an unknown drive isn't a share; elsewhere only //server/share counts.
+        Assert.Equal(path.StartsWith("//", StringComparison.Ordinal), DispositionProbe.IsNetworkPath(path, _ => DriveType.Unknown, windows: true, linux: false));
+        Assert.Equal(path.StartsWith("//", StringComparison.Ordinal), DispositionProbe.IsNetworkPath(path, Type, windows: false, linux: false));
+    }
+
     [Fact]
     public async Task ProbeAsync_OnTheNetwork_IsNotProbed_AndTheFileIsNotLookedAt()
     {
@@ -171,13 +204,15 @@ public sealed class DispositionProbeTests : IDisposable
         using var probe = new DispositionProbe(() => _ffprobe, runner, new ListLogger(), _ => DriveType.Network);
 
         // The share doesn't exist: a look at it would say NotAFile (or hang on a real one); NotLocal comes first.
-        var share = await probe.ProbeAsync(@"\\nowhere.invalid\share\movie.mkv", 3, TestContext.Current.CancellationToken);
+        var share = await probe.ProbeAsync(OperatingSystem.IsWindows() ? @"\\nowhere.invalid\share\movie.mkv" : "//nowhere.invalid/share/movie.mkv", 3, TestContext.Current.CancellationToken);
+
+        // A file on a mapped network drive (Windows) or in a network mount (Linux), as the drive's or mount's type says.
         var mapped = await probe.ProbeAsync(_file, 3, TestContext.Current.CancellationToken);
 
         Assert.Equal(ProbeOutcomes.NotLocal, share.Outcome);
         Assert.Null(share.Flags);
-        Assert.Equal(OperatingSystem.IsWindows() ? ProbeOutcomes.NotLocal : ProbeOutcomes.Ok, mapped.Outcome);
-        Assert.Equal(OperatingSystem.IsWindows() ? 0 : 1, runner.Calls.Count);
+        Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() ? ProbeOutcomes.NotLocal : ProbeOutcomes.Ok, mapped.Outcome);
+        Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() ? 0 : 1, runner.Calls.Count);
     }
 
     [Fact]
@@ -198,8 +233,8 @@ public sealed class DispositionProbeTests : IDisposable
     public async Task ProbeAsync_WithoutJellyfinsFfprobe_IsNotProbed()
     {
         var runner = new FakeRunner((_, _) => new ProbeRun(0, Output, false, null));
-        using var empty = new DispositionProbe(() => null, runner, new ListLogger());
-        using var gone = new DispositionProbe(() => _temp.Combine("nothing.exe"), runner, new ListLogger());
+        using var empty = new DispositionProbe(() => null, runner, new ListLogger(), Local);
+        using var gone = new DispositionProbe(() => _temp.Combine("nothing.exe"), runner, new ListLogger(), Local);
 
         Assert.Equal(ProbeOutcomes.NoProbe, (await empty.ProbeAsync(_file, 3, TestContext.Current.CancellationToken)).Outcome);
         Assert.Equal(ProbeOutcomes.NoProbe, (await gone.ProbeAsync(_file, 3, TestContext.Current.CancellationToken)).Outcome);
@@ -210,8 +245,8 @@ public sealed class DispositionProbeTests : IDisposable
     public async Task ProbeAsync_TimedOut_OrFailed_GivesNoFlags()
     {
         var logger = new ListLogger();
-        using var slow = new DispositionProbe(() => _ffprobe, new FakeRunner((_, _) => new ProbeRun(-1, string.Empty, true, null)), logger);
-        using var failing = new DispositionProbe(() => _ffprobe, new FakeRunner((_, _) => new ProbeRun(1, string.Empty, false, "Invalid data found when processing input")), new ListLogger());
+        using var slow = new DispositionProbe(() => _ffprobe, new FakeRunner((_, _) => new ProbeRun(-1, string.Empty, true, null)), logger, Local);
+        using var failing = new DispositionProbe(() => _ffprobe, new FakeRunner((_, _) => new ProbeRun(1, string.Empty, false, "Invalid data found when processing input")), new ListLogger(), Local);
 
         var timedOut = await slow.ProbeAsync(_file, 3, TestContext.Current.CancellationToken);
         var failed = await failing.ProbeAsync(_file, 3, TestContext.Current.CancellationToken);
@@ -328,7 +363,10 @@ public sealed class DispositionProbeTests : IDisposable
         Assert.True(condition());
     }
 
-    private DispositionProbe Probe(IProbeRunner runner) => new(() => _ffprobe, runner, new ListLogger());
+    // A local disk, whatever the test machine's temporary folder is on.
+    private static DriveType Local(string pathOrRoot) => DriveType.Fixed;
+
+    private DispositionProbe Probe(IProbeRunner runner) => new(() => _ffprobe, runner, new ListLogger(), Local);
 
     private sealed class FakeRunner : IProbeRunner
     {

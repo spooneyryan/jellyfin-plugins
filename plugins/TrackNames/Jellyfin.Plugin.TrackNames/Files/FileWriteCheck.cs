@@ -23,10 +23,10 @@ namespace Jellyfin.Plugin.TrackNames.Files;
 /// </summary>
 /// <remarks>
 /// <para>The order is the writers': the file's kind (a shortcut, a disc, another container), then the path's form, told
-/// without the disk (a device path, a share or a mapped network drive, a path not in its normal form); then the library
-/// folder, which must be there before anything below it is looked at (an unmounted drive must never look like files
-/// gone); then links from it down to the file, the file itself, whether it is read-only, whether it has other hard
-/// links, and whether it can be opened alone. Playback comes from Jellyfin's sessions.</para>
+/// without the disk (a device path, a share, a mapped network drive or a Linux network mount, a path not in its normal
+/// form); then the library folder, which must be there before anything below it is looked at (an unmounted drive must
+/// never look like files gone); then links from it down to the file, the file itself, whether it is read-only, whether
+/// it has other hard links, and whether it can be opened alone. Playback comes from Jellyfin's sessions.</para>
 /// <para>Jellyfin 12.4's transcode manager lists no jobs (it finds one by its play session or output path only), so a
 /// transcode is seen through the sessions (<see cref="PlaybackUse"/>: a session transcoding without a playing item
 /// counts too, since ffmpeg starts before the client reports playback), and through the open file: ffmpeg's
@@ -50,7 +50,8 @@ internal sealed class FileWriteCheck
     /// <param name="library">Gets Jellyfin's library (its folders).</param>
     /// <param name="sessions">Gets Jellyfin's session manager.</param>
     /// <param name="logger">The logger.</param>
-    /// <param name="driveType">Gets a drive's type from its root; by default Windows says.</param>
+    /// <param name="driveType">Gets a drive's type from its root on Windows, a mount's from the file's path on Linux; by
+    /// default the system says (<see cref="Mounts.DriveTypeOf"/>).</param>
     /// <param name="freeSpace">Gets the free bytes of a folder's volume; by default the system says.</param>
     /// <param name="time">The clock, for how recently a session was active; by default the system's.</param>
     public FileWriteCheck(
@@ -70,7 +71,7 @@ internal sealed class FileWriteCheck
         _library = library;
         _sessions = sessions;
         _logger = logger;
-        _driveType = driveType ?? DriveTypeOf;
+        _driveType = driveType ?? Mounts.DriveTypeOf;
         _freeSpace = freeSpace ?? FreeSpaceOf;
         _time = time ?? TimeProvider.System;
     }
@@ -177,18 +178,6 @@ internal sealed class FileWriteCheck
 
     private static TrackNamesFileRefusalDto Refuse(string code, string text) => new() { Code = code, Text = text };
 
-    private static DriveType DriveTypeOf(string root)
-    {
-        try
-        {
-            return new DriveInfo(root).DriveType;
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
-        {
-            return DriveType.Unknown;
-        }
-    }
-
     private static long? FreeSpaceOf(string folder)
     {
         try
@@ -217,7 +206,11 @@ internal sealed class FileWriteCheck
                 refusals.Add(Refuse(FileRefusals.DevicePath, "The file's path is a device path; names can be written only into files on a local drive."));
                 return false;
             case FileRefusals.NetworkPath:
-                refusals.Add(Refuse(FileRefusals.NetworkPath, "The file is on a network share or drive; names can be written only into files on a local drive."));
+                refusals.Add(Refuse(
+                    FileRefusals.NetworkPath,
+                    OperatingSystem.IsLinux()
+                        ? "The file is on a network share or mount (NFS, SMB and the like), or Linux's list of mounts couldn't be read to tell; names can be written only into files on a local drive."
+                        : "The file is on a network share or drive; names can be written only into files on a local drive."));
                 return false;
             case FileRefusals.NotFullPath:
                 refusals.Add(Refuse(FileRefusals.NotFullPath, "The file's path isn't a full local path."));

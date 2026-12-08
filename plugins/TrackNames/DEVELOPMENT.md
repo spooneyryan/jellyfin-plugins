@@ -19,8 +19,9 @@ name Track Names and kept the GUID `9eccd8e1-3e90-4015-a66f-304b04fa1285`.
 - **Not in 1.0.0:** the AI research (the research client, the Review tab's queue, auto-apply), planned for 1.1.
   Its settings are already on the Settings tab (kept, checked, the key write-only) and the Review tab says what it will
   hold; nothing reads them. **Linux is not verified**: the code has its paths (`/usr/bin`, `/usr/local/bin`, Jellyfin's
-  ffmpeg), the UTF-8 locale for MKVToolNix and an MP4 copy's owner and permissions, but it hasn't run on a Linux server
-  or in CI's Linux jobs yet.
+  ffmpeg), the UTF-8 locale for MKVToolNix, an MP4 copy's owner and permissions and network mounts (`Mounts`), and its
+  tests run in CI's Linux job (1.0.1 fixed the ones that assumed Windows), but it hasn't run on a Linux server with real
+  files yet. CI's Docker check loads it on Jellyfin 12.4 on Linux.
 
 It writes to a media file only when an administrator asks for a name **Also in the file** (or undoes such a write).
 
@@ -191,7 +192,7 @@ or not); it resolves whether it opened one (false for a viewer, the TV layout or
 | Setting | Default | Checked on save |
 | --- | --- | --- |
 | `EnableContextMenu` | `true` | |
-| `MkvToolNixFolder` | empty (`%ProgramFiles%\MKVToolNix`, then `%ProgramFiles(x86)%\MKVToolNix`; on Linux `/usr/bin`, then `/usr/local/bin`; never the PATH) | empty, or a full path on a local drive, at most 1024 characters; either slash, saved with backslashes and without a trailing one. Refused: a relative path, a device or NT path (`\\?\`, `\\.\`, `\??\`, in either slash), a share (`\\server\share`) or a mapped network drive, since a program will run from it. On Linux: a path from `/`, not `//` |
+| `MkvToolNixFolder` | empty (`%ProgramFiles%\MKVToolNix`, then `%ProgramFiles(x86)%\MKVToolNix`; on Linux `/usr/bin`, then `/usr/local/bin`; never the PATH) | empty, or a full path on a local drive, at most 1024 characters; either slash, saved with backslashes and without a trailing one. Refused: a relative path, a device or NT path (`\\?\`, `\\.\`, `\??\`, in either slash), a share (`\\server\share`) or a mapped network drive, since a program will run from it. On Linux: a path from `/`, not `//`, no backslash, not in a network mount (`Mounts`; a mount whose type can't be told is taken), refused with `/usr/bin` as the example |
 | `SetCommentaryFlag` | `true` | |
 | `NamePattern` | `Commentary with {people}` | 1 to 120 characters, one line |
 | `GenericNameWords` | ENG, en, English, DOLBY, Digital, Plus, AC3, EAC3, DD, DD+, DDP, TrueHD, Atmos, DTS, DTS-HD, MA, Master, ES, X, AAC, HE, MP3, Opus, FLAC, PCM, LPCM, Stereo, Mono, Surround, ch, 1.0, 2.0, 5.1, 7.1 | one word per entry, no spaces, at most 40 characters and 200 words; duplicates (ignoring case) and empty entries dropped |
@@ -306,11 +307,12 @@ Jellyfin doesn't store the commentary and visually-impaired flags, so `Dispositi
 ffprobe (`IMediaEncoder.ProbePath`): `-select_streams a -show_entries stream=index:stream_disposition=comment,visual_impaired
 -of json`, no shell, below normal priority, at most 2 at once, 30 seconds each. Only the files with candidate tracks are
 probed, and only a full path on a local drive to a file that is there. In this version a share (`\\server\share`,
-`//server/share`) or a mapped network drive is not probed (`NotLocal`), told from the path and the drive's type alone,
-with no look at the file, so a share that doesn't answer can't hold the scan up; on Linux every full path counts as
-local. A file whose audio count differs from Jellyfin's gives no flags (`Mismatch`); so does a timeout or a failure. A
-run counts as timed out only when the timer's kill reached a running ffprobe: one that ended by itself as the time ran
-out is a normal run. It only reads the file.
+`//server/share`), a mapped network drive or a Linux network mount is not probed (`NotLocal`), told from the path and
+the drive's or mount's type alone, with no look at the file, so a share that doesn't answer can't hold the scan up; on
+macOS every full path but `//server/share` counts as local (see **Network mounts on Linux**). A file whose audio count
+differs from Jellyfin's gives no flags (`Mismatch`); so does a timeout or a failure. A run counts as timed out only
+when the timer's kill reached a running ffprobe: one that ended by itself as the time ran out is a normal run. It only
+reads the file.
 
 **The scan** (`CandidateFinder`) is the task **Track Names: Find unnamed commentary tracks** (category Track Names),
 weekly on Sunday at 04:30 by default, daily at 04:30, or only when run by hand (`CandidateScanSchedule`). The setting
@@ -497,9 +499,9 @@ reading it (below); the writers will check everything again. A check that fails 
   extension and Jellyfin's container disagree, an MPEG transport stream named `.mp4` say, is told so) end the check.
   The writers then go by what their own tools read, never by the name: `mkvmerge -J`'s container type must be
   Matroska (`NotMatroska`, naming the type it read) and ffprobe's `format_name` must be its MP4 reader (`NotMp4`).
-- **The path**, told without the disk: a device or NT path (`DevicePath`), a share or mapped network drive
-  (`NetworkPath`), not a full local path, or not in its normal form (`NotFullPath`: `Path.GetFullPath` must give it
-  back unchanged, so no `.` or `..` parts, doubled separators, or parts ending in a dot or a space). Then the deepest library folder holding it
+- **The path**, told without the disk: a device or NT path (`DevicePath`), a share, a mapped network drive or a Linux
+  network mount (`NetworkPath`; see **Network mounts on Linux**), not a full local path, or not in its normal form
+  (`NotFullPath`: `Path.GetFullPath` must give it back unchanged, so no `.` or `..` parts, doubled separators, or parts ending in a dot or a space). Then the deepest library folder holding it
   (`NotInLibraryFolder`), which must be there (`LibraryFolderMissing`: a drive not mounted must never look like files gone) before
   anything below it is read; then no link from it down to the file (`Link`: any reparse point, or a part that can't be
   read; the library folder itself is the first part looked at); then the file (`FileMissing`, a folder is
@@ -531,6 +533,28 @@ reading it (below); the writers will check everything again. A check that fails 
   the size at 250 and at 150 MB/s; the dialog says it before the save.
 
 `Available` is true when no reason applies. Each reason is a `Code` and a `Text` for the dialog.
+
+### Network mounts on Linux
+
+Windows names a mapped drive's type from its own table, without connecting (`DriveInfo.DriveType`). On Linux,
+`Files/Mounts` reads the kernel's list of mounts, `/proc/self/mountinfo` (kept 5 seconds, since a scan asks for every
+file), and never the path or the mount: .NET's `DriveInfo.DriveType` there calls `statfs` on the mount, which waits on
+a hard NFS mount whose server is gone. The mount holding a path is the one with the longest folder that is the path or
+a parent of it, whole names only (`/mnt/nas` doesn't hold `/mnt/nasty`), the later line of two on one folder (mounted
+over it), after the path's `.` and `..` parts are taken out by name; the kernel's `\040`-style escapes are read. Its
+type is the network's for NFS, SMB/CIFS (`cifs`, `smb3`), 9p, AFS, Ceph, GlusterFS, Lustre and the like, an
+automount point (`autofs`: once mounted, the mount on top decides), the FUSE types that reach a server (`fuse.sshfs`,
+`fuse.rclone`, `fuse.s3fs`, ...), and any other FUSE mount whose source names a server (`user@host:`, `https://`);
+anything else is a local disk (ext4, XFS, Btrfs, ZFS, `fuseblk`, a mergerfs pool, Docker's overlay). A bind mount, a
+Docker volume included, shows the type it comes from, so a folder bound in from the host's NFS mount is the network's.
+
+**Fail-safe**: when the list can't be read (or no mount holds the path), the type is unknown and counts as the network:
+no write, no probe. The check is there to keep writes off a share, and without the list a share can't be told from a
+local disk; a refusal costs only a name kept in Jellyfin instead, and every Linux system Jellyfin runs on (Docker
+included) has `/proc`. On Windows an unknown drive stays local, as before (Windows knows every mapping). The MKVToolNix
+folder setting refuses only a mount known to be the network's. Not seen: a symbolic link above the library folder that
+leads into a network mount (a junction on Windows isn't either), and a mergerfs pool with a network branch. macOS
+keeps 1.0.0's behaviour: only `//server/share` counts.
 
 ## Writing into a file: the MKV writer
 
@@ -797,7 +821,9 @@ checked write never put back (its leftover backup held open, its recording faili
 Keep; a restored file not a changed file for Jellyfin (right away, at a start, asked for); an older write finished at
 a later start without its names over a later write's (`Superseded`); Jellyfin's `ItemUpdated` inside the update not
 waiting on the item's lock; one history line for a job ended twice; and the streaming restore at its byte boundaries on
-a 10 MB file (`TR_RESTORE_BOUNDARY_ATTEMPTS`, 50). Its two `KillHost` phases run only when an outside script sets
+a 10 MB file (`TR_RESTORE_BOUNDARY_ATTEMPTS`, 50). A file another program holds is held open on Windows; on Linux, where
+an open file stops no one, its write permission (or its folder's) is taken away instead (`Jobs/Blocks`), and those
+tests are skipped when they run as root. Its two `KillHost` phases run only when an outside script sets
 `TR_KILLHOST_DIR` and kills the test host during the restore.
 `Jobs/MkvWriterIntegrationTests` runs the real tools on files each test makes in its own temporary folder (with ffmpeg,
 and with mkvmerge with a cover attached): a write and its undo read by mkvmerge, ffprobe and the stored rows, the cover

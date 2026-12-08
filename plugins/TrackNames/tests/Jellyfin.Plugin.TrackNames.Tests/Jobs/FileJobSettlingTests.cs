@@ -37,7 +37,7 @@ public sealed class FileJobSettlingTests : IDisposable
     private readonly JobHarness _h = new();
     private readonly TempDirectory _temp = new();
     private readonly ITestOutputHelper _output;
-    private readonly List<FileStream> _held = [];
+    private readonly List<IDisposable> _held = [];
     private readonly List<FileJobRunner> _runners = [];
 
     public FileJobSettlingTests(ITestOutputHelper output) => _output = output;
@@ -59,8 +59,9 @@ public sealed class FileJobSettlingTests : IDisposable
     }
 
     // A write that checked out (Recording on the disk: the stop came before its backup went), whose leftover backup
-    // couldn't be deleted (an indexer holding it) and whose recording failed at the start (the library lookup threw):
-    // it needs attention, but its backup is never put back, by the next start or by an administrator.
+    // couldn't be deleted (an indexer holding it on Windows; on Linux, where an open file can be deleted, a folder that
+    // can't be written) and whose recording failed at the start (the library lookup threw): it needs attention, but its
+    // backup is never put back, by the next start or by an administrator.
     [Fact]
     public async Task AVerifiedWrite_WhoseRecordingFailed_IsNeverPutBack_ByAStartOrAnAdministrator()
     {
@@ -517,8 +518,10 @@ public sealed class FileJobSettlingTests : IDisposable
         _h.Jobs.Save(job with { State = FileJobState.Recording, WriteChecked = true, FileAfter = FileIdentity.FromFileSystem(movie.Path), HistoryIds = [Guid.NewGuid()] });
         if (holdBackup)
         {
-            _held.Add(new FileStream(Path.Combine(folder, MkvBackup.HeadFile), FileMode.Open, FileAccess.Read, FileShare.Read));
-            _held.Add(new FileStream(Path.Combine(folder, MkvBackup.TailFile), FileMode.Open, FileAccess.Read, FileShare.Read));
+            // On Linux the job's folder is made read-only, so the job's own state can't be saved there either: the start
+            // keeps it in memory, and the disk's Recording is what the next start finds (recorded all the same).
+            Blocks.SkipUnlessTheyHold();
+            _held.Add(Blocks.Deletes(folder, MkvBackup.HeadFile, MkvBackup.TailFile));
         }
 
         _h.Fixture.LibraryFails = new InvalidOperationException("The database is busy.");
@@ -528,10 +531,11 @@ public sealed class FileJobSettlingTests : IDisposable
         return (first, written);
     }
 
-    // A write that fails, and a restore that can't write the file (something holds it open for writing): the job needs
-    // attention with its backup kept. Release() lets the file go.
+    // A write that fails, and a restore that can't write the file (something holds it open for writing on Windows; on
+    // Linux its write permission is gone): the job needs attention with its backup kept. Release() lets the file go.
     private async Task<FileJob> RefusedRestoreAsync(Movie movie)
     {
+        Blocks.SkipUnlessTheyHold();
         Fake.ExitCode = 2;
         Fake.OnWrite = path =>
         {
@@ -541,7 +545,7 @@ public sealed class FileJobSettlingTests : IDisposable
                 file.Write([1, 2, 3, 4]);
             }
 
-            _held.Add(new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read));
+            _held.Add(Blocks.Writes(path));
         };
         var done = await _h.WriteAsync(movie, (3, Ridley, "commentary"));
         Fake.ExitCode = 0;

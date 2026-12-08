@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.TrackNames.Files;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.TrackNames.Candidates;
@@ -21,10 +22,11 @@ namespace Jellyfin.Plugin.TrackNames.Candidates;
 /// <para>At most <see cref="MaxConcurrent"/> run at once; one that runs longer than <see cref="Timeout"/> is killed. A file
 /// whose audio count differs from Jellyfin's (changed since Jellyfin last read it) gives no flags
 /// (<see cref="ProbeOutcomes.Mismatch"/>). Only a full path on a local drive to a file that exists is probed: no URL, no
-/// device path, and in this version no network share (<c>\\server\share</c>) or mapped network drive
-/// (<see cref="ProbeOutcomes.NotLocal"/>), which is told from the path and the drive's type alone, before anything looks
-/// at the file, so a share that doesn't answer never holds the scan up. On Linux and macOS every full path counts as
-/// local.</para>
+/// device path, and in this version no network share (<c>\\server\share</c>), mapped network drive or, on Linux, network
+/// mount (<see cref="ProbeOutcomes.NotLocal"/>), which is told from the path and the drive's or mount's type alone
+/// (<see cref="IsNetworkPath(string, Func{string, DriveType})"/>), before anything looks at the file, so a share that
+/// doesn't answer never holds the scan up. On macOS and other systems every full path but <c>//server/share</c> counts
+/// as local.</para>
 /// </remarks>
 internal sealed class DispositionProbe : IDispositionProbe, IDisposable
 {
@@ -46,7 +48,8 @@ internal sealed class DispositionProbe : IDispositionProbe, IDisposable
     /// <param name="probePath">Jellyfin's ffprobe (<c>IMediaEncoder.ProbePath</c>), read at every probe.</param>
     /// <param name="runner">Runs ffprobe.</param>
     /// <param name="logger">The logger.</param>
-    /// <param name="driveType">Gets a drive's type from its root (<c>C:\</c>); by default Windows' answer.</param>
+    /// <param name="driveType">Gets a drive's type from its root (<c>C:\</c>) on Windows, a mount's from a full path on
+    /// Linux; by default the system's answer (<see cref="Mounts.DriveTypeOf"/>).</param>
     public DispositionProbe(Func<string?> probePath, IProbeRunner runner, ILogger logger, Func<string, DriveType>? driveType = null)
     {
         ArgumentNullException.ThrowIfNull(probePath);
@@ -55,7 +58,7 @@ internal sealed class DispositionProbe : IDispositionProbe, IDisposable
         _probePath = probePath;
         _runner = runner;
         _logger = logger;
-        _driveType = driveType ?? DriveTypeOf;
+        _driveType = driveType ?? Mounts.DriveTypeOf;
     }
 
     /// <summary>Gets how long one probe may run: 30 seconds.</summary>
@@ -70,8 +73,8 @@ internal sealed class DispositionProbe : IDispositionProbe, IDisposable
         => ["-v", "error", "-hide_banner", "-select_streams", "a", "-show_entries", "stream=index:stream_disposition=comment,visual_impaired", "-of", "json", "-i", path];
 
     /// <summary>
-    /// Gets whether a path may be probed at all: a full path, not a URL or a device path (<see cref="IsNetworkPath"/>
-    /// tells the network paths apart).
+    /// Gets whether a path may be probed at all: a full path, not a URL or a device path
+    /// (<see cref="IsNetworkPath(string, Func{string, DriveType})"/> tells the network paths apart).
     /// </summary>
     /// <param name="path">The path.</param>
     /// <returns>Whether it may.</returns>
@@ -89,13 +92,34 @@ internal sealed class DispositionProbe : IDispositionProbe, IDisposable
     }
 
     /// <summary>
-    /// Gets whether a full path is on the network: a share (<c>\\server\share</c>, <c>//server/share</c>) or, on
-    /// Windows, a drive whose type is <see cref="DriveType.Network"/>. Nothing reads the path itself.
+    /// Gets whether a full path is on the network: a share (<c>\\server\share</c>, <c>//server/share</c>); on Windows, a
+    /// drive whose type is <see cref="DriveType.Network"/> (a mapped drive: Windows knows its mappings without
+    /// connecting); on Linux, a path in a network mount (NFS, SMB and the like: <see cref="Mounts"/>), told from the
+    /// kernel's list of mounts. Nothing reads the path itself.
     /// </summary>
+    /// <remarks>
+    /// On Linux a mount whose type can't be told (<see cref="DriveType.Unknown"/>: the list of mounts couldn't be read)
+    /// counts as the network: the check is there to keep writes off a share, and without the list a share can't be told
+    /// from a local disk, so it fails safe; a file refused costs only a name kept in Jellyfin instead. On Windows an
+    /// unknown drive (a letter that isn't there) isn't a share, since Windows knows every mapping. Elsewhere (macOS)
+    /// only the <c>//server/share</c> form counts.
+    /// </remarks>
     /// <param name="path">The path, fully qualified.</param>
-    /// <param name="driveType">Gets a drive's type from its root.</param>
+    /// <param name="driveType">Gets a drive's type from its root (<c>C:\</c>) on Windows, a mount's from the path on
+    /// Linux.</param>
     /// <returns>Whether it is on the network.</returns>
     public static bool IsNetworkPath(string path, Func<string, DriveType> driveType)
+        => IsNetworkPath(path, driveType, OperatingSystem.IsWindows(), OperatingSystem.IsLinux());
+
+    /// <summary>
+    /// <see cref="IsNetworkPath(string, Func{string, DriveType})"/> on the system given, for the tests.
+    /// </summary>
+    /// <param name="path">The path, fully qualified.</param>
+    /// <param name="driveType">Gets a drive's or a mount's type.</param>
+    /// <param name="windows">Whether the system is Windows.</param>
+    /// <param name="linux">Whether it is Linux.</param>
+    /// <returns>Whether it is on the network.</returns>
+    internal static bool IsNetworkPath(string path, Func<string, DriveType> driveType, bool windows, bool linux)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(driveType);
@@ -105,7 +129,12 @@ internal sealed class DispositionProbe : IDispositionProbe, IDisposable
             return true;
         }
 
-        if (!OperatingSystem.IsWindows() || path.Length < 2 || path[1] != ':' || !char.IsAsciiLetter(path[0]))
+        if (linux && !windows)
+        {
+            return path.StartsWith('/') && driveType(path) is DriveType.Network or DriveType.Unknown;
+        }
+
+        if (!windows || path.Length < 2 || path[1] != ':' || !char.IsAsciiLetter(path[0]))
         {
             return false;
         }
@@ -171,7 +200,7 @@ internal sealed class DispositionProbe : IDispositionProbe, IDisposable
 
         if (IsNetworkPath(path!, _driveType))
         {
-            return new ProbeResult(ProbeOutcomes.NotLocal, null, "The file is on a network share or drive; only local drives are probed in this version.");
+            return new ProbeResult(ProbeOutcomes.NotLocal, null, "The file is on a network share, drive or mount; only local drives are probed in this version.");
         }
 
         if (!File.Exists(path))
@@ -211,18 +240,6 @@ internal sealed class DispositionProbe : IDispositionProbe, IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _slots.Dispose();
-
-    private static DriveType DriveTypeOf(string root)
-    {
-        try
-        {
-            return new DriveInfo(root).DriveType;
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
-        {
-            return DriveType.Unknown;
-        }
-    }
 
     private static bool IsSet(JsonElement disposition, string name)
         => disposition.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number != 0;

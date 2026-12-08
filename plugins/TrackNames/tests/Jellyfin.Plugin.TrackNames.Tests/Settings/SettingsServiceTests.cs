@@ -81,7 +81,7 @@ public sealed class SettingsServiceTests
             new TrackNamesSettingsChangeDto
             {
                 EnableContextMenu = false,
-                MkvToolNixFolder = @"  C:\Tools\MKVToolNix ",
+                MkvToolNixFolder = OperatingSystem.IsWindows() ? @"  C:\Tools\MKVToolNix " : "  /opt/tools/mkvtoolnix/ ",
                 NamePattern = " Commentary by {people} ",
                 GenericNameWords = ["eng", " ", "ENG", "DD+", "Dolby"],
                 CandidateScanSchedule = "daily",
@@ -94,7 +94,7 @@ public sealed class SettingsServiceTests
             null);
 
         Assert.False(saved.EnableContextMenu);
-        Assert.Equal(@"C:\Tools\MKVToolNix", store.Current.MkvToolNixFolder);
+        Assert.Equal(OperatingSystem.IsWindows() ? @"C:\Tools\MKVToolNix" : "/opt/tools/mkvtoolnix", store.Current.MkvToolNixFolder);
         Assert.Equal("Commentary by {people}", store.Current.NamePattern);
         Assert.Equal(["eng", "DD+", "Dolby"], store.Current.GenericNameWords);
         Assert.Equal("Daily", store.Current.CandidateScanSchedule);
